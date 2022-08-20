@@ -7,8 +7,8 @@
  * @version    $Id$
  */
  
- 
- define('__TYPECHO_SECURE__',true);
+/** 开启https */ 
+define('__TYPECHO_SECURE__',true);
 
 /** 定义根目录 */
 define('__TYPECHO_ROOT_DIR__', dirname(__FILE__));
@@ -39,12 +39,9 @@ $db->addServer(array (
   'host' => '',
   'user' => '',
   'password' => '',
-  'charset' => 'utf8',
+  'charset' => 'utf8mb4',
   'port' => '3306',
   'database' => '',
   'engine' => 'MyISAM',
 ), Typecho_Db::READ | Typecho_Db::WRITE);
 Typecho_Db::set($db);
-
-/** 开启HTTPS */
-define('__TYPECHO_SECURE__',true);
