@@ -6,8 +6,5 @@
 
 ## 必应每日壁纸API
 
-API地址：https://bing.biturl.top
-API请求：https://bing.biturl.top/?resolution=1920&format=json&index=0&mkt=zh-CN
-
-> 可在css直接使用
-> background-image: url(https://bing.biturl.top/?resolution=1920&format=image&index=0&mkt=zh-CN);
+- API地址：https://bing.biturl.top
+- API请求：https://bing.biturl.top/?resolution=1920&format=json&index=0&mkt=zh-CN
