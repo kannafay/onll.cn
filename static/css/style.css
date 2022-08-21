@@ -53,11 +53,9 @@
 .top .datetime .time {
     font-family: 'Poppins';
     font-size: 85px;
-    transition: all .3s;
 }
 .top .datetime .date {
     font-size: 18px;
-    transition: all .3s;
 }
 .top .search {
     width: 800px;
