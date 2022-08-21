@@ -40,26 +40,31 @@
     height: 50%;
     display: flex;
     flex-direction: column;
-    justify-content: end;
     align-items: center;
+    position: relative;
 }
 .top .datetime {
     text-align: center;
     color: #fff;
-    margin-bottom: 80px;
+    margin-bottom: 100px;
+    position: absolute;
+    bottom: 50px;
 }
 .top .datetime .time {
     font-family: 'Poppins';
     font-size: 85px;
+    transition: all .3s;
 }
 .top .datetime .date {
     font-size: 18px;
+    transition: all .3s;
 }
 .top .search {
     width: 800px;
     height: 50px;
     overflow: hidden;
-    position: relative;
+    position: absolute;
+    bottom: 30px;
 }
 .top .search input {
     width: 100%;
@@ -102,7 +107,8 @@
 }
 
 .bottom .icp {
-    margin-bottom: 30px;
+    position: absolute;
+    bottom: 30px;
 }
 .bottom .icp a {
     text-decoration: none;
@@ -124,6 +130,6 @@
         font-size: 14px;
     }
     .top .search {
-        width: 100%;
+        width: calc(100% - 40px);
     }
 }
