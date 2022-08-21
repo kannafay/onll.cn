@@ -1,4 +1,4 @@
-// 时间和日期
+// datetime
 function now_time() {
     var nowdate = new Date();
     var year = nowdate.getFullYear(),
@@ -17,14 +17,37 @@ function now_time() {
 now_time();
 setInterval("now_time()",1000);
 
-// 百度搜索
-function go_search() {
-    var content = document.querySelector('#content').value;
-    if(content.length > 0) {
-        baidu_url = 'https://www.baidu.com/s?wd=' + content;
-        window.location.href = baidu_url;
+// BingApi
+function readTextFile(file, callback) {
+    var rawFile = new XMLHttpRequest();
+    rawFile.overrideMimeType("application/json");
+    rawFile.open("GET", file, true);
+    rawFile.onreadystatechange = function() {
+        if (rawFile.readyState === 4 && rawFile.status == "200") {
+            callback(rawFile.responseText);
+        }
     }
+    rawFile.send(null);
 }
+readTextFile("https://bing.biturl.top/", function(text){
+    var data = JSON.parse(text);
+    document.querySelector('#content').setAttribute('placeholder',data.copyright);
+});
+
+// search
+function go_search() {
+    readTextFile("https://bing.biturl.top/", function(text){
+        var data = JSON.parse(text);
+        var content = document.querySelector('#content').value;
+        if(content.length > 0) {
+            url = 'https://cn.bing.com/search?q=' + content;
+            window.location.href = url;
+        } else {
+            window.location.href = data.copyright_link;
+        }
+    }); 
+}
+
 document.onkeydown = function (e) {
     var theEvent = window.event || e;
     var code = theEvent.keyCode || theEvent.which || theEvent.charCode;
