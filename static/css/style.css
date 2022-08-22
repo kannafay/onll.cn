@@ -73,7 +73,7 @@
     border-radius: 25px;
     border: 0;
     outline: 0;
-    padding: 0 115px 0 30px;
+    padding: 0 98px 0 25px;
     font-size: 16px;
     transition: all .3s;
 }
@@ -102,6 +102,7 @@
 }
 .top .search button:hover {
     cursor: pointer;
+    background-color: #fff;
 }
 .top .search input:hover ~ button,
 .top .search input:focus ~ button {
