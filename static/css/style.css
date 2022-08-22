@@ -75,6 +75,7 @@
     outline: 0;
     padding: 0 98px 0 25px;
     font-size: 16px;
+    color: #333;
     transition: all .3s;
 }
 .top .search input::placeholder {
