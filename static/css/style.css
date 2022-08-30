@@ -114,12 +114,18 @@
     position: absolute;
     bottom: 30px;
 }
-.bottom .icp a {
+.bottom i {
+    font-weight: 700;
+    font-style: normal;
+}
+.bottom,
+.bottom a {
     text-decoration: none;
     font-size: 14px;
     color: #f5f5f5;
+    line-height: 1.5;
 }
-.bottom .icp a:hover {
+.bottom a:hover {
     text-decoration: underline;
 }
 
@@ -135,5 +141,14 @@
     }
     .top .search {
         width: calc(100% - 40px);
+    }
+    
+    .bottom .icp {
+        display: flex;
+        flex-direction: column;
+        text-align: center;
+    }
+    .bottom .icp i {
+        display: none;
     }
 }
