@@ -16,7 +16,7 @@ function now_time() {
   document.querySelector('.date').innerHTML = year + "年" + month + "月" + date + "日 " + week[day];
 };
 now_time();
-setInterval("now_time()", 1000);
+setInterval(now_time, 1000);
 
 // BingApi
 function readTextFile(file, callback) {
@@ -31,12 +31,11 @@ function readTextFile(file, callback) {
   rawFile.send(null);
 }
 
-// 背景图描述词
 function get_txt() {
-  readTextFile("https://bing.biturl.top/", function (text) {
+  readTextFile("https://www.onll.cn/bing.php?type=copyright", function (text) {
     var data = JSON.parse(text);
     document.querySelector('#content').setAttribute('placeholder', data.copyright);
-    localStorage.bg_txt = data.copyright;
+    localStorage.bgTxt = data.copyright;
   });
 }
 
@@ -48,30 +47,30 @@ if (!localStorage.bgImg || !localStorage.bgName) {
   let Month = time.getMonth() + 1;
   let Day = time.getDate();
   localStorage.bgName = nian + '' + Month + Day;
-  getBase64('https://www.onll.cn/bing.php');
+  getBase64('https://www.onll.cn/bing.php?type=url');
 } else {
   let time = new Date;
   let nian = time.getFullYear();
   let Month = time.getMonth() + 1;
   let Day = time.getDate();
-  let wch_god = nian + '' + Month + Day;
-  if (localStorage.bgName != wch_god) {
-    localStorage.bgName = wch_god;
+  let wch_sb = nian + '' + Month + Day;
+  if (localStorage.bgName != wch_sb) {
+    localStorage.bgName = wch_sb;
     get_txt();
-    getBase64('https://www.onll.cn/bing.php');
+    getBase64('https://www.onll.cn/bing.php?type=url');
   }
 }
 
 // 文字
-if (!localStorage.bg_txt) {
+if (!localStorage.bgTxt) {
   get_txt();
 } else {
   let time = new Date;
   let nian = time.getFullYear();
   let Month = time.getMonth() + 1;
   let Day = time.getDate();
-  let wch_god = nian + '' + Month + Day;
-  if (localStorage.bgName != wch_god) {
+  let wch_sb = nian + '' + Month + Day;
+  if (localStorage.bgName != wch_sb) {
     get_txt();
   }
 }
@@ -100,16 +99,12 @@ function getBase64(imgUrl) {
 
 // search
 function go_search() {
-  readTextFile("https://bing.biturl.top/", function (text) {
-    var data = JSON.parse(text);
-    var content = document.querySelector('#content').value;
-    if (content.length > 0) {
-      url = 'https://cn.bing.com/search?q=' + content;
-      window.location.href = url;
-    } else {
-      window.location.href = data.copyright_link;
-    }
-  });
+  var content = document.querySelector('#content').value;
+  if (content.length > 0) {
+    window.location.href = 'https://cn.bing.com/search?q=' + content;
+  } else {
+    window.location.href = 'https://www.onll.cn/bing.php?type=copyrightlink';
+  }
 }
 
 document.onkeydown = function (e) {
