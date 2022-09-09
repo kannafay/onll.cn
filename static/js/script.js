@@ -48,7 +48,7 @@ if (!localStorage.bgImg || !localStorage.bgName) {
   let Month = time.getMonth() + 1;
   let Day = time.getDate();
   localStorage.bgName = nian + '' + Month + Day;
-  getBase64('http://test.com/bing.php');
+  getBase64('https://www.onll.cn/bing.php');
 } else {
   let time = new Date;
   let nian = time.getFullYear();
@@ -58,7 +58,7 @@ if (!localStorage.bgImg || !localStorage.bgName) {
   if (localStorage.bgName != wch_god) {
     localStorage.bgName = wch_god;
     get_txt();
-    getBase64('http://test.com/bing.php');
+    getBase64('https://www.onll.cn/bing.php');
   }
 }
 
