@@ -1,5 +1,5 @@
 @font-face {
-    font-family: 'Poppins';
+    font-family: 'Rubik';
     src: url(/static/fonts/Rubik-Regular.woff2);
 }
 * {
@@ -51,7 +51,7 @@
     bottom: 50px;
 }
 .top .datetime .time {
-    font-family: 'Poppins';
+    font-family: 'Rubik';
     font-size: 100px;
 }
 .top .datetime .date {
@@ -110,13 +110,6 @@
     background-color: #fff;
 }
 
-.bottom .icp {
-    position: absolute;
-    bottom: 30px;
-}
-.bottom i {
-    font-style: normal;
-}
 .bottom,
 .bottom a {
     text-decoration: none;
@@ -126,6 +119,17 @@
 }
 .bottom a:hover {
     text-decoration: underline;
+}
+.bottom .bottom-box {
+    text-align: center;
+    position: absolute;
+    bottom: 30px;
+}
+.bottom .icp {
+
+}
+.bottom .bottom-box a {
+    display: inline-block;
 }
 
 @media screen and (max-width: 820px) {
@@ -142,12 +146,4 @@
         width: calc(100% - 40px);
     }
     
-    .bottom .icp {
-        display: flex;
-        flex-direction: column;
-        text-align: center;
-    }
-    .bottom .icp i {
-        display: none;
-    }
 }
