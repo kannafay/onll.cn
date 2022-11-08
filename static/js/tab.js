@@ -99,3 +99,10 @@ readTextFile("/tab.json", function(text){
   tab_li[0].className = 'current';
   ul[0].className = 'current';
 });
+
+// scroll
+let tabsContainer = document.querySelector(".nav-tab");
+tabsContainer.addEventListener("wheel", (event) => {
+	event.preventDefault();
+	tabsContainer.scrollLeft += event.deltaY;
+});

@@ -1,6 +1,6 @@
 {
   "nav":[{
-    "category": "网址导航",
+    "category": "搜索引擎",
     "content": [{
       "title": "百度",
       "url": "https://www.baidu.com",
@@ -11,7 +11,7 @@
       "title": "Google",
       "url": "https://www.google.com",
       "icon": "https://pic8.58cdn.com.cn/nowater/webim/big/n_v2523d6040c8d54109a9f15c6dfb11381d.png",
-      "description": "Google搜索"
+      "description": "谷歌一下，你就知道"
     }]
   },
   {
