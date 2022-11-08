@@ -114,4 +114,3 @@ document.onkeydown = function (e) {
     go_search();
   }
 }
-

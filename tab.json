@@ -1,0 +1,27 @@
+{
+  "nav":[{
+    "category": "网址导航",
+    "content": [{
+      "title": "百度",
+      "url": "https://www.baidu.com",
+      "icon": "https://psstatic.cdn.bcebos.com/video/wiseindex/aa6eef91f8b5b1a33b454c401_1660835115000.png",
+      "description": "百度一下，你就知道"
+    },
+    {
+      "title": "Google",
+      "url": "https://www.google.com",
+      "icon": "https://pic8.58cdn.com.cn/nowater/webim/big/n_v2523d6040c8d54109a9f15c6dfb11381d.png",
+      "description": "Google搜索"
+    }]
+  },
+  {
+    "category": "网页设计",
+    "content": [{
+      "title": "iconfont",
+      "url": "https://www.iconfont.cn",
+      "icon": "https://img.alicdn.com/imgextra/i4/O1CN01Z5paLz1O0zuCC7osS_!!6000000001644-55-tps-83-82.svg",
+      "description": "百度一下，你就知道"
+    }]
+  }]
+  
+}
