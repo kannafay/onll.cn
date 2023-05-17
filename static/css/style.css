@@ -185,7 +185,7 @@ body {
 .nav-tab {
     display: flex;
     width: 100%;
-    background-color: #4E4F55;
+    background-color: #262728;
     margin-bottom: 30px;
     border-radius: 10px;
     padding: 5px;
@@ -215,7 +215,7 @@ body {
 }
 .nav-tab .current,
 .nav-tab .current:hover {
-    background-color: #262728;
+    background-color: #4E4F55;
 }
 .nav-content {
     max-height: 390px;
