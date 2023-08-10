@@ -1,50 +1,78 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh">
+
 <head>
-    <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>维护中</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            color: #333;
-            font-family: 'PingFang SC','Microsoft YaHei';
-        }
-        .container {
-            position: fixed;
-            width: 100%;
-            height: 100%;
-            top: 0;
-            left: 0;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            background-color: #f5f5f5;
-        }
-        .box {
-            text-align: center;
-            background-color: #fff;
-            box-shadow: 0 0 10px rgba(0 0 0 / .1);
-            border-radius: 10px;
-            padding: 30px;
-        }
-        h2 {
-            margin-bottom: 20px;
-        }
-        p {
-            display: inline;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>嗖的一下，很快啊 - 神秘布偶猫</title>
+  <link rel="shortcut icon" href="/static/images/favicon.png" type="image/x-icon">
+  <link rel="stylesheet" href="/static/css/style.css">
 </head>
+
 <body>
-    <div class="container">
-        <div class="box">
-            <h2>维护中，网站正在 [ 变更 ] 备案</h2>
-            <p>备案号：</p><a href="https://beian.miit.gov.cn/" target="_blank">渝ICP备20008942号-6</a>
-        </div>
+  <div class="container">
+    <div class="top">
+      <div class="datetime">
+        <div class="time"></div>
+        <div class="date"></div>
+      </div>
+      <div class="search">
+        <input type="text" value="" id="content" placeholder="" />
+        <button onclick="go_search()">嗖一下</button>
+      </div>
     </div>
+    <div class="bottom">
+      <div class="bottom-header" id="nav-btn">更多内容</div>
+      <div class="bottom-footer">
+        <div><a href="https://beian.miit.gov.cn/" target="_blank">渝ICP备20008942号-6</a></div>
+        <div><a href="http://www.beian.gov.cn/portal/registerSystemInfo?recordcode=50010202001266" target="_blank">渝公网安备50010202001266号</a></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bgi"><img style="opacity: 0;" src="" alt=""></div>
+  <script>
+    if (localStorage.bgImg && localStorage.bgName ) { 
+      let tag = document.querySelector('.bgi img');
+      tag.setAttribute('src', localStorage.bgImg);
+      tag.style.opacity = 1;
+    }
+    if(localStorage.bgTxt){
+      document.querySelector('#content').setAttribute('placeholder', localStorage.bgTxt);
+    }
+  </script>
+  
+  <div class="nav nav-off" id="nav">
+    <div id="nav-bg"></div>
+
+    <div class="nav-box">
+      <div class="nav-tab"></div>
+      <div class="nav-content"></div>
+    </div>
+  </div>
+
+  <script src="/static/js/tab.js"></script>
+  <script src="/static/js/script.js" type="text/javascript"></script>
+
+  <div class="bak" style="display:none"> 
+    <!-- <li class="current">网页设计</li>
+    <li>设计工具</li>
+    <li>资源下载</li> -->
+
+    <!-- <ul class="current">
+      <li>
+        <a href="#" target="_blank">
+          <img src="https://psstatic.cdn.bcebos.com/video/wiseindex/aa6eef91f8b5b1a33b454c401_1660835115000.png" alt="">
+          <div class="text">
+            <div class="title">百度</div>
+            <div class="description">百度一下，你就知道</div>
+          </div>
+        </a>
+      </li>
+    </ul> -->
+  </div>
+
 </body>
+
 </html>
