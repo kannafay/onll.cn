@@ -1,0 +1,1245 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { AnimatePresence, LayoutGroup, motion } from "motion/react"
+import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
+import {
+  AlignLeftIcon,
+  ArrowLeftRightIcon,
+  ArrowUpRightIcon,
+  BookmarkPlusIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  FolderPenIcon,
+  FolderPlusIcon,
+  GlobeIcon,
+  Link2Icon,
+  PencilIcon,
+  SparklesIcon,
+  TypeIcon,
+} from "lucide-react"
+import { cn } from "cn"
+import SpotlightCard from "@/components/SpotlightCard"
+import {
+  BookmarkPresetIconGraphic,
+  GroupIconGraphic,
+} from "@/components/startpage/IconGraphic"
+import {
+  BrandVectorLogo,
+  SiteFaviconImage,
+  hasBrandVectorLogo,
+} from "@/components/startpage/SiteFaviconImage"
+import { MorphSurface } from "@/components/ui/morph-surface"
+import { SimpleTooltip } from "@/components/ui/tooltip"
+import {
+  BOOKMARK_PRESET_ICONS,
+  GROUP_ICON_OPTIONS,
+  PRESET_ICON_COLORS,
+  resolveGroupIconId,
+} from "@/data/icons"
+import {
+  getFaviconUrl,
+  getHostname,
+  inferTitleFromUrl,
+  normalizeUrl,
+} from "@/lib/url"
+import type { BookmarkGroup, BookmarkItem, ThemeMode } from "@/types/startpage"
+
+function isValidBookmarkUrl(raw: string): boolean {
+  const normalized = normalizeUrl(raw)
+  if (!normalized) return false
+  try {
+    const parsed = new URL(normalized)
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false
+    }
+    const host = parsed.hostname
+    return host === "localhost" || host.includes(".")
+  } catch {
+    return false
+  }
+}
+
+const PICKER_SPRING = {
+  type: "spring",
+  stiffness: 460,
+  damping: 32,
+  mass: 0.72,
+} as const
+
+const PANEL_HEIGHT_TRANSITION = {
+  type: "spring",
+  stiffness: 360,
+  damping: 29,
+  mass: 0.78,
+} as const
+
+const SELECT_SCROLLBAR_OPTIONS = {
+  overflow: { x: "hidden", y: "scroll" },
+  scrollbars: {
+    theme: "os-theme-onll",
+    autoHide: "leave",
+    autoHideDelay: 400,
+  },
+} as const
+
+const FIELD_LABEL_CLASS =
+  "text-[11.5px] font-medium tracking-wide text-muted-foreground/90"
+
+const GLASS_CARD_STYLE = {
+  "--spotlight-card-surface": "var(--glass-card-surface)",
+  "--spotlight-card-border": "var(--glass-card-border)",
+  "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+  "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+  "--spotlight-card-shadow": "none",
+} as React.CSSProperties
+
+const GLASS_INPUT_INNER =
+  "h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-muted-foreground/50 focus:outline-none"
+
+function GlassFieldCard({
+  themeMode,
+  spotlightColor,
+  invalid,
+  open,
+  className,
+  children,
+}: {
+  themeMode: ThemeMode
+  spotlightColor: string
+  invalid?: boolean
+  open?: boolean
+  className?: string
+  children: React.ReactNode
+}) {
+  const isDark = themeMode === "dark"
+  return (
+    <SpotlightCard
+      theme={themeMode}
+      spotlightColor={spotlightColor}
+      intensity={isDark ? 0.1 : 0.28}
+      borderGlow={isDark ? 0.36 : 0.48}
+      spotlightSize={200}
+      softness={0.85}
+      proximity={44}
+      data-invalid={invalid ? "true" : undefined}
+      data-open={open ? "true" : undefined}
+      className={cn(
+        "glass-input-field group/input flex h-10 items-center gap-2.5 rounded-lg p-0 px-3",
+        className
+      )}
+      style={GLASS_CARD_STYLE}
+    >
+      {children}
+    </SpotlightCard>
+  )
+}
+
+function GlassDialogButton({
+  themeMode,
+  spotlightColor,
+  variant = "secondary",
+  type = "button",
+  onClick,
+  children,
+}: {
+  themeMode: ThemeMode
+  spotlightColor: string
+  variant?: "secondary" | "primary"
+  type?: "button" | "submit"
+  onClick?: () => void
+  children: React.ReactNode
+}) {
+  const isDark = themeMode === "dark"
+  const isPrimary = variant === "primary"
+  return (
+    <SpotlightCard
+      theme={themeMode}
+      spotlightColor={spotlightColor}
+      intensity={isPrimary ? (isDark ? 0.16 : 0.24) : isDark ? 0.1 : 0.28}
+      borderGlow={isPrimary ? (isDark ? 0.55 : 0.6) : isDark ? 0.36 : 0.48}
+      spotlightSize={150}
+      softness={0.85}
+      proximity={36}
+      className="rounded-full p-0 transition-transform duration-150 active:scale-[0.96]"
+      style={
+        (isPrimary
+          ? {
+              "--spotlight-card-surface": isDark
+                ? "rgba(248, 250, 252, 0.92)"
+                : "rgba(15, 23, 42, 0.88)",
+              "--spotlight-card-border": isDark
+                ? "rgba(255, 255, 255, 0.28)"
+                : "rgba(15, 23, 42, 0.16)",
+              "--spotlight-card-rim": isDark
+                ? "linear-gradient(158deg, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0.2) 34%, transparent 62%)"
+                : "linear-gradient(158deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.08) 32%, transparent 60%)",
+              "--spotlight-card-sheen": isDark
+                ? "linear-gradient(158deg, rgba(255,255,255,0.4) 0%, transparent 52%)"
+                : "linear-gradient(158deg, rgba(255,255,255,0.14) 0%, transparent 52%)",
+              "--spotlight-card-shadow": isDark
+                ? "0 8px 20px -10px rgba(0, 0, 0, 0.65)"
+                : "0 8px 20px -10px rgba(15, 23, 42, 0.32)",
+            }
+          : GLASS_CARD_STYLE) as React.CSSProperties
+      }
+    >
+      <button
+        type={type}
+        onClick={onClick}
+        className={cn(
+          "inline-flex h-9 w-full items-center justify-center rounded-full px-5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+          isPrimary
+            ? "text-background hover:opacity-95"
+            : "text-foreground/82 hover:text-foreground"
+        )}
+      >
+        {children}
+      </button>
+    </SpotlightCard>
+  )
+}
+
+interface BookmarkDialogProps {
+  open: boolean
+  sessionKey: number
+  anchorEl?: HTMLElement | null
+  onOpenChange: (open: boolean) => void
+  themeMode: ThemeMode
+  spotlightColor: string
+  groups: BookmarkGroup[]
+  initialBookmark: BookmarkItem | null
+  defaultGroupId: string
+  onSave: (payload: {
+    id?: string
+    title: string
+    url: string
+    description: string
+    groupId: string
+    icon?: string
+    iconColor?: string
+  }) => void
+}
+
+function GroupSelectField({
+  groups,
+  value,
+  themeMode,
+  spotlightColor,
+  onChange,
+}: {
+  groups: BookmarkGroup[]
+  value: string
+  themeMode: ThemeMode
+  spotlightColor: string
+  onChange: (nextId: string) => void
+}) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const selected = groups.find((g) => g.id === value) ?? groups[0] ?? null
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setMenuOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault()
+        event.stopPropagation()
+        setMenuOpen(false)
+      }
+    }
+    document.addEventListener("pointerdown", onPointerDown)
+    window.addEventListener("keydown", onKeyDown, true)
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown)
+      window.removeEventListener("keydown", onKeyDown, true)
+    }
+  }, [menuOpen])
+
+  return (
+    <div ref={containerRef} className="relative">
+      <GlassFieldCard
+        themeMode={themeMode}
+        spotlightColor={spotlightColor}
+        open={menuOpen}
+        className="px-0"
+      >
+        <button
+          type="button"
+          role="combobox"
+          aria-expanded={menuOpen}
+          aria-haspopup="listbox"
+          onClick={() => setMenuOpen((prev) => !prev)}
+          className="flex size-full items-center justify-between gap-2 rounded-lg px-3 text-[13.5px] text-foreground focus-visible:outline-none"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            {selected && (
+              <GroupIconGraphic
+                iconId={selected.icon}
+                groupId={selected.id}
+                className="size-3.5 shrink-0 text-muted-foreground"
+              />
+            )}
+            <span className="truncate">{selected?.name ?? "选择分组"}</span>
+          </span>
+          <ChevronDownIcon
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200",
+              menuOpen && "rotate-180"
+            )}
+          />
+        </button>
+      </GlassFieldCard>
+
+      <AnimatePresence>
+        {menuOpen && (
+          <motion.div
+            data-slot="select-content"
+            role="listbox"
+            initial={{ opacity: 0, y: -6, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.97 }}
+            transition={{
+              type: "spring",
+              stiffness: 480,
+              damping: 30,
+              mass: 0.65,
+            }}
+            className="absolute inset-x-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-xl border border-foreground/[0.12] bg-[#f8fafc]/96 text-[13px] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.58),inset_0_1px_0_var(--glass-highlight)] backdrop-blur-2xl dark:bg-[#10141f]/96"
+          >
+            <OverlayScrollbarsComponent
+              defer
+              options={SELECT_SCROLLBAR_OPTIONS}
+              className="max-h-52"
+            >
+              <div className="p-1.5">
+                {groups.map((group) => {
+                  const active = group.id === value
+                  return (
+                    <button
+                      key={group.id}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        onChange(group.id)
+                        setMenuOpen(false)
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left transition-colors",
+                        active
+                          ? "bg-foreground/[0.09] font-medium text-foreground"
+                          : "text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground"
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <GroupIconGraphic
+                          iconId={group.icon}
+                          groupId={group.id}
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                        />
+                        <span className="truncate">{group.name}</span>
+                      </span>
+                      {active && (
+                        <CheckIcon className="size-3.5 shrink-0 text-foreground/80" />
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </OverlayScrollbarsComponent>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function AutoIconPreview({
+  url,
+  title,
+  preferSiteFavicon,
+}: {
+  url: string
+  title: string
+  preferSiteFavicon: boolean
+}) {
+  const valid = isValidBookmarkUrl(url)
+  const normalized = valid ? normalizeUrl(url) : ""
+  const hostname = normalized ? getHostname(normalized) : ""
+  const brandLogo =
+    !preferSiteFavicon && hostname
+      ? BrandVectorLogo({ hostname, compact: true })
+      : null
+  const faviconUrl = normalized ? getFaviconUrl(normalized) : ""
+  const initial = (
+    title.trim()[0] ||
+    (valid ? inferTitleFromUrl(normalized)[0] : "") ||
+    "?"
+  ).toUpperCase()
+
+  if (!valid) {
+    return (
+      <span className="flex size-8 shrink-0 items-center justify-center text-muted-foreground/70">
+        <GlobeIcon className="size-7 stroke-[1.6]" />
+      </span>
+    )
+  }
+
+  if (brandLogo) {
+    return (
+      <span className="flex size-8 shrink-0 items-center justify-center">
+        {brandLogo}
+      </span>
+    )
+  }
+
+  if (!faviconUrl) {
+    return (
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-foreground/[0.08] bg-foreground/[0.06] text-sm font-semibold text-foreground/85">
+        {initial}
+      </span>
+    )
+  }
+
+  return (
+    <SiteFaviconImage
+      src={faviconUrl}
+      initial={initial}
+      className="size-8"
+      imgClassName="size-7.5"
+    />
+  )
+}
+
+function BookmarkForm({
+  themeMode,
+  spotlightColor,
+  groups,
+  initialBookmark,
+  defaultGroupId,
+  onSave,
+  onClose,
+}: Omit<BookmarkDialogProps, "open" | "sessionKey" | "onOpenChange"> & {
+  onClose: () => void
+}) {
+  const isDark = themeMode === "dark"
+  const [url, setUrl] = useState(initialBookmark?.url ?? "")
+  const [title, setTitle] = useState(initialBookmark?.title ?? "")
+  const [description, setDescription] = useState(
+    initialBookmark?.description ?? ""
+  )
+  const [groupId, setGroupId] = useState(
+    initialBookmark?.groupId ?? (defaultGroupId || groups[0]?.id || "")
+  )
+  const hasPresetInit = Boolean(
+    initialBookmark?.icon &&
+      initialBookmark.icon !== "auto" &&
+      initialBookmark.icon !== "favicon"
+  )
+  const [preferSiteFavicon, setPreferSiteFavicon] = useState(
+    initialBookmark?.icon === "favicon"
+  )
+  const [iconMode, setIconMode] = useState<"auto" | "preset">(
+    hasPresetInit ? "preset" : "auto"
+  )
+  const [presetIcon, setPresetIcon] = useState<string>(
+    hasPresetInit ? (initialBookmark?.icon ?? "globe") : "globe"
+  )
+  const [iconColor, setIconColor] = useState<string>(
+    initialBookmark?.iconColor ?? PRESET_ICON_COLORS[0].value
+  )
+  const [urlError, setUrlError] = useState(false)
+  const [autoPanelHeight, setAutoPanelHeight] = useState<number>(40)
+  const [presetPanelHeight, setPresetPanelHeight] = useState<number>(140)
+  const [heightAnimReady, setHeightAnimReady] = useState(false)
+  const autoPanelRef = useRef<HTMLDivElement>(null)
+  const presetPanelRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const autoEl = autoPanelRef.current
+    const presetEl = presetPanelRef.current
+    const update = () => {
+      if (autoEl) {
+        const h = autoEl.offsetHeight
+        if (h > 0) setAutoPanelHeight(h)
+      }
+      if (presetEl) {
+        const h = presetEl.offsetHeight
+        if (h > 0) setPresetPanelHeight(h)
+      }
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    if (autoEl) observer.observe(autoEl)
+    if (presetEl) observer.observe(presetEl)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (heightAnimReady) return
+    const timer = window.setTimeout(() => setHeightAnimReady(true), 160)
+    return () => window.clearTimeout(timer)
+  }, [heightAnimReady])
+
+  const iconPanelHeight =
+    iconMode === "auto" ? autoPanelHeight : presetPanelHeight
+
+  const resolvedGroupId = groups.some((g) => g.id === groupId)
+    ? groupId
+    : (groups[0]?.id ?? "")
+  const selectedGroup = groups.find((g) => g.id === resolvedGroupId)
+
+  const validUrl = isValidBookmarkUrl(url)
+  const normalizedPreview = validUrl ? normalizeUrl(url) : ""
+  const previewHostname = normalizedPreview
+    ? getHostname(normalizedPreview)
+    : ""
+  const hasBrandVector = Boolean(
+    previewHostname && hasBrandVectorLogo(previewHostname)
+  )
+  const previewTitle =
+    title.trim() ||
+    (normalizedPreview ? inferTitleFromUrl(normalizedPreview) : "快捷书签卡片")
+  const previewDesc =
+    description.trim() || (previewHostname || "example.com")
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!isValidBookmarkUrl(url)) {
+      setUrlError(true)
+      return
+    }
+    const normalized = normalizeUrl(url)
+    const finalTitle = title.trim() || inferTitleFromUrl(normalized)
+    onSave({
+      id: initialBookmark?.id,
+      title: finalTitle,
+      url: normalized,
+      description: description.trim(),
+      groupId: resolvedGroupId,
+      icon:
+        iconMode === "preset"
+          ? presetIcon
+          : preferSiteFavicon
+            ? "favicon"
+            : undefined,
+      iconColor: iconMode === "preset" ? iconColor : undefined,
+    })
+    onClose()
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <div data-morph-stagger>
+        <SpotlightCard
+          theme={themeMode}
+          spotlightColor={iconMode === "preset" ? iconColor : spotlightColor}
+          intensity={isDark ? 0.1 : 0.28}
+          borderGlow={isDark ? 0.36 : 0.48}
+          spotlightSize={220}
+          softness={0.85}
+          proximity={52}
+          className="relative flex items-center gap-3.5 rounded-xl px-3.5 py-3"
+          style={
+            {
+              "--spotlight-card-surface": "var(--glass-card-surface)",
+              "--spotlight-card-border": "var(--glass-card-border)",
+              "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+              "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+              "--spotlight-card-shadow": "none",
+            } as React.CSSProperties
+          }
+        >
+          <div className="relative flex size-9 shrink-0 items-center justify-center">
+            <AnimatePresence mode="popLayout" initial={false}>
+              {iconMode === "preset" ? (
+                <motion.span
+                  key={`preview-preset-${presetIcon}`}
+                  initial={{ opacity: 0, scale: 0.72 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.72 }}
+                  transition={PICKER_SPRING}
+                  className="relative flex size-9 shrink-0 items-center justify-center"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0.5 rounded-full opacity-28 blur-[8px] transition-colors duration-200"
+                    style={{ backgroundColor: iconColor }}
+                  />
+                  <BookmarkPresetIconGraphic
+                    iconId={presetIcon}
+                    className="relative size-7 stroke-[1.75] transition-colors duration-200"
+                    style={{ color: iconColor }}
+                  />
+                </motion.span>
+              ) : (
+                <motion.span
+                  key={`preview-auto-${preferSiteFavicon ? "favicon" : "brand"}`}
+                  initial={{ opacity: 0, scale: 0.72 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.72 }}
+                  transition={PICKER_SPRING}
+                  className="flex size-9 shrink-0 items-center justify-center"
+                >
+                  <AutoIconPreview
+                    url={url}
+                    title={title}
+                    preferSiteFavicon={preferSiteFavicon}
+                  />
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex items-center gap-1">
+              <span className="truncate text-[13.5px] font-medium text-foreground">
+                {previewTitle}
+              </span>
+              <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground/60" />
+            </div>
+            <span className="truncate text-xs text-muted-foreground/85">
+              {previewDesc}
+            </span>
+          </div>
+
+          {selectedGroup && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-foreground/[0.1] bg-foreground/[0.05] px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+              <GroupIconGraphic
+                iconId={selectedGroup.icon}
+                groupId={selectedGroup.id}
+                className="size-3"
+              />
+              <span>{selectedGroup.name}</span>
+            </span>
+          )}
+        </SpotlightCard>
+      </div>
+
+      <div className="flex flex-col gap-3.5">
+        <div data-morph-stagger className="flex flex-col gap-1.5">
+          <label htmlFor="bm-url" className={FIELD_LABEL_CLASS}>
+            网址
+          </label>
+          <GlassFieldCard
+            themeMode={themeMode}
+            spotlightColor={spotlightColor}
+            invalid={urlError}
+          >
+            <Link2Icon className="size-3.5 shrink-0 text-muted-foreground/65 transition-colors group-focus-within/input:text-foreground/80" />
+            <input
+              id="bm-url"
+              type="text"
+              value={url}
+              onChange={(e) => {
+                setUrl(e.target.value)
+                if (urlError) setUrlError(false)
+              }}
+              placeholder="例如 github.com 或 https://reactbits.dev"
+              aria-invalid={urlError || undefined}
+              className={GLASS_INPUT_INNER}
+              autoFocus
+            />
+          </GlassFieldCard>
+          {urlError && (
+            <p className="text-[11.5px] text-destructive">
+              请输入有效的网站地址（如 github.com）
+            </p>
+          )}
+        </div>
+
+        <div
+          data-morph-stagger
+          className="relative z-30 grid grid-cols-1 gap-3 sm:grid-cols-2"
+        >
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="bm-title" className={FIELD_LABEL_CLASS}>
+              名称
+            </label>
+            <GlassFieldCard
+              themeMode={themeMode}
+              spotlightColor={spotlightColor}
+            >
+              <TypeIcon className="size-3.5 shrink-0 text-muted-foreground/65 transition-colors group-focus-within/input:text-foreground/80" />
+              <input
+                id="bm-title"
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="留空自动提取"
+                className={GLASS_INPUT_INNER}
+              />
+            </GlassFieldCard>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className={FIELD_LABEL_CLASS}>所属分组</span>
+            <GroupSelectField
+              groups={groups}
+              value={resolvedGroupId}
+              themeMode={themeMode}
+              spotlightColor={spotlightColor}
+              onChange={setGroupId}
+            />
+          </div>
+        </div>
+
+        <div data-morph-stagger className="relative z-0 flex flex-col gap-1.5">
+          <label htmlFor="bm-desc" className={FIELD_LABEL_CLASS}>
+            简介（可选）
+          </label>
+          <GlassFieldCard
+            themeMode={themeMode}
+            spotlightColor={spotlightColor}
+          >
+            <AlignLeftIcon className="size-3.5 shrink-0 text-muted-foreground/65 transition-colors group-focus-within/input:text-foreground/80" />
+            <input
+              id="bm-desc"
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="一句话备注，留空则显示域名"
+              className={GLASS_INPUT_INNER}
+            />
+          </GlassFieldCard>
+        </div>
+
+        <div data-morph-stagger className="relative z-0 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className={FIELD_LABEL_CLASS}>卡片图标</span>
+            <LayoutGroup id="bookmark-icon-mode-group">
+              <SpotlightCard
+                theme={themeMode}
+                spotlightColor={spotlightColor}
+                intensity={isDark ? 0.1 : 0.28}
+                borderGlow={isDark ? 0.36 : 0.48}
+                spotlightSize={150}
+                softness={0.85}
+                proximity={36}
+                role="tablist"
+                aria-label="卡片图标来源"
+                className="inline-flex items-center rounded-full p-0.5"
+                style={
+                  {
+                    "--spotlight-card-surface": "var(--glass-bg)",
+                    "--spotlight-card-border": "var(--glass-border-outer)",
+                    "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+                    "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+                    "--spotlight-card-shadow": "none",
+                  } as React.CSSProperties
+                }
+              >
+                <div className="flex items-center gap-0.5 overflow-x-clip rounded-full">
+                  {(
+                    [
+                      { id: "auto", label: "自动获取" },
+                      { id: "preset", label: "预设图标" },
+                    ] as const
+                  ).map((tab) => {
+                    const active = iconMode === tab.id
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          setHeightAnimReady(true)
+                          setIconMode(tab.id)
+                        }}
+                        className={cn(
+                          "relative z-10 rounded-full px-3 py-1 text-[11px] font-medium transition-colors duration-150",
+                          active
+                            ? "text-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="bookmark-icon-mode-pill"
+                            transition={PICKER_SPRING}
+                            className="glass-active-pill absolute inset-0 -z-10 rounded-full"
+                          />
+                        )}
+                        {tab.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </SpotlightCard>
+            </LayoutGroup>
+          </div>
+
+          <motion.div
+            initial={false}
+            animate={{ height: iconPanelHeight }}
+            transition={
+              heightAnimReady ? PANEL_HEIGHT_TRANSITION : { duration: 0 }
+            }
+            className="relative overflow-hidden"
+          >
+            <motion.div
+              ref={autoPanelRef}
+              initial={false}
+              animate={{
+                opacity: iconMode === "auto" ? 1 : 0,
+              }}
+              transition={{
+                duration: iconMode === "auto" ? 0.2 : 0.12,
+                delay: iconMode === "auto" ? 0.05 : 0,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+              aria-hidden={iconMode !== "auto"}
+              className={cn(
+                "absolute inset-x-0 top-0 flex min-h-10 items-center justify-between gap-2 rounded-lg border border-[var(--glass-card-border)] bg-[var(--glass-card-surface)] px-3 py-2 text-xs text-muted-foreground",
+                iconMode !== "auto" && "pointer-events-none select-none"
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <SparklesIcon className="size-3.5 shrink-0 text-muted-foreground/80" />
+                <span className="truncate">
+                  {hasBrandVector
+                    ? preferSiteFavicon
+                      ? "当前使用站点实时图标"
+                      : "已匹配内置矢量品牌 Logo"
+                    : "优先匹配矢量品牌 Logo，其次高清站点图标"}
+                </span>
+              </span>
+              {hasBrandVector && (
+                <button
+                  type="button"
+                  tabIndex={iconMode === "auto" ? 0 : -1}
+                  onClick={() => setPreferSiteFavicon((prev) => !prev)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-foreground/[0.1] bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium text-foreground/90 transition-colors hover:bg-foreground/12 hover:text-foreground"
+                >
+                  <ArrowLeftRightIcon className="size-3" />
+                  <span>{preferSiteFavicon ? "用矢量 Logo" : "换站点图标"}</span>
+                </button>
+              )}
+            </motion.div>
+
+            <motion.div
+              ref={presetPanelRef}
+              initial={false}
+              animate={{
+                opacity: iconMode === "preset" ? 1 : 0,
+              }}
+              transition={{
+                duration: iconMode === "preset" ? 0.22 : 0.12,
+                delay: iconMode === "preset" ? 0.05 : 0,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+              aria-hidden={iconMode !== "preset"}
+              className={cn(
+                "absolute inset-x-0 top-0 flex flex-col gap-2.5 rounded-xl border border-[var(--glass-card-border)] bg-[var(--glass-card-surface)] p-2",
+                iconMode !== "preset" && "pointer-events-none select-none"
+              )}
+            >
+              <LayoutGroup id="bookmark-preset-icon-grid">
+                <div className="grid grid-cols-9 gap-1">
+                  {BOOKMARK_PRESET_ICONS.map(({ id, label, Icon }) => {
+                    const active = presetIcon === id
+                    return (
+                      <SimpleTooltip
+                        key={id}
+                        content={label}
+                        side="top"
+                        disabled={iconMode !== "preset"}
+                      >
+                        <motion.button
+                          type="button"
+                          tabIndex={iconMode === "preset" ? 0 : -1}
+                          whileTap={{ scale: 0.9 }}
+                          onClick={() => setPresetIcon(id)}
+                          aria-label={label}
+                          aria-pressed={active}
+                          className={cn(
+                            "relative z-10 flex aspect-square items-center justify-center rounded-md transition-colors",
+                            active
+                              ? "text-foreground"
+                              : "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+                          )}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="bookmark-preset-icon-active"
+                              transition={PICKER_SPRING}
+                              className="absolute inset-0 -z-10 rounded-md border border-foreground/22 bg-foreground/[0.09] shadow-[inset_0_1px_0_var(--glass-highlight)]"
+                            />
+                          )}
+                          <Icon
+                            className="size-4 stroke-[1.75]"
+                            style={active ? { color: iconColor } : undefined}
+                          />
+                        </motion.button>
+                      </SimpleTooltip>
+                    )
+                  })}
+                </div>
+              </LayoutGroup>
+
+              <div className="flex items-center justify-between gap-2 border-t border-foreground/[0.07] px-1 pt-2 pb-0.5">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  图标配色
+                </span>
+                <div className="flex items-center gap-2">
+                  {PRESET_ICON_COLORS.map((swatch) => {
+                    const active = iconColor === swatch.value
+                    return (
+                      <SimpleTooltip
+                        key={swatch.id}
+                        content={swatch.label}
+                        side="top"
+                        disabled={iconMode !== "preset"}
+                      >
+                        <motion.button
+                          type="button"
+                          tabIndex={iconMode === "preset" ? 0 : -1}
+                          whileHover={{ scale: 1.14 }}
+                          whileTap={{ scale: 0.88 }}
+                          onClick={() => setIconColor(swatch.value)}
+                          aria-label={`颜色 ${swatch.label}`}
+                          aria-pressed={active}
+                          className={cn(
+                            "relative flex size-5.5 items-center justify-center rounded-full transition-shadow",
+                            active &&
+                              "ring-2 ring-foreground/85 ring-offset-2 ring-offset-background"
+                          )}
+                          style={{ backgroundColor: swatch.value }}
+                        >
+                          {active && (
+                            <CheckIcon className="size-3 text-slate-950 stroke-[2.8]" />
+                          )}
+                        </motion.button>
+                      </SimpleTooltip>
+                    )
+                  })}
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        </div>
+      </div>
+
+      <div
+        data-morph-stagger
+        className="flex flex-col-reverse gap-2 border-t border-foreground/[0.07] pt-4 sm:flex-row sm:justify-end"
+      >
+        <GlassDialogButton
+          themeMode={themeMode}
+          spotlightColor={spotlightColor}
+          variant="secondary"
+          onClick={onClose}
+        >
+          取消
+        </GlassDialogButton>
+        <GlassDialogButton
+          themeMode={themeMode}
+          spotlightColor={spotlightColor}
+          variant="primary"
+          type="submit"
+        >
+          {initialBookmark ? "保存修改" : "添加书签"}
+        </GlassDialogButton>
+      </div>
+    </form>
+  )
+}
+
+export function BookmarkDialog({
+  open,
+  sessionKey,
+  anchorEl = null,
+  onOpenChange,
+  themeMode,
+  spotlightColor,
+  groups,
+  initialBookmark,
+  defaultGroupId,
+  onSave,
+}: BookmarkDialogProps) {
+  return (
+    <MorphSurface
+      open={open}
+      onOpenChange={onOpenChange}
+      anchorEl={anchorEl}
+      placement="center"
+      maxWidth={440}
+      targetRadius={20}
+      themeMode={themeMode}
+      ariaLabel={initialBookmark ? "编辑书签" : "添加书签"}
+      contentClassName="flex flex-col gap-4.5 p-5 text-sm"
+    >
+      <span
+        aria-hidden="true"
+        data-morph-fade
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-24 opacity-20"
+        style={{
+          background: `radial-gradient(ellipse 80% 100% at 28% 0%, ${spotlightColor}24 0%, transparent 72%)`,
+        }}
+      />
+      <div data-morph-stagger className="flex items-center gap-3 pr-9">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-foreground/[0.09] bg-foreground/[0.05] text-foreground/80 shadow-[inset_0_1px_0_var(--glass-highlight)]">
+          {initialBookmark ? (
+            <PencilIcon className="size-4" />
+          ) : (
+            <BookmarkPlusIcon className="size-4" />
+          )}
+        </span>
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-[15px] leading-none font-semibold tracking-tight text-foreground">
+            {initialBookmark ? "编辑书签" : "添加书签"}
+          </h2>
+          <p className="text-[11.5px] text-muted-foreground/85">
+            默认自动匹配站点图标，也可自由挑选预设图标与配色
+          </p>
+        </div>
+      </div>
+
+      <BookmarkForm
+        key={sessionKey}
+        themeMode={themeMode}
+        spotlightColor={spotlightColor}
+        groups={groups}
+        initialBookmark={initialBookmark}
+        defaultGroupId={defaultGroupId}
+        onSave={onSave}
+        onClose={() => onOpenChange(false)}
+      />
+    </MorphSurface>
+  )
+}
+
+interface GroupDialogProps {
+  open: boolean
+  sessionKey: number
+  anchorEl?: HTMLElement | null
+  onOpenChange: (open: boolean) => void
+  themeMode: ThemeMode
+  spotlightColor: string
+  initialGroup: BookmarkGroup | null
+  onSave: (payload: { id?: string; name: string; icon: string }) => void
+}
+
+function GroupForm({
+  themeMode,
+  spotlightColor,
+  initialGroup,
+  onSave,
+  onClose,
+}: Omit<GroupDialogProps, "open" | "sessionKey" | "onOpenChange"> & {
+  onClose: () => void
+}) {
+  const isDark = themeMode === "dark"
+  const [name, setName] = useState(initialGroup?.name ?? "")
+  const [icon, setIcon] = useState<string>(
+    initialGroup ? resolveGroupIconId(initialGroup) : "compass"
+  )
+  const [invalid, setInvalid] = useState(false)
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault()
+    const trimmed = name.trim()
+    if (!trimmed) {
+      setInvalid(true)
+      return
+    }
+    onSave({ id: initialGroup?.id, name: trimmed, icon })
+    onClose()
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <div data-morph-stagger>
+        <SpotlightCard
+          theme={themeMode}
+          spotlightColor={spotlightColor}
+          intensity={isDark ? 0.1 : 0.28}
+          borderGlow={isDark ? 0.36 : 0.48}
+          spotlightSize={200}
+          softness={0.85}
+          proximity={48}
+          className="relative flex items-center justify-center rounded-xl py-4.5"
+          style={
+            {
+              "--spotlight-card-surface": "var(--glass-card-surface)",
+              "--spotlight-card-border": "var(--glass-card-border)",
+              "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+              "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+              "--spotlight-card-shadow": "none",
+            } as React.CSSProperties
+          }
+        >
+          <div className="glass-active-pill relative inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium text-foreground">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.span
+                key={icon}
+                initial={{ opacity: 0, scale: 0.55, rotate: -20 }}
+                animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                exit={{ opacity: 0, scale: 0.55, rotate: 20 }}
+                transition={PICKER_SPRING}
+                className="flex items-center justify-center text-foreground/85"
+              >
+                <GroupIconGraphic iconId={icon} className="size-3.5" />
+              </motion.span>
+            </AnimatePresence>
+            <span>{name.trim() || "分组标题"}</span>
+          </div>
+        </SpotlightCard>
+      </div>
+
+      <div className="flex flex-col gap-3.5">
+        <div data-morph-stagger className="flex flex-col gap-1.5">
+          <label htmlFor="group-name" className={FIELD_LABEL_CLASS}>
+            分组标题
+          </label>
+          <GlassFieldCard
+            themeMode={themeMode}
+            spotlightColor={spotlightColor}
+            invalid={invalid}
+          >
+            <FolderPenIcon className="size-3.5 shrink-0 text-muted-foreground/65 transition-colors group-focus-within/input:text-foreground/80" />
+            <input
+              id="group-name"
+              type="text"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value)
+                if (invalid) setInvalid(false)
+              }}
+              placeholder="例如：工作、阅读、影音"
+              aria-invalid={invalid || undefined}
+              className={GLASS_INPUT_INNER}
+              autoFocus
+            />
+          </GlassFieldCard>
+          {invalid && (
+            <p className="text-[11.5px] text-destructive">分组标题不能为空</p>
+          )}
+        </div>
+
+        <div data-morph-stagger className="flex flex-col gap-1.5">
+          <span className={FIELD_LABEL_CLASS}>分组图标</span>
+          <LayoutGroup id="group-icon-picker-grid">
+            <div className="grid grid-cols-7 gap-1 rounded-xl border border-[var(--glass-card-border)] bg-[var(--glass-card-surface)] p-2">
+              {GROUP_ICON_OPTIONS.map(({ id, label, Icon }) => {
+                const active = icon === id
+                return (
+                  <SimpleTooltip key={id} content={label} side="top">
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.9 }}
+                      onClick={() => setIcon(id)}
+                      aria-label={label}
+                      aria-pressed={active}
+                      className={cn(
+                        "relative z-10 flex aspect-square items-center justify-center rounded-md transition-colors",
+                        active
+                          ? "text-foreground"
+                          : "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+                      )}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="group-icon-picker-active"
+                          transition={PICKER_SPRING}
+                          className="absolute inset-0 -z-10 rounded-md border border-foreground/22 bg-foreground/[0.1] shadow-[inset_0_1px_0_var(--glass-highlight)]"
+                        />
+                      )}
+                      <Icon className="size-4" />
+                    </motion.button>
+                  </SimpleTooltip>
+                )
+              })}
+            </div>
+          </LayoutGroup>
+        </div>
+      </div>
+
+      <div
+        data-morph-stagger
+        className="flex flex-col-reverse gap-2 border-t border-foreground/[0.07] pt-4 sm:flex-row sm:justify-end"
+      >
+        <GlassDialogButton
+          themeMode={themeMode}
+          spotlightColor={spotlightColor}
+          variant="secondary"
+          onClick={onClose}
+        >
+          取消
+        </GlassDialogButton>
+        <GlassDialogButton
+          themeMode={themeMode}
+          spotlightColor={spotlightColor}
+          variant="primary"
+          type="submit"
+        >
+          {initialGroup ? "保存分组" : "创建分组"}
+        </GlassDialogButton>
+      </div>
+    </form>
+  )
+}
+
+export function GroupDialog({
+  open,
+  sessionKey,
+  anchorEl = null,
+  onOpenChange,
+  themeMode,
+  spotlightColor,
+  initialGroup,
+  onSave,
+}: GroupDialogProps) {
+  return (
+    <MorphSurface
+      open={open}
+      onOpenChange={onOpenChange}
+      anchorEl={anchorEl}
+      placement="center"
+      maxWidth={392}
+      targetRadius={20}
+      themeMode={themeMode}
+      ariaLabel={initialGroup ? "编辑书签分组" : "新建书签分组"}
+      contentClassName="flex flex-col gap-4.5 p-5 text-sm"
+    >
+      <span
+        aria-hidden="true"
+        data-morph-fade
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-24 opacity-20"
+        style={{
+          background: `radial-gradient(ellipse 80% 100% at 28% 0%, ${spotlightColor}24 0%, transparent 72%)`,
+        }}
+      />
+      <div data-morph-stagger className="flex items-center gap-3 pr-9">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-foreground/[0.09] bg-foreground/[0.05] text-foreground/80 shadow-[inset_0_1px_0_var(--glass-highlight)]">
+          {initialGroup ? (
+            <PencilIcon className="size-4" />
+          ) : (
+            <FolderPlusIcon className="size-4" />
+          )}
+        </span>
+        <div className="flex flex-col gap-0.5">
+          <h2 className="text-[15px] leading-none font-semibold tracking-tight text-foreground">
+            {initialGroup ? "编辑书签分组" : "新建书签分组"}
+          </h2>
+          <p className="text-[11.5px] text-muted-foreground/85">
+            在“管理”面板中可随时拖拽调整顺序
+          </p>
+        </div>
+      </div>
+
+      <GroupForm
+        key={sessionKey}
+        themeMode={themeMode}
+        spotlightColor={spotlightColor}
+        initialGroup={initialGroup}
+        onSave={onSave}
+        onClose={() => onOpenChange(false)}
+      />
+    </MorphSurface>
+  )
+}

@@ -1,0 +1,1166 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { AnimatePresence, LayoutGroup, motion } from "motion/react"
+import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core"
+import type { DragEndEvent } from "@dnd-kit/core"
+import {
+  restrictToParentElement,
+  restrictToVerticalAxis,
+} from "@dnd-kit/modifiers"
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable"
+import { CSS as DndCSS } from "@dnd-kit/utilities"
+import {
+  ArrowUpRightIcon,
+  FolderPlusIcon,
+  GripVerticalIcon,
+  LayoutGridIcon,
+  PencilIcon,
+  PlusIcon,
+  SlidersHorizontalIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react"
+import { cn } from "cn"
+import SpotlightCard from "@/components/SpotlightCard"
+import {
+  BookmarkPresetIconGraphic,
+  GroupIconGraphic,
+} from "@/components/startpage/IconGraphic"
+import {
+  BrandVectorLogo,
+  SiteFaviconImage,
+} from "@/components/startpage/SiteFaviconImage"
+import { MorphSurface } from "@/components/ui/morph-surface"
+import { SimpleTooltip } from "@/components/ui/tooltip"
+import { PRESET_ICON_COLORS } from "@/data/icons"
+import { useSmoothHorizontalScroll } from "@/hooks/useSmoothHorizontalScroll"
+import { EASE_AURORA_EXPO, gsap } from "@/lib/gsap"
+import { getFaviconUrl, getHostname } from "@/lib/url"
+import type { BookmarkGroup, BookmarkItem, ThemeMode } from "@/types/startpage"
+
+const MANAGE_SCROLLBAR_OPTIONS = {
+  overflow: { x: "hidden" as const, y: "scroll" as const },
+  scrollbars: {
+    theme: "os-theme-onll",
+    autoHide: "leave" as const,
+    autoHideDelay: 400,
+  },
+}
+
+interface BookmarkSectionProps {
+  groups: BookmarkGroup[]
+  bookmarks: BookmarkItem[]
+  activeGroupId: string
+  themeMode: ThemeMode
+  spotlightColor: string
+  onSelectGroup: (groupId: string) => void
+  onCreateGroup: (anchorEl?: HTMLElement | null) => void
+  onEditGroup: (group: BookmarkGroup, anchorEl?: HTMLElement | null) => void
+  onDeleteGroup: (group: BookmarkGroup) => void
+  onReorderGroups: (nextGroups: BookmarkGroup[]) => void
+  onCreateBookmark: (groupId?: string, anchorEl?: HTMLElement | null) => void
+  onEditBookmark: (bookmark: BookmarkItem, anchorEl?: HTMLElement | null) => void
+  onDeleteBookmark: (bookmark: BookmarkItem) => void
+}
+
+function SiteFavicon({
+  url,
+  title,
+  icon,
+  iconColor,
+}: {
+  url: string
+  title: string
+  icon?: string
+  iconColor?: string
+}) {
+  const preferSiteFavicon = icon === "favicon"
+  const hasPresetIcon = Boolean(icon && icon !== "auto" && icon !== "favicon")
+  const hostname = getHostname(url)
+  const brandLogo = preferSiteFavicon ? null : BrandVectorLogo({ hostname })
+  const faviconUrl = getFaviconUrl(url)
+  const initial = (title.trim()[0] || "?").toUpperCase()
+
+  if (hasPresetIcon && icon) {
+    const tint = iconColor || PRESET_ICON_COLORS[0].value
+    return (
+      <span className="relative flex size-8 shrink-0 items-center justify-center sm:size-9">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0.5 rounded-full opacity-18 blur-[8px] transition-opacity duration-200 group-hover/card:opacity-30"
+          style={{ backgroundColor: tint }}
+        />
+        <BookmarkPresetIconGraphic
+          iconId={icon}
+          className="relative size-7 stroke-[1.75] sm:size-[30px]"
+          style={{ color: tint }}
+        />
+      </span>
+    )
+  }
+
+  if (brandLogo) {
+    return (
+      <span className="flex size-8 shrink-0 items-center justify-center sm:size-9">
+        {brandLogo}
+      </span>
+    )
+  }
+
+  if (!faviconUrl) {
+    return (
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-foreground/[0.08] bg-foreground/[0.06] text-sm font-semibold text-foreground/85 sm:size-9 sm:text-base">
+        {initial}
+      </span>
+    )
+  }
+
+  return (
+    <SiteFaviconImage
+      src={faviconUrl}
+      initial={initial}
+      className="size-8 sm:size-9"
+      imgClassName="size-7.5 sm:size-8"
+    />
+  )
+}
+
+function SortableGroupRow({
+  group,
+  count,
+  isCurrent,
+  themeMode,
+  spotlightColor,
+  canDelete,
+  onEdit,
+  onDelete,
+}: {
+  group: BookmarkGroup
+  count: number
+  isCurrent: boolean
+  themeMode: ThemeMode
+  spotlightColor: string
+  canDelete: boolean
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: group.id })
+  const isDark = themeMode === "dark"
+
+  return (
+    <div
+      ref={setNodeRef}
+      data-sort-slot={group.id}
+      style={{
+        transform: DndCSS.Transform.toString(transform),
+        transition,
+        zIndex: isDragging ? 20 : undefined,
+      }}
+      className="relative"
+    >
+      <div data-morph-stagger>
+        <SpotlightCard
+          theme={themeMode}
+          spotlightColor={spotlightColor}
+          intensity={isDark ? 0.1 : 0.28}
+          borderGlow={isDark ? 0.36 : 0.48}
+          spotlightSize={180}
+          softness={0.85}
+          proximity={36}
+          className={cn(
+            "rounded-lg p-0 transition-shadow duration-150",
+            isDragging && "backdrop-blur-2xl"
+          )}
+          style={
+            {
+              "--spotlight-card-surface": isDragging
+                ? isDark
+                  ? "rgba(18, 23, 36, 0.94)"
+                  : "rgba(255, 255, 255, 0.96)"
+                : isCurrent
+                  ? isDark
+                    ? "rgba(255, 255, 255, 0.085)"
+                    : "rgba(255, 255, 255, 0.88)"
+                  : isDark
+                    ? "rgba(255, 255, 255, 0.035)"
+                    : "rgba(255, 255, 255, 0.62)",
+              "--spotlight-card-border": isDragging
+                ? "color-mix(in srgb, var(--ring) 48%, transparent)"
+                : isCurrent
+                  ? isDark
+                    ? "rgba(255, 255, 255, 0.2)"
+                    : "rgba(15, 23, 42, 0.16)"
+                  : "var(--glass-card-border)",
+              "--spotlight-card-shadow": isDragging
+                ? "0 12px 28px -10px rgba(0, 0, 0, 0.45)"
+                : "none",
+            } as React.CSSProperties
+          }
+        >
+          <div
+            data-group-chip={group.id}
+            {...attributes}
+            {...listeners}
+            className={cn(
+              "group/row relative z-10 flex h-10 touch-none items-center gap-2 rounded-lg px-2.5 select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
+              isDragging ? "cursor-grabbing" : "cursor-grab"
+            )}
+          >
+            <GripVerticalIcon
+              className={cn(
+                "size-3.5 shrink-0 transition-colors",
+                isDragging
+                  ? "text-foreground/85"
+                  : "text-muted-foreground/45 group-hover/row:text-muted-foreground/90"
+              )}
+            />
+            <span
+              className={cn(
+                "flex size-6 shrink-0 items-center justify-center rounded-md text-foreground/85",
+                isCurrent || isDragging
+                  ? "bg-foreground/[0.11] text-foreground"
+                  : "bg-foreground/[0.06]"
+              )}
+            >
+              <GroupIconGraphic
+                iconId={group.icon}
+                groupId={group.id}
+                className="size-3.5"
+              />
+            </span>
+            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+              {group.name}
+            </span>
+            <span className="rounded-md bg-foreground/[0.06] px-1.5 py-0.5 text-[10.5px] text-muted-foreground tabular-nums">
+              {count}
+            </span>
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="flex items-center gap-0.5"
+            >
+              <SimpleTooltip content="编辑图标与标题" side="top">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onEdit()
+                  }}
+                  aria-label={`编辑分组 ${group.name}`}
+                  className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+                >
+                  <PencilIcon className="size-3" />
+                </button>
+              </SimpleTooltip>
+              {canDelete && (
+                <SimpleTooltip content="删除分组" side="top">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onDelete()
+                    }}
+                    aria-label={`删除分组 ${group.name}`}
+                    className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+                  >
+                    <Trash2Icon className="size-3" />
+                  </button>
+                </SimpleTooltip>
+              )}
+            </div>
+          </div>
+        </SpotlightCard>
+      </div>
+    </div>
+  )
+}
+
+export function BookmarkSection({
+  groups,
+  bookmarks,
+  activeGroupId,
+  themeMode,
+  spotlightColor,
+  onSelectGroup,
+  onCreateGroup,
+  onEditGroup,
+  onDeleteGroup,
+  onReorderGroups,
+  onCreateBookmark,
+  onEditBookmark,
+  onDeleteBookmark,
+}: BookmarkSectionProps) {
+  const [manageOpen, setManageOpen] = useState(false)
+  const [manageAnchorEl, setManageAnchorEl] = useState<HTMLElement | null>(null)
+  const [cardEditMode, setCardEditMode] = useState(false)
+  const [enterBaseDelay, setEnterBaseDelay] = useState(0)
+  const [tabScrollEdges, setTabScrollEdges] = useState({
+    left: false,
+    right: false,
+  })
+  const tabScrollRef = useRef<HTMLDivElement>(null)
+  const gridOuterRef = useRef<HTMLDivElement>(null)
+  const gridInnerRef = useRef<HTMLDivElement>(null)
+  const hasTabScrolledInitRef = useRef(false)
+  const lastGridHeightRef = useRef<number>(0)
+
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 4 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  )
+
+  const updateTabScrollEdges = useCallback(() => {
+    const el = tabScrollRef.current
+    if (!el) return
+    const left = el.scrollLeft > 4
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4
+    setTabScrollEdges((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right }
+    )
+  }, [])
+
+  const {
+    bindRef: bindTabScrollRef,
+    isDragging: isDraggingTabs,
+    cancelMotion: cancelTabScrollMotion,
+  } = useSmoothHorizontalScroll(tabScrollRef, updateTabScrollEdges)
+
+  useLayoutEffect(() => {
+    const el = tabScrollRef.current
+    if (!el) return
+    updateTabScrollEdges()
+    const observer = new ResizeObserver(updateTabScrollEdges)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [groups, updateTabScrollEdges])
+
+  useEffect(() => {
+    const container = tabScrollRef.current
+    if (!container) return
+    const activeBtn = container.querySelector<HTMLElement>(
+      `[data-tab-id="${CSS.escape(activeGroupId)}"]`
+    )
+    if (!activeBtn) return
+
+    const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth)
+    if (maxScroll <= 2) return
+
+    const btnOffsetParent = activeBtn.offsetParent as HTMLElement | null
+    const btnLeftInContainer =
+      btnOffsetParent === container
+        ? activeBtn.offsetLeft
+        : activeBtn.getBoundingClientRect().left -
+          container.getBoundingClientRect().left +
+          container.scrollLeft
+    const currentCenterOffset = btnLeftInContainer + activeBtn.offsetWidth / 2
+    const targetLeft = Math.max(
+      0,
+      Math.min(maxScroll, currentCenterOffset - container.clientWidth / 2)
+    )
+
+    if (!hasTabScrolledInitRef.current) {
+      hasTabScrolledInitRef.current = true
+      container.scrollLeft = targetLeft
+      updateTabScrollEdges()
+      return
+    }
+
+    const reduceMotion =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+    if (reduceMotion) {
+      container.scrollLeft = targetLeft
+      updateTabScrollEdges()
+      return
+    }
+
+    cancelTabScrollMotion()
+    gsap.to(container, {
+      scrollLeft: targetLeft,
+      duration: 0.4,
+      ease: EASE_AURORA_EXPO,
+      overwrite: "auto",
+      onUpdate: updateTabScrollEdges,
+      onComplete: updateTabScrollEdges,
+    })
+  }, [activeGroupId, groups, updateTabScrollEdges, cancelTabScrollMotion])
+
+  const tabMaskImage =
+    tabScrollEdges.left && tabScrollEdges.right
+      ? "linear-gradient(to right, transparent 0%, black 22px, black calc(100% - 22px), transparent 100%)"
+      : tabScrollEdges.left
+        ? "linear-gradient(to right, transparent 0%, black 22px, black 100%)"
+        : tabScrollEdges.right
+          ? "linear-gradient(to right, black 0%, black calc(100% - 22px), transparent 100%)"
+          : undefined
+
+  const visibleBookmarks =
+    activeGroupId === "all"
+      ? bookmarks
+      : bookmarks.filter((item) => item.groupId === activeGroupId)
+
+  const groupNameMap = new Map(groups.map((g) => [g.id, g.name]))
+
+  const tabs = [
+    {
+      id: "all",
+      name: "全部",
+      count: bookmarks.length,
+      group: null as BookmarkGroup | null,
+    },
+    ...groups.map((group) => ({
+      id: group.id,
+      name: group.name,
+      count: bookmarks.filter((b) => b.groupId === group.id).length,
+      group,
+    })),
+  ]
+
+  const handleTabSelect = (nextId: string) => {
+    if (nextId === activeGroupId) return
+    const currentIds = new Set(visibleBookmarks.map((b) => b.id))
+    const nextList =
+      nextId === "all"
+        ? bookmarks
+        : bookmarks.filter((item) => item.groupId === nextId)
+    const hasOverlap = nextList.some((item) => currentIds.has(item.id))
+    setEnterBaseDelay(hasOverlap ? 0 : 0.145)
+    onSelectGroup(nextId)
+  }
+
+  const handleGroupDragEnd = useCallback(
+    ({ active, over }: DragEndEvent) => {
+      if (!over || active.id === over.id) return
+      const oldIndex = groups.findIndex((g) => g.id === active.id)
+      const newIndex = groups.findIndex((g) => g.id === over.id)
+      if (oldIndex === -1 || newIndex === -1) return
+      onReorderGroups(arrayMove(groups, oldIndex, newIndex))
+    },
+    [groups, onReorderGroups]
+  )
+
+  useLayoutEffect(() => {
+    const outer = gridOuterRef.current
+    const inner = gridInnerRef.current
+    if (!outer || !inner) return
+
+    const syncHeight = () => {
+      const nextHeight = Math.ceil(inner.getBoundingClientRect().height)
+      const prevHeight = lastGridHeightRef.current
+      if (nextHeight <= 0) return
+
+      if (prevHeight <= 0) {
+        lastGridHeightRef.current = nextHeight
+        return
+      }
+      if (Math.abs(nextHeight - prevHeight) <= 1) return
+
+      const currentVisualHeight = outer.getBoundingClientRect().height
+      lastGridHeightRef.current = nextHeight
+
+      const reduceMotion =
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+      if (reduceMotion) {
+        gsap.set(outer, { clearProps: "height" })
+        return
+      }
+
+      gsap.killTweensOf(outer, "height")
+      gsap.fromTo(
+        outer,
+        { height: currentVisualHeight },
+        {
+          height: nextHeight,
+          duration: 0.38,
+          ease: "power3.out",
+          clearProps: "height",
+        }
+      )
+    }
+
+    syncHeight()
+    const observer = new ResizeObserver(syncHeight)
+    observer.observe(inner)
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <section
+      aria-label="书签分组与快捷卡片"
+      className="mx-auto flex w-full max-w-[60rem] flex-col gap-3.5 sm:gap-5"
+    >
+      <div
+        data-intro="bm-toolbar"
+        className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <LayoutGroup id="bookmark-group-tabs">
+            <SpotlightCard
+              theme={themeMode}
+              spotlightColor={spotlightColor}
+              intensity={themeMode === "dark" ? 0.12 : 0.36}
+              borderGlow={themeMode === "dark" ? 0.52 : 0.65}
+              spotlightSize={200}
+              softness={0.85}
+              proximity={48}
+              className="flex min-w-0 flex-1 overflow-hidden rounded-full p-1 backdrop-blur-xl sm:flex-initial"
+              style={
+                {
+                  "--spotlight-card-surface": "var(--glass-bg)",
+                  "--spotlight-card-border": "var(--glass-border-outer)",
+                  "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+                  "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+                  "--spotlight-card-shadow": "var(--glass-shadow)",
+                } as React.CSSProperties
+              }
+            >
+              <motion.div
+                ref={bindTabScrollRef}
+                layoutScroll
+                onScroll={updateTabScrollEdges}
+                style={
+                  tabMaskImage
+                    ? {
+                        maskImage: tabMaskImage,
+                        WebkitMaskImage: tabMaskImage,
+                      }
+                    : undefined
+                }
+                className={cn(
+                  "no-scrollbar relative flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-full select-none",
+                  isDraggingTabs && "cursor-grabbing"
+                )}
+                role="tablist"
+                aria-label="书签分组"
+              >
+              <div className="flex w-max shrink-0 items-center gap-0.5 overflow-x-clip rounded-full">
+              {tabs.map((tab) => {
+                const active = activeGroupId === tab.id
+                return (
+                  <motion.div
+                    key={tab.id}
+                    layout="position"
+                    transition={{ type: "spring", stiffness: 460, damping: 36 }}
+                    className="relative flex shrink-0 items-center"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      data-tab-id={tab.id}
+                      aria-selected={active}
+                      onClick={() => handleTabSelect(tab.id)}
+                      className={cn(
+                        "relative z-10 inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors duration-200",
+                        active
+                          ? "text-foreground"
+                          : "text-foreground/65 hover:text-foreground"
+                      )}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="bookmark-group-pill"
+                          transition={{
+                            type: "spring",
+                            stiffness: 420,
+                            damping: 28,
+                            mass: 0.78,
+                          }}
+                          className="glass-active-pill absolute inset-0 -z-10 rounded-full"
+                        />
+                      )}
+                      {tab.group ? (
+                        <GroupIconGraphic
+                          iconId={tab.group.icon}
+                          groupId={tab.group.id}
+                          className={cn(
+                            "size-3.5 shrink-0 transition-opacity",
+                            active ? "opacity-100" : "opacity-65"
+                          )}
+                        />
+                      ) : (
+                        <LayoutGridIcon
+                          className={cn(
+                            "size-3.5 shrink-0 transition-opacity",
+                            active ? "opacity-100" : "opacity-65"
+                          )}
+                        />
+                      )}
+                      <span>{tab.name}</span>
+                      <span
+                        className={cn(
+                          "text-[11px] tabular-nums",
+                          active
+                            ? "text-foreground/75"
+                            : "text-muted-foreground/75"
+                        )}
+                      >
+                        {tab.count}
+                      </span>
+                    </button>
+                  </motion.div>
+                )
+              })}
+              </div>
+              </motion.div>
+            </SpotlightCard>
+          </LayoutGroup>
+
+          <SpotlightCard
+            data-morph-anchor="add-group"
+            theme={themeMode}
+            spotlightColor={spotlightColor}
+            intensity={themeMode === "dark" ? 0.14 : 0.38}
+            borderGlow={themeMode === "dark" ? 0.55 : 0.65}
+            spotlightSize={140}
+            softness={0.85}
+            proximity={44}
+            className="shrink-0 rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
+            style={
+              {
+                "--spotlight-card-surface": "var(--glass-bg)",
+                "--spotlight-card-border": "var(--glass-border-outer)",
+                "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+                "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+                "--spotlight-card-shadow":
+                  "0 8px 22px -12px rgba(0, 0, 0, 0.32)",
+              } as React.CSSProperties
+            }
+          >
+            <SimpleTooltip content="新建分组" side="top">
+              <button
+                type="button"
+                onClick={(e) => onCreateGroup(e.currentTarget.parentElement)}
+                aria-label="新建分组"
+                className="group inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <FolderPlusIcon className="size-3.5 transition-transform duration-150 group-active:scale-90" />
+              </button>
+            </SimpleTooltip>
+          </SpotlightCard>
+        </div>
+
+        <div className="flex shrink-0 items-center justify-end gap-2">
+          <SpotlightCard
+            theme={themeMode}
+            spotlightColor={spotlightColor}
+            intensity={themeMode === "dark" ? 0.14 : 0.38}
+            borderGlow={themeMode === "dark" ? 0.55 : 0.65}
+            spotlightSize={150}
+            softness={0.85}
+            proximity={44}
+            className="rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
+            style={
+              {
+                "--spotlight-card-surface": "var(--glass-bg)",
+                "--spotlight-card-border": "var(--glass-border-outer)",
+                "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+                "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+                "--spotlight-card-shadow":
+                  "0 8px 22px -12px rgba(0, 0, 0, 0.32)",
+              } as React.CSSProperties
+            }
+          >
+            <button
+              type="button"
+              aria-expanded={manageOpen}
+              onClick={(e) => {
+                setManageAnchorEl(e.currentTarget.parentElement)
+                setManageOpen(true)
+              }}
+              className="group relative inline-flex h-8.5 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium text-foreground/85 transition-colors duration-200 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <SlidersHorizontalIcon className="size-3.5 transition-transform duration-150 group-active:scale-90" />
+              <span>管理</span>
+              {cardEditMode && (
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.65)]"
+                />
+              )}
+            </button>
+          </SpotlightCard>
+
+          <MorphSurface
+            open={manageOpen}
+            onOpenChange={setManageOpen}
+            anchorEl={manageAnchorEl}
+            placement="anchor-end"
+            offsetY={42}
+            maxWidth={316}
+            targetRadius={18}
+            backdrop={false}
+            showCloseButton={false}
+            themeMode={themeMode}
+            collapsedContent={
+              <span className="inline-flex items-center gap-1.5 px-3 text-xs font-medium text-foreground/85 whitespace-nowrap">
+                <SlidersHorizontalIcon className="size-3.5" />
+                <span>管理</span>
+                {cardEditMode && (
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.65)]"
+                  />
+                )}
+              </span>
+            }
+            collapsedClassName="justify-center"
+            ariaLabel="分组排序与管理"
+            contentClassName="flex flex-col gap-3 p-3.5"
+          >
+            <span
+              aria-hidden="true"
+              data-morph-fade
+              className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-20 opacity-20"
+              style={{
+                background: `radial-gradient(ellipse 80% 100% at 76% 0%, ${spotlightColor}24 0%, transparent 72%)`,
+              }}
+            />
+
+            <div
+              data-morph-stagger
+              className="flex items-center justify-between gap-2 px-0.5"
+            >
+              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                <SlidersHorizontalIcon className="size-3.5 text-muted-foreground" />
+                <span>分组管理</span>
+                <span className="rounded-md bg-foreground/[0.06] px-1.5 py-0.5 text-[10.5px] font-normal text-muted-foreground tabular-nums">
+                  {groups.length}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <SpotlightCard
+                  theme={themeMode}
+                  spotlightColor={spotlightColor}
+                  intensity={themeMode === "dark" ? 0.1 : 0.28}
+                  borderGlow={themeMode === "dark" ? 0.36 : 0.48}
+                  spotlightSize={110}
+                  softness={0.85}
+                  proximity={30}
+                  className="rounded-full p-0 transition-transform duration-150 active:scale-[0.95]"
+                  style={
+                    {
+                      "--spotlight-card-surface": "var(--glass-card-surface)",
+                      "--spotlight-card-border": "var(--glass-card-border)",
+                      "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+                      "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+                      "--spotlight-card-shadow": "none",
+                    } as React.CSSProperties
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManageOpen(false)
+                      const addGroupBtn = document.querySelector<HTMLElement>(
+                        '[data-morph-anchor="add-group"]'
+                      )
+                      onCreateGroup(addGroupBtn)
+                    }}
+                    className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium text-foreground/85 transition-colors hover:text-foreground"
+                  >
+                    <PlusIcon className="size-3" />
+                    <span>新建</span>
+                  </button>
+                </SpotlightCard>
+                <SimpleTooltip content="收起" side="top">
+                  <button
+                    type="button"
+                    onClick={() => setManageOpen(false)}
+                    aria-label="收起分组管理"
+                    className="flex size-7 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors hover:bg-foreground/12 hover:text-foreground"
+                  >
+                    <XIcon className="size-3.5" />
+                  </button>
+                </SimpleTooltip>
+              </div>
+            </div>
+
+            <OverlayScrollbarsComponent
+              defer
+              options={MANAGE_SCROLLBAR_OPTIONS}
+              className="max-h-[min(42vh,296px)]"
+            >
+              <div className="relative flex flex-col gap-1.5 py-0.5 pr-1">
+                <DndContext
+                  sensors={dndSensors}
+                  collisionDetection={closestCenter}
+                  modifiers={[restrictToVerticalAxis, restrictToParentElement]}
+                  onDragEnd={handleGroupDragEnd}
+                >
+                  <SortableContext
+                    items={groups.map((g) => g.id)}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    {groups.map((group) => (
+                      <SortableGroupRow
+                        key={group.id}
+                        group={group}
+                        count={
+                          bookmarks.filter((b) => b.groupId === group.id).length
+                        }
+                        isCurrent={activeGroupId === group.id}
+                        themeMode={themeMode}
+                        spotlightColor={spotlightColor}
+                        canDelete={groups.length > 1}
+                        onEdit={() => {
+                          setManageOpen(false)
+                          const tabEl = document.querySelector<HTMLElement>(
+                            `[data-tab-id="${CSS.escape(group.id)}"]`
+                          )
+                          onEditGroup(group, tabEl)
+                        }}
+                        onDelete={() => onDeleteGroup(group)}
+                      />
+                    ))}
+                  </SortableContext>
+                </DndContext>
+              </div>
+            </OverlayScrollbarsComponent>
+
+            <div
+              data-morph-stagger
+              className="flex items-center justify-between gap-2 border-t border-border/45 pt-2.5"
+            >
+              <button
+                type="button"
+                role="switch"
+                aria-checked={cardEditMode}
+                onClick={() => setCardEditMode((prev) => !prev)}
+                className="inline-flex items-center gap-2 text-[11.5px] font-medium text-foreground/80 transition-colors hover:text-foreground"
+              >
+                <span
+                  className={cn(
+                    "relative inline-flex h-4.5 w-8 shrink-0 items-center rounded-full transition-colors duration-200",
+                    cardEditMode ? "bg-foreground" : "bg-foreground/15"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "inline-block size-3.5 rounded-full shadow-xs transition-transform duration-200",
+                      cardEditMode
+                        ? "translate-x-4 bg-background"
+                        : "translate-x-0.5 bg-white"
+                    )}
+                  />
+                </span>
+                <span>显示卡片编辑按钮</span>
+              </button>
+              <span className="text-[10.5px] text-muted-foreground/75">
+                拖拽调整顺序
+              </span>
+            </div>
+          </MorphSurface>
+
+          <SpotlightCard
+            data-morph-anchor="add-bookmark"
+            theme={themeMode}
+            spotlightColor={spotlightColor}
+            intensity={themeMode === "dark" ? 0.14 : 0.38}
+            borderGlow={themeMode === "dark" ? 0.55 : 0.65}
+            spotlightSize={160}
+            softness={0.85}
+            proximity={44}
+            className="rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
+            style={
+              {
+                "--spotlight-card-surface": "var(--glass-bg)",
+                "--spotlight-card-border": "var(--glass-border-outer)",
+                "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+                "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+                "--spotlight-card-shadow":
+                  "0 8px 22px -12px rgba(0, 0, 0, 0.32)",
+              } as React.CSSProperties
+            }
+          >
+            <button
+              type="button"
+              onClick={(e) =>
+                onCreateBookmark(
+                  activeGroupId === "all" ? undefined : activeGroupId,
+                  e.currentTarget.parentElement
+                )
+              }
+              className="group inline-flex h-8.5 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <PlusIcon className="size-3.5 transition-transform duration-150 group-active:scale-90" />
+              <span>添加书签</span>
+            </button>
+          </SpotlightCard>
+        </div>
+      </div>
+
+      <div className="flex flex-col">
+      <div ref={gridOuterRef} className="relative">
+        <div ref={gridInnerRef} className="relative">
+          <div className="relative grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
+            <AnimatePresence mode="popLayout" initial={false}>
+              {visibleBookmarks.map((item, index) => {
+                const hostname = getHostname(item.url)
+                const groupLabel = groupNameMap.get(item.groupId)
+                const enterDelay =
+                  enterBaseDelay + Math.min(index, 11) * 0.018
+                return (
+                  <motion.div
+                    key={item.id}
+                    layout="position"
+                    initial={{ opacity: 0, scale: 0.84, y: 10 }}
+                    animate={{
+                      opacity: 1,
+                      scale: 1,
+                      y: 0,
+                      transition: {
+                        scale: {
+                          type: "spring",
+                          stiffness: 420,
+                          damping: 20,
+                          mass: 0.78,
+                          delay: enterDelay,
+                        },
+                        y: {
+                          type: "spring",
+                          stiffness: 380,
+                          damping: 22,
+                          mass: 0.82,
+                          delay: enterDelay,
+                        },
+                        opacity: {
+                          duration: 0.18,
+                          ease: [0.22, 1, 0.36, 1],
+                          delay:
+                            enterBaseDelay + Math.min(index, 11) * 0.015,
+                        },
+                      },
+                    }}
+                    exit={{
+                      opacity: 0,
+                      scale: 0.86,
+                      transition: {
+                        duration: 0.13,
+                        ease: [0.32, 0, 0.67, 0],
+                      },
+                    }}
+                    transition={{
+                      layout: {
+                        type: "spring",
+                        stiffness: 330,
+                        damping: 22,
+                        mass: 0.88,
+                      },
+                    }}
+                  >
+                    <div data-intro="bm-card" className="h-full">
+                      <SpotlightCard
+                        data-bm-card-id={item.id}
+                        theme={themeMode}
+                        spotlightColor={spotlightColor}
+                        intensity={themeMode === "dark" ? 0.14 : 0.42}
+                        borderGlow={themeMode === "dark" ? 0.52 : 0.65}
+                        spotlightSize={220}
+                        softness={0.85}
+                        proximity={56}
+                        className="group/card h-full rounded-xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%] transition-transform duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.988]"
+                        style={
+                          {
+                            "--spotlight-card-surface":
+                              "var(--glass-card-surface)",
+                            "--spotlight-card-border":
+                              "var(--glass-card-border)",
+                            "--spotlight-card-rim":
+                              "var(--glass-rim-diagonal)",
+                            "--spotlight-card-sheen":
+                              "var(--glass-surface-sheen)",
+                            "--spotlight-card-shadow":
+                              "var(--glass-card-shadow)",
+                          } as React.CSSProperties
+                        }
+                      >
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex h-full items-center gap-2.5 px-3 py-3 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:gap-3.5 sm:px-3.5 sm:py-3.5"
+                        >
+                          <SiteFavicon
+                            url={item.url}
+                            title={item.title}
+                            icon={item.icon}
+                            iconColor={item.iconColor}
+                          />
+                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <div
+                              className={cn(
+                                "flex items-center gap-1",
+                                cardEditMode && "pr-14"
+                              )}
+                            >
+                              <span className="truncate text-[13px] font-medium text-foreground sm:text-[13.5px]">
+                                {item.title}
+                              </span>
+                              {!cardEditMode && (
+                                <ArrowUpRightIcon className="hidden size-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-150 group-hover/card:translate-x-0.5 group-hover/card:-translate-y-0.5 group-hover/card:opacity-80 sm:block" />
+                              )}
+                            </div>
+                            <span className="truncate text-[11.5px] text-muted-foreground/85 sm:text-xs">
+                              {item.description?.trim() || hostname}
+                            </span>
+                          </div>
+                          {activeGroupId === "all" && groupLabel && (
+                            <span className="sr-only">{groupLabel}</span>
+                          )}
+                        </a>
+
+                        <div
+                          onPointerDown={(e) => e.stopPropagation()}
+                          className={cn(
+                            "absolute top-2 right-2 z-10 items-center gap-0.5 rounded-lg bg-popover/95 p-0.5 shadow-xs ring-1 ring-border/70 backdrop-blur-md transition-[opacity,visibility] duration-180 ease-out",
+                            cardEditMode
+                              ? "visible flex opacity-100 delay-0"
+                              : "invisible pointer-events-none hidden opacity-0 delay-0 sm:flex sm:group-hover/card:visible sm:group-hover/card:pointer-events-auto sm:group-hover/card:opacity-100 sm:group-hover/card:delay-[480ms] sm:group-focus-within/card:visible sm:group-focus-within/card:pointer-events-auto sm:group-focus-within/card:opacity-100 sm:group-focus-within/card:delay-150"
+                          )}
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              onEditBookmark(
+                                item,
+                                e.currentTarget.closest<HTMLElement>(
+                                  "[data-bm-card-id]"
+                                ) ?? e.currentTarget
+                              )
+                            }}
+                            aria-label={`编辑 ${item.title}`}
+                            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+                          >
+                            <PencilIcon className="size-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              onDeleteBookmark(item)
+                            }}
+                            aria-label={`删除 ${item.title}`}
+                            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+                          >
+                            <Trash2Icon className="size-3" />
+                          </button>
+                        </div>
+                      </SpotlightCard>
+                    </div>
+                  </motion.div>
+                )
+              })}
+            </AnimatePresence>
+          </div>
+
+          <AnimatePresence mode="popLayout" initial={false}>
+            {visibleBookmarks.length === 0 && (
+              <motion.div
+                key={`empty-${activeGroupId}`}
+                initial={{ opacity: 0, scale: 0.92, y: 8 }}
+                animate={{
+                  opacity: 1,
+                  scale: 1,
+                  y: 0,
+                  transition: {
+                    scale: {
+                      type: "spring",
+                      stiffness: 400,
+                      damping: 22,
+                      mass: 0.8,
+                      delay: enterBaseDelay,
+                    },
+                    y: {
+                      type: "spring",
+                      stiffness: 380,
+                      damping: 24,
+                      delay: enterBaseDelay,
+                    },
+                    opacity: {
+                      duration: 0.18,
+                      ease: "easeOut",
+                      delay: enterBaseDelay,
+                    },
+                  },
+                }}
+                exit={{
+                  opacity: 0,
+                  scale: 0.94,
+                  transition: { duration: 0.13, ease: "easeIn" },
+                }}
+                className="glass-surface w-full flex flex-col items-center justify-center gap-3 rounded-2xl px-6 py-14 text-center"
+              >
+                <p className="text-sm font-medium text-foreground">
+                  当前分组还没有书签
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  添加常用网站后，卡片会自动抓取站点图标或使用你挑选的预设图标。
+                </p>
+                <SpotlightCard
+                  data-morph-anchor="empty-add-bookmark"
+                  theme={themeMode}
+                  spotlightColor={spotlightColor}
+                  intensity={themeMode === "dark" ? 0.16 : 0.42}
+                  borderGlow={themeMode === "dark" ? 0.58 : 0.68}
+                  spotlightSize={180}
+                  softness={0.85}
+                  proximity={48}
+                  className="mt-1 rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
+                  style={
+                    {
+                      "--spotlight-card-surface": "var(--glass-bg)",
+                      "--spotlight-card-border": "var(--glass-border-outer)",
+                      "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+                      "--spotlight-card-shadow":
+                        "0 8px 22px -12px rgba(0, 0, 0, 0.32)",
+                    } as React.CSSProperties
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={(e) =>
+                      onCreateBookmark(
+                        activeGroupId === "all" ? undefined : activeGroupId,
+                        e.currentTarget.parentElement
+                      )
+                    }
+                    className="group inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <PlusIcon className="size-3.5 transition-transform duration-150 group-active:scale-90" />
+                    <span>添加快捷卡片</span>
+                  </button>
+                </SpotlightCard>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+      </div>
+    </section>
+  )
+}

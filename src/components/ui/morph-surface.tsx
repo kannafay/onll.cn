@@ -1,0 +1,1431 @@
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
+import { createPortal } from "react-dom"
+import { XIcon } from "lucide-react"
+import { cn } from "cn"
+import {
+  EASE_AURORA_EXPO,
+  EASE_AURORA_INERTIA,
+  EASE_DOCK_LATCH,
+  EASE_FLUID_OPEN,
+  EASE_ISLAND_SUCTION,
+  gsap,
+} from "@/lib/gsap"
+import type { ThemeMode } from "@/types/startpage"
+
+export type MorphSurfacePlacement =
+  | "center"
+  | "top-center"
+  | "right-sheet"
+  | "anchor-start"
+  | "anchor-end"
+
+export interface MorphSurfaceProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  anchorEl?: HTMLElement | null
+  placement?: MorphSurfacePlacement
+  /** Whether to render a dimmed blurred backdrop. Defaults to false for anchor-* popovers and true for modals/sheets. */
+  backdrop?: boolean
+  /** Vertical offset in px from anchor top for anchor-start / anchor-end placements (default 44). */
+  offsetY?: number
+  /** Target width in px (clamped to viewport). */
+  maxWidth?: number
+  /** Optional fixed height in px (e.g. multi-view popover like WeatherPill). */
+  fixedHeight?: number
+  /** Target border radius in px (defaults to 20 for popovers, 22 for modals/sheets). */
+  targetRadius?: number
+  /** Top offset in vh for top-center placement (default 14). */
+  topVh?: number
+  /** Optional theme mode so shell shadow stays synced synchronously during theme transitions. */
+  themeMode?: ThemeMode
+  /** Optional collapsed trigger content rendered inside the morphing shell during open/close for seamless single-object handoff. */
+  collapsedContent?: ReactNode
+  /** Extra classes for the collapsedContent wrapper inside the shell. */
+  collapsedClassName?: string
+  /** Set true when the trigger button sits embedded inside a parent glass bar (transparent resting background/border). */
+  transparentAnchor?: boolean
+  /** Isolate the morph layer into its own view-transition layer so closing can run live during root theme transitions without ghosting. */
+  isolateViewTransition?: boolean
+  ariaLabel?: string
+  showCloseButton?: boolean
+  shellClassName?: string
+  contentClassName?: string
+  onClosed?: () => void
+  children: ReactNode
+}
+
+function getShellVisuals(isDark: boolean, isPopover: boolean) {
+  const collapsedBg = isDark
+    ? "rgba(13, 18, 29, 0.56)"
+    : "rgba(255, 255, 255, 0.62)"
+  const expandedBg = isDark
+    ? "rgba(10, 14, 23, 0.84)"
+    : "rgba(252, 253, 255, 0.84)"
+
+  if (isPopover) {
+    return {
+      collapsedBg,
+      expandedBg,
+      collapsed: "0px 8px 22px -12px rgba(0, 0, 0, 0.32)",
+      expanded: isDark
+        ? "0px 26px 60px -14px rgba(0, 0, 0, 0.68)"
+        : "0px 24px 52px -16px rgba(15, 23, 42, 0.22)",
+    }
+  }
+  return {
+    collapsedBg,
+    expandedBg,
+    collapsed: "0px 8px 22px -12px rgba(0, 0, 0, 0.32)",
+    expanded: isDark
+      ? "0px 28px 70px -16px rgba(0, 0, 0, 0.72)"
+      : "0px 26px 60px -18px rgba(15, 23, 42, 0.24)",
+  }
+}
+
+function isUsableAnchor(el: HTMLElement | null | undefined): el is HTMLElement {
+  if (!el || !el.isConnected) return false
+  const rect = el.getBoundingClientRect()
+  return rect.width > 0 && rect.height > 0
+}
+
+function createAnchorSnapshot(anchor: HTMLElement): HTMLElement {
+  const clone = anchor.cloneNode(true) as HTMLElement
+  const computed = window.getComputedStyle(anchor)
+
+  const stripSurface = (node: HTMLElement) => {
+    node.dataset.morphStripped = "true"
+    node.style.background = "transparent"
+    node.style.backgroundColor = "transparent"
+    node.style.borderWidth = "0px"
+    node.style.borderColor = "transparent"
+    node.style.boxShadow = "none"
+    node.style.backdropFilter = "none"
+    node.style.setProperty("-webkit-backdrop-filter", "none")
+  }
+
+  clone.removeAttribute("id")
+  clone.removeAttribute("data-intro")
+  clone.removeAttribute("data-morph-anchor")
+  clone.style.display =
+    computed.display === "inline-flex"
+      ? "flex"
+      : computed.display === "inline-grid"
+        ? "grid"
+        : computed.display === "inline-block" || computed.display === "inline"
+          ? "block"
+          : computed.display
+  clone.style.position = "relative"
+  clone.style.margin = "0"
+  clone.style.width = "100%"
+  clone.style.height = "100%"
+  clone.style.whiteSpace = "nowrap"
+  clone.style.fontSize = computed.fontSize
+  clone.style.fontWeight = computed.fontWeight
+  clone.style.lineHeight = computed.lineHeight
+  clone.style.letterSpacing = computed.letterSpacing
+  clone.style.color = computed.color
+  clone.style.opacity = "1"
+  clone.style.transform = "none"
+  clone.style.pointerEvents = "none"
+  clone.style.transition = "none"
+  stripSurface(clone)
+
+  clone.querySelectorAll<HTMLElement>("[id]").forEach((el) => {
+    el.removeAttribute("id")
+  })
+  clone.querySelectorAll<HTMLElement>("[data-intro]").forEach((el) => {
+    el.removeAttribute("data-intro")
+  })
+
+  clone
+    .querySelectorAll<HTMLElement>(
+      '[style*="--spotlight-card-surface"], [class*="spotlight-card"]'
+    )
+    .forEach((card) => {
+      stripSurface(card)
+      card.style.transform = "none"
+      card.style.transition = "none"
+    })
+  clone
+    .querySelectorAll<HTMLElement>(
+      'span[aria-hidden="true"].pointer-events-none.absolute.inset-0'
+    )
+    .forEach((overlay) => {
+      overlay.remove()
+    })
+
+  return clone
+}
+
+function applyCollapsedGeometry(
+  collapsedEl: HTMLElement,
+  anchor: HTMLElement,
+  rect: DOMRect,
+  placement: MorphSurfacePlacement
+) {
+  const cs = window.getComputedStyle(anchor)
+  const bTop = parseFloat(cs.borderTopWidth) || 0
+  const bRight = parseFloat(cs.borderRightWidth) || 0
+  const bBottom = parseFloat(cs.borderBottomWidth) || 0
+  const bLeft = parseFloat(cs.borderLeftWidth) || 0
+  const width = Math.max(1, rect.width - bLeft - bRight)
+  const height = Math.max(1, rect.height - bTop - bBottom)
+
+  if (placement === "anchor-end") {
+    gsap.set(collapsedEl, {
+      top: bTop - 1,
+      right: bRight - 1,
+      left: "auto",
+      bottom: "auto",
+      marginTop: 0,
+      marginRight: 0,
+      marginBottom: 0,
+      marginLeft: 0,
+      width,
+      height,
+    })
+  } else if (placement === "anchor-start") {
+    gsap.set(collapsedEl, {
+      top: bTop - 1,
+      left: bLeft - 1,
+      right: "auto",
+      bottom: "auto",
+      marginTop: 0,
+      marginRight: 0,
+      marginBottom: 0,
+      marginLeft: 0,
+      width,
+      height,
+    })
+  } else {
+    gsap.set(collapsedEl, {
+      top: "50%",
+      left: "50%",
+      right: "auto",
+      bottom: "auto",
+      marginTop: -height / 2,
+      marginRight: 0,
+      marginBottom: 0,
+      marginLeft: -width / 2,
+      width,
+      height,
+    })
+  }
+}
+
+export function MorphSurface({
+  open,
+  onOpenChange,
+  anchorEl = null,
+  placement = "center",
+  backdrop,
+  offsetY = 44,
+  maxWidth = 420,
+  fixedHeight,
+  targetRadius,
+  topVh = 14,
+  themeMode,
+  collapsedContent,
+  collapsedClassName,
+  transparentAnchor = false,
+  isolateViewTransition = false,
+  ariaLabel,
+  showCloseButton,
+  shellClassName,
+  contentClassName,
+  onClosed,
+  children,
+}: MorphSurfaceProps) {
+  const isPopover = placement === "anchor-start" || placement === "anchor-end"
+  const isTransparentAnchor =
+    transparentAnchor || anchorEl?.dataset.morphTransparent === "true"
+  const hasBackdrop = backdrop ?? !isPopover
+  const resolvedRadius = targetRadius ?? (isPopover ? 20 : 22)
+  const resolvedShowClose = showCloseButton ?? !isPopover
+  const hasCustomCollapsed = Boolean(collapsedContent)
+  const contentTransformOrigin =
+    placement === "anchor-start"
+      ? "left top"
+      : placement === "anchor-end" || placement === "right-sheet"
+        ? "right top"
+        : placement === "top-center"
+          ? "center top"
+          : "center center"
+
+  const [rendered, setRendered] = useState(open)
+  if (open && !rendered) {
+    setRendered(true)
+  }
+
+  const backdropRef = useRef<HTMLDivElement>(null)
+  const frameRef = useRef<HTMLDivElement>(null)
+  const shadowCollapsedRef = useRef<HTMLDivElement>(null)
+  const shadowExpandedRef = useRef<HTMLDivElement>(null)
+  const glassSurfaceRef = useRef<HTMLDivElement>(null)
+  const shellRef = useRef<HTMLDivElement>(null)
+  const collapsedRef = useRef<HTMLDivElement>(null)
+  const cloneHostRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const tlRef = useRef<gsap.core.Timeline | null>(null)
+  const prevOpenRef = useRef(false)
+  const lastOpenedDarkRef = useRef<boolean | null>(null)
+  const activeAnchorRef = useRef<HTMLElement | null>(null)
+  const anchorOriginalStyleRef = useRef<{
+    opacity: string
+    pointerEvents: string
+  } | null>(null)
+  const onClosedRef = useRef(onClosed)
+
+  useEffect(() => {
+    onClosedRef.current = onClosed
+  }, [onClosed])
+
+  const hideAnchor = useCallback((el: HTMLElement) => {
+    activeAnchorRef.current = el
+    anchorOriginalStyleRef.current = {
+      opacity: el.style.opacity,
+      pointerEvents: el.style.pointerEvents,
+    }
+    gsap.set(el, { opacity: 0, pointerEvents: "none" })
+  }, [])
+
+  const restoreAnchor = useCallback((immediate = true) => {
+    const anchor = activeAnchorRef.current
+    if (!anchor) return
+    gsap.killTweensOf(anchor)
+    const saved = anchorOriginalStyleRef.current
+    if (immediate) {
+      gsap.set(anchor, {
+        opacity: saved?.opacity || 1,
+        pointerEvents: saved?.pointerEvents || "",
+      })
+      if (!saved?.opacity) {
+        gsap.set(anchor, { clearProps: "opacity" })
+      }
+      if (!saved?.pointerEvents) {
+        gsap.set(anchor, { clearProps: "pointerEvents" })
+      }
+      gsap.set(anchor, { clearProps: "transform" })
+    }
+    activeAnchorRef.current = null
+    anchorOriginalStyleRef.current = null
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      tlRef.current?.kill()
+      restoreAnchor(true)
+    }
+  }, [restoreAnchor])
+
+  const computeTargetRect = useCallback(
+    (contentEl: HTMLElement, anchor: HTMLElement | null) => {
+      const vw = window.innerWidth
+      const vh = window.innerHeight
+
+      if (placement === "right-sheet") {
+        const w = Math.min(maxWidth, Math.max(280, vw - 24))
+        const h = Math.max(240, vh - 24)
+        return {
+          left: Math.round(vw - w - 12),
+          top: 12,
+          width: Math.round(w),
+          height: Math.round(h),
+          maxHeight: Math.round(h),
+        }
+      }
+
+      const horizontalPad = isPopover ? 32 : vw < 640 ? 24 : 32
+      const w = Math.round(Math.min(maxWidth, Math.max(260, vw - horizontalPad)))
+      const innerW = Math.max(1, w - 2)
+      const prevWidth = contentEl.style.width
+      contentEl.style.width = `${innerW}px`
+      const measuredH = fixedHeight
+        ? fixedHeight
+        : Math.ceil(
+            contentEl.offsetHeight ||
+              contentEl.scrollHeight ||
+              320
+          ) + 2
+      contentEl.style.width = prevWidth
+
+      if (isPopover && anchor) {
+        const rect = anchor.getBoundingClientRect()
+        const rawLeft =
+          placement === "anchor-end" ? rect.right - w : rect.left
+        const left = Math.round(Math.max(16, Math.min(vw - w - 16, rawLeft)))
+        const top = Math.round(Math.max(16, rect.top + offsetY))
+        const maxH = Math.max(200, vh - top - 16)
+        const h = Math.min(maxH, measuredH)
+        return {
+          left,
+          top,
+          width: w,
+          height: Math.round(h),
+          maxHeight: Math.round(maxH),
+        }
+      }
+
+      if (placement === "top-center") {
+        const top = Math.round(Math.max(24, (vh * topVh) / 100))
+        const maxH = Math.max(220, vh - top - 24)
+        const h = Math.min(maxH, measuredH)
+        return {
+          left: Math.round((vw - w) / 2),
+          top,
+          width: w,
+          height: Math.round(h),
+          maxHeight: Math.round(maxH),
+        }
+      }
+
+      const maxH = Math.max(220, vh - 32)
+      const h = Math.min(maxH, measuredH)
+      return {
+        left: Math.round((vw - w) / 2),
+        top: Math.round(Math.max(16, (vh - h) / 2)),
+        width: w,
+        height: Math.round(h),
+        maxHeight: Math.round(maxH),
+      }
+    },
+    [fixedHeight, isPopover, maxWidth, offsetY, placement, topVh]
+  )
+
+  useEffect(() => {
+    if (!open) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return
+      if (document.querySelector('[data-slot="select-content"]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      onOpenChange(false)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [open, onOpenChange])
+
+  useEffect(() => {
+    if (!open || hasBackdrop) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (!target) return
+      if (frameRef.current?.contains(target)) return
+      if (
+        target instanceof Element &&
+        target.closest("[data-morph-ignore-outside]")
+      ) {
+        return
+      }
+      const selectPopup = document.querySelector('[data-slot="select-content"]')
+      if (selectPopup?.contains(target)) return
+      onOpenChange(false)
+    }
+    document.addEventListener("pointerdown", onPointerDown)
+    return () => document.removeEventListener("pointerdown", onPointerDown)
+  }, [open, hasBackdrop, onOpenChange])
+
+  useEffect(() => {
+    const shell = shellRef.current
+    if (!rendered || !shell) return
+    if (open) {
+      const isDarkNow =
+        themeMode !== undefined
+          ? themeMode === "dark"
+          : document.documentElement.classList.contains("dark")
+      lastOpenedDarkRef.current = isDarkNow
+      gsap.killTweensOf(shell, "backgroundColor")
+      gsap.set(shell, { clearProps: "backgroundColor" })
+    }
+  }, [themeMode, rendered, open])
+
+  useEffect(() => {
+    if (!open || !rendered) return
+    const onResize = () => {
+      const frame = frameRef.current
+      const shell = shellRef.current
+      const content = contentRef.current
+      if (!frame || !shell || !content || tlRef.current?.isActive()) return
+      const anchor = isUsableAnchor(activeAnchorRef.current)
+        ? activeAnchorRef.current
+        : isUsableAnchor(anchorEl)
+          ? anchorEl
+          : null
+      const target = computeTargetRect(content, anchor)
+      if (placement === "right-sheet" || fixedHeight) {
+        gsap.set(frame, {
+          x: Math.round(target.left),
+          y: Math.round(target.top),
+          width: target.width,
+          height: target.height,
+          scale: 1,
+          force3D: true,
+        })
+      } else {
+        gsap.set(frame, {
+          x: Math.round(target.left),
+          y: Math.round(target.top),
+          width: target.width,
+          maxHeight: target.maxHeight,
+          scale: 1,
+          force3D: true,
+        })
+        gsap.set(shell, { maxHeight: target.maxHeight })
+      }
+    }
+    window.addEventListener("resize", onResize)
+    return () => window.removeEventListener("resize", onResize)
+  }, [open, rendered, anchorEl, computeTargetRect, placement, fixedHeight])
+
+  useLayoutEffect(() => {
+    if (!rendered) return
+    const backdropEl = backdropRef.current
+    const frame = frameRef.current
+    const shadowCollapsed = shadowCollapsedRef.current
+    const shadowExpanded = shadowExpandedRef.current
+    const glassSurface = glassSurfaceRef.current
+    const shell = shellRef.current
+    const content = contentRef.current
+    if (!frame || !shell || !content) return
+
+    const wasOpen = prevOpenRef.current
+    if (open === wasOpen) return
+    prevOpenRef.current = open
+
+    const reduceMotion =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+    const isDark =
+      themeMode !== undefined
+        ? themeMode === "dark"
+        : document.documentElement.classList.contains("dark")
+    const visuals = getShellVisuals(isDark, isPopover)
+
+    tlRef.current?.kill()
+
+    if (open) {
+      lastOpenedDarkRef.current = isDark
+      restoreAnchor(true)
+      const anchor = isUsableAnchor(anchorEl) ? anchorEl : null
+      const target = computeTargetRect(content, anchor)
+      const staggerItems = Array.from(
+        content.querySelectorAll<HTMLElement>("[data-morph-stagger]")
+      )
+      const fadeItems = Array.from(
+        content.querySelectorAll<HTMLElement>("[data-morph-fade]")
+      )
+      const innerWidth = Math.max(1, target.width - 2)
+
+      if (anchor) {
+        hideAnchor(anchor)
+      }
+
+      if (reduceMotion) {
+        if (backdropEl) gsap.set(backdropEl, { opacity: 1 })
+        if (collapsedRef.current) gsap.set(collapsedRef.current, { opacity: 0 })
+        if (shadowCollapsed) gsap.set(shadowCollapsed, { opacity: 0 })
+        if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 1 })
+        if (glassSurface) gsap.set(glassSurface, { opacity: 1 })
+        gsap.set(frame, {
+          x: Math.round(target.left),
+          y: Math.round(target.top),
+          width: target.width,
+          height:
+            placement === "right-sheet" || fixedHeight ? target.height : "auto",
+          maxHeight: target.maxHeight,
+          borderRadius: resolvedRadius,
+          opacity: 1,
+          scale: 1,
+          force3D: true,
+        })
+        gsap.set(shell, {
+          clearProps:
+            "backgroundColor,borderColor,backdropFilter,webkitBackdropFilter",
+          maxHeight: target.maxHeight,
+          overflowX: "clip",
+          overflowY: placement === "center" ? "auto" : "clip",
+        })
+        gsap.set(content, { opacity: 1, scale: 1, y: 0, width: "100%" })
+        if (staggerItems.length > 0) {
+          gsap.set(staggerItems, { opacity: 1, y: 0 })
+        }
+        if (fadeItems.length > 0) {
+          gsap.set(fadeItems, { clearProps: "opacity" })
+        }
+        return
+      }
+
+      const tl = gsap.timeline({
+        onComplete: () => {
+          if (placement === "right-sheet" || fixedHeight) {
+            gsap.set(frame, {
+              x: Math.round(target.left),
+              y: Math.round(target.top),
+              height: target.height,
+              scale: 1,
+              force3D: true,
+            })
+            gsap.set(shell, {
+              overflow: "clip",
+              clearProps:
+                "backgroundColor,borderColor,backdropFilter,webkitBackdropFilter",
+            })
+          } else {
+            gsap.set(frame, {
+              x: Math.round(target.left),
+              y: Math.round(target.top),
+              height: "auto",
+              maxHeight: target.maxHeight,
+              scale: 1,
+              force3D: true,
+            })
+            gsap.set(shell, {
+              maxHeight: target.maxHeight,
+              overflowX: "clip",
+              overflowY: placement === "center" ? "auto" : "clip",
+              clearProps:
+                "backgroundColor,borderColor,backdropFilter,webkitBackdropFilter",
+            })
+          }
+          gsap.set(content, { width: "100%" })
+        },
+      })
+      tlRef.current = tl
+
+      if (anchor) {
+        const startRect = anchor.getBoundingClientRect()
+        const computedRadius =
+          parseFloat(window.getComputedStyle(anchor).borderRadius) || 18
+        const startRadius = Math.min(
+          computedRadius,
+          Math.min(startRect.width, startRect.height) / 2
+        )
+        const dy = target.top - startRect.top
+        // Stagger top-to-bottom while each item rises gently upward (+12 -> 0)
+        const flowOffsetY = 12
+
+        const collapsedEl = collapsedRef.current
+        const cloneHost = cloneHostRef.current
+        if (!hasCustomCollapsed && cloneHost) {
+          cloneHost.replaceChildren(createAnchorSnapshot(anchor))
+        }
+
+        if (backdropEl) gsap.set(backdropEl, { opacity: 0 })
+        if (shadowCollapsed) {
+          gsap.set(shadowCollapsed, { opacity: isTransparentAnchor ? 0 : 1 })
+        }
+        if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 0 })
+        if (glassSurface) gsap.set(glassSurface, { opacity: 0 })
+
+        gsap.set(frame, {
+          x: startRect.left,
+          y: startRect.top,
+          width: startRect.width,
+          height: startRect.height,
+          maxHeight: "none",
+          borderRadius: startRadius,
+          opacity: 1,
+          scale: 1,
+          force3D: true,
+        })
+        gsap.set(shell, {
+          maxHeight: "none",
+          overflow: "clip",
+          ...(isTransparentAnchor ? {} : { backgroundColor: visuals.collapsedBg }),
+        })
+
+        if (collapsedEl) {
+          applyCollapsedGeometry(collapsedEl, anchor, startRect, placement)
+          gsap.set(collapsedEl, {
+            opacity: 1,
+            scale: 1,
+            x: 0,
+            y: 0,
+          })
+          tl.to(
+            collapsedEl,
+            {
+              opacity: 0,
+              scale: 0.93,
+              y: dy >= 0 ? -4 : 4,
+              duration: 0.13,
+              ease: "power2.out",
+              force3D: true,
+            },
+            0
+          )
+        }
+
+        gsap.set(content, {
+          opacity: staggerItems.length > 0 ? 1 : 0,
+          scale: isPopover ? 0.88 : 0.91,
+          y: 6,
+          transformOrigin: contentTransformOrigin,
+          width: innerWidth,
+        })
+
+        if (backdropEl) {
+          tl.to(
+            backdropEl,
+            {
+              opacity: 1,
+              duration: 0.32,
+              ease: "power2.out",
+            },
+            0
+          )
+        }
+
+        if (shadowCollapsed && !isTransparentAnchor) {
+          tl.to(
+            shadowCollapsed,
+            { opacity: 0, duration: 0.24, ease: "power2.out" },
+            0
+          )
+        }
+        if (shadowExpanded) {
+          tl.to(
+            shadowExpanded,
+            { opacity: 1, duration: 0.38, ease: EASE_AURORA_EXPO },
+            0.02
+          )
+        }
+        if (glassSurface) {
+          tl.to(
+            glassSurface,
+            { opacity: 1, duration: 0.3, ease: EASE_AURORA_EXPO },
+            0
+          )
+        }
+
+        tl.to(
+          frame,
+          {
+            width: target.width,
+            height: target.height,
+            borderRadius: resolvedRadius,
+            duration: isPopover ? 0.42 : 0.4,
+            ease: EASE_AURORA_EXPO,
+          },
+          0
+        )
+
+        if (isPopover) {
+          tl.to(
+            frame,
+            {
+              x: target.left,
+              duration: 0.42,
+              ease: EASE_AURORA_EXPO,
+              force3D: true,
+            },
+            0
+          ).to(
+            frame,
+            {
+              y: target.top,
+              duration: 0.56,
+              ease: EASE_FLUID_OPEN,
+              force3D: true,
+            },
+            0
+          )
+        } else {
+          const dx = target.left - startRect.left
+          const dist = Math.hypot(dx, dy)
+          const rawOvershootPx =
+            placement === "right-sheet"
+              ? 13
+              : Math.min(18, Math.max(11, dist * 0.045))
+          const ux = dist > 1 ? dx / dist : 0
+          const uy = dist > 1 ? dy / dist : 1
+          const vw = window.innerWidth
+          const vh = window.innerHeight
+          const maxSafeX =
+            ux < -0.01
+              ? Math.max(6, target.left - 6)
+              : ux > 0.01
+                ? Math.max(6, vw - target.left - target.width - 6)
+                : rawOvershootPx
+          const maxSafeY =
+            uy < -0.01
+              ? Math.max(6, target.top - 6)
+              : uy > 0.01
+                ? Math.max(6, vh - target.top - target.height - 6)
+                : rawOvershootPx
+          const overshootPx = Math.min(
+            rawOvershootPx,
+            Math.abs(ux) > 0.01 ? maxSafeX / Math.abs(ux) : rawOvershootPx,
+            Math.abs(uy) > 0.01 ? maxSafeY / Math.abs(uy) : rawOvershootPx
+          )
+          const useScaleBreath = placement !== "right-sheet"
+          const flight = { p: 0 }
+          tl.to(
+            flight,
+            {
+              p: 1,
+              duration: 0.56,
+              ease: "none",
+              onUpdate: () => {
+                const base = EASE_AURORA_EXPO(Math.min(1, flight.p / 0.65))
+                const bounce = (EASE_FLUID_OPEN(flight.p) - base) / 0.15
+                gsap.set(frame, {
+                  x: startRect.left + dx * base + ux * overshootPx * bounce,
+                  y: startRect.top + dy * base + uy * overshootPx * bounce,
+                  scale: useScaleBreath ? 1 + 0.018 * bounce : 1,
+                  force3D: true,
+                })
+              },
+            },
+            0
+          )
+        }
+
+        if (!isTransparentAnchor) {
+          tl.to(
+            shell,
+            {
+              backgroundColor: visuals.expandedBg,
+              duration: 0.36,
+              ease: EASE_AURORA_EXPO,
+            },
+            0
+          )
+        }
+
+        if (fadeItems.length > 0) {
+          gsap.set(fadeItems, { clearProps: "opacity" })
+          tl.from(
+            fadeItems,
+            {
+              opacity: 0,
+              duration: 0.28,
+              ease: "power2.out",
+              clearProps: "opacity",
+            },
+            0.04
+          )
+        }
+
+        if (staggerItems.length > 0) {
+          tl.to(
+            content,
+            {
+              scale: 1,
+              y: 0,
+              duration: 0.46,
+              ease: EASE_AURORA_EXPO,
+              force3D: true,
+            },
+            0.015
+          ).fromTo(
+            staggerItems,
+            { opacity: 0, y: flowOffsetY },
+            {
+              opacity: 1,
+              y: 0,
+              duration: 0.44,
+              stagger: Math.min(0.024, 0.15 / Math.max(1, staggerItems.length)),
+              ease: "back.out(1.45)",
+              force3D: true,
+            },
+            0.025
+          )
+        } else {
+          tl.to(
+            content,
+            {
+              opacity: 1,
+              duration: 0.24,
+              ease: "power2.out",
+            },
+            0.025
+          ).to(
+            content,
+            {
+              scale: 1,
+              y: 0,
+              duration: 0.42,
+              ease: EASE_AURORA_EXPO,
+              force3D: true,
+            },
+            0.015
+          )
+        }
+      } else {
+        if (backdropEl) gsap.set(backdropEl, { opacity: 0 })
+        if (shadowCollapsed) gsap.set(shadowCollapsed, { opacity: 0 })
+        if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 0 })
+        if (glassSurface) gsap.set(glassSurface, { opacity: 1 })
+        gsap.set(frame, {
+          x: Math.round(target.left),
+          y: Math.round(target.top),
+          width: target.width,
+          height: target.height,
+          maxHeight: "none",
+          borderRadius: resolvedRadius,
+          opacity: 0,
+          scale: 0.94,
+          force3D: true,
+        })
+        gsap.set(shell, { overflow: "clip" })
+        gsap.set(content, {
+          opacity: 0,
+          scale: 0.96,
+          y: 10,
+          width: innerWidth,
+        })
+
+        if (backdropEl) {
+          tl.to(backdropEl, { opacity: 1, duration: 0.28, ease: "power2.out" }, 0)
+        }
+        if (shadowExpanded) {
+          tl.to(shadowExpanded, { opacity: 1, duration: 0.34, ease: "power2.out" }, 0)
+        }
+        tl.to(
+          frame,
+          {
+            opacity: 1,
+            scale: 1,
+            duration: 0.4,
+            ease: EASE_FLUID_OPEN,
+            force3D: true,
+          },
+          0
+        ).to(
+          content,
+          {
+            opacity: 1,
+            scale: 1,
+            y: 0,
+            duration: 0.32,
+            ease: EASE_AURORA_INERTIA,
+            force3D: true,
+          },
+          0.04
+        )
+      }
+    } else {
+      const prevAnchor = activeAnchorRef.current
+      const retargeted = Boolean(anchorEl && anchorEl !== prevAnchor)
+      if (retargeted) {
+        const oldAnchor = prevAnchor
+        activeAnchorRef.current = null
+        anchorOriginalStyleRef.current = null
+        if (oldAnchor) {
+          gsap.killTweensOf(oldAnchor)
+          window.setTimeout(() => {
+            if (oldAnchor.isConnected) {
+              gsap.to(oldAnchor, {
+                opacity: 1,
+                duration: 0.2,
+                ease: "power2.out",
+                onComplete: () => {
+                  gsap.set(oldAnchor, {
+                    clearProps: "opacity,pointerEvents,transform",
+                  })
+                },
+              })
+            }
+          }, 160)
+        }
+      }
+      const candidate = retargeted ? anchorEl : prevAnchor ?? anchorEl
+      const anchor = isUsableAnchor(candidate) ? candidate : null
+
+      if (reduceMotion) {
+        restoreAnchor(true)
+        tlRef.current = gsap.timeline({
+          onComplete: () => {
+            setRendered(false)
+            onClosedRef.current?.()
+          },
+        })
+        tlRef.current.to({}, { duration: 0.001 })
+        return
+      }
+
+      const currentRect = frame.getBoundingClientRect()
+      const staggerItems = Array.from(
+        content.querySelectorAll<HTMLElement>("[data-morph-stagger]")
+      )
+      gsap.set(frame, {
+        x: currentRect.left,
+        y: currentRect.top,
+        width: currentRect.width,
+        height: currentRect.height,
+        maxHeight: "none",
+        scale: 1,
+        force3D: true,
+      })
+      gsap.set(shell, { maxHeight: "none", overflow: "clip" })
+      gsap.set(content, { width: Math.max(1, currentRect.width - 2) })
+
+      const tl = gsap.timeline({
+        onComplete: () => {
+          restoreAnchor(true)
+          if (retargeted && anchor) {
+            gsap.set(anchor, { clearProps: "transform" })
+          }
+          setRendered(false)
+          onClosedRef.current?.()
+        },
+      })
+      tlRef.current = tl
+
+      if (anchor) {
+        const endRect = anchor.getBoundingClientRect()
+        const computedRadius =
+          parseFloat(window.getComputedStyle(anchor).borderRadius) || 18
+        const endRadius = Math.min(
+          computedRadius,
+          Math.min(endRect.width, endRect.height) / 2
+        )
+        const collapsedEl = collapsedRef.current
+        const dy = endRect.top - currentRect.top
+        const tuckOffsetY =
+          placement === "right-sheet" || dy <= 0 ? -10 : 10
+
+        if (staggerItems.length > 0) {
+          tl.to(
+            staggerItems,
+            {
+              opacity: 0,
+              y: tuckOffsetY,
+              duration: 0.13,
+              stagger: { each: 0.012, from: "end" },
+              ease: "power2.in",
+              force3D: true,
+            },
+            0
+          ).to(
+            content,
+            {
+              opacity: 0,
+              scale: isPopover ? 0.88 : 0.91,
+              y: dy <= 0 ? -6 : 6,
+              transformOrigin: contentTransformOrigin,
+              duration: 0.17,
+              ease: "power2.in",
+              force3D: true,
+            },
+            0.02
+          )
+        } else {
+          tl.to(
+            content,
+            {
+              opacity: 0,
+              scale: isPopover ? 0.88 : 0.91,
+              y: tuckOffsetY,
+              transformOrigin: contentTransformOrigin,
+              duration: 0.15,
+              ease: "power2.in",
+              force3D: true,
+            },
+            0
+          )
+        }
+
+        if (backdropEl) {
+          tl.to(
+            backdropEl,
+            { opacity: 0, duration: 0.26, ease: "power2.out" },
+            0.02
+          )
+        }
+        if (shadowExpanded) {
+          tl.to(
+            shadowExpanded,
+            { opacity: 0, duration: 0.26, ease: "power2.out" },
+            0.02
+          )
+        }
+        if (shadowCollapsed && !isTransparentAnchor && !retargeted) {
+          tl.to(
+            shadowCollapsed,
+            { opacity: 1, duration: 0.28, ease: "power2.out" },
+            0.08
+          )
+        }
+
+        if (isPopover && !retargeted) {
+          if (!hasCustomCollapsed && cloneHostRef.current) {
+            cloneHostRef.current.replaceChildren(createAnchorSnapshot(anchor))
+          }
+          tl.to(
+            frame,
+            {
+              x: endRect.left,
+              width: endRect.width,
+              height: endRect.height,
+              borderRadius: endRadius,
+              duration: 0.38,
+              ease: EASE_ISLAND_SUCTION,
+              force3D: true,
+            },
+            0.02
+          ).to(
+            frame,
+            {
+              y: endRect.top,
+              duration: 0.52,
+              ease: EASE_DOCK_LATCH,
+              force3D: true,
+            },
+            0.02
+          )
+
+          if (glassSurface) {
+            tl.to(
+              glassSurface,
+              {
+                opacity: 0,
+                duration: 0.28,
+                ease: EASE_ISLAND_SUCTION,
+              },
+              0.02
+            )
+          } else {
+            const startDark = lastOpenedDarkRef.current ?? isDark
+            if (startDark !== isDark) {
+              const prevVisuals = getShellVisuals(startDark, isPopover)
+              tl.fromTo(
+                shell,
+                { backgroundColor: prevVisuals.expandedBg },
+                {
+                  backgroundColor: visuals.collapsedBg,
+                  duration: 0.34,
+                  ease: EASE_ISLAND_SUCTION,
+                },
+                0.02
+              )
+            } else {
+              tl.to(
+                shell,
+                {
+                  backgroundColor: visuals.collapsedBg,
+                  duration: 0.36,
+                  ease: EASE_ISLAND_SUCTION,
+                },
+                0.02
+              )
+            }
+          }
+
+          if (collapsedEl) {
+            applyCollapsedGeometry(collapsedEl, anchor, endRect, placement)
+            tl.fromTo(
+              collapsedEl,
+              { opacity: 0, scale: 0.93, y: 6 },
+              {
+                opacity: 1,
+                scale: 1,
+                y: 0,
+                duration: 0.34,
+                ease: "back.out(1.55)",
+                force3D: true,
+              },
+              0.12
+            )
+          }
+        } else if (retargeted) {
+          if (cloneHostRef.current) {
+            cloneHostRef.current.replaceChildren()
+          }
+          tl.to(
+            frame,
+            {
+              x: endRect.left,
+              y: endRect.top,
+              width: endRect.width,
+              height: endRect.height,
+              borderRadius: endRadius,
+              duration: 0.34,
+              ease: EASE_ISLAND_SUCTION,
+              force3D: true,
+            },
+            0.02
+          )
+            .to(
+              shell,
+              {
+                backgroundColor: visuals.collapsedBg,
+                duration: 0.32,
+                ease: EASE_ISLAND_SUCTION,
+              },
+              0.02
+            )
+            .to(
+              frame,
+              { opacity: 0, duration: 0.09, ease: "power1.out" },
+              0.29
+            )
+            .fromTo(
+              anchor,
+              { scale: 0.92 },
+              {
+                scale: 1,
+                duration: 0.36,
+                ease: "elastic.out(1.05, 0.52)",
+                clearProps: "transform",
+              },
+              0.29
+            )
+        } else {
+          if (!hasCustomCollapsed && cloneHostRef.current) {
+            cloneHostRef.current.replaceChildren(createAnchorSnapshot(anchor))
+          }
+          const dx = endRect.left - currentRect.left
+          const dist = Math.hypot(dx, dy)
+          const overshootPx = Math.min(11, Math.max(8, dist * 0.03))
+          const ux = dist > 1 ? dx / dist : 0
+          const uy = dist > 1 ? dy / dist : -1
+          const flight = { p: 0 }
+
+          tl.to(
+            frame,
+            {
+              width: endRect.width,
+              height: endRect.height,
+              borderRadius: endRadius,
+              duration: 0.36,
+              ease: EASE_ISLAND_SUCTION,
+            },
+            0.02
+          ).to(
+            flight,
+            {
+              p: 1,
+              duration: 0.52,
+              ease: "none",
+              onUpdate: () => {
+                const base = EASE_ISLAND_SUCTION(Math.min(1, flight.p / 0.72))
+                const bounce = (EASE_DOCK_LATCH(flight.p) - base) / 0.15
+                gsap.set(frame, {
+                  x: currentRect.left + dx * base + ux * overshootPx * bounce,
+                  y: currentRect.top + dy * base + uy * overshootPx * bounce,
+                  force3D: true,
+                })
+              },
+            },
+            0.02
+          )
+
+          if (glassSurface) {
+            tl.to(
+              glassSurface,
+              {
+                opacity: 0,
+                duration: 0.28,
+                ease: EASE_ISLAND_SUCTION,
+              },
+              0.02
+            )
+          } else {
+            tl.to(
+              shell,
+              {
+                backgroundColor: visuals.collapsedBg,
+                duration: 0.36,
+                ease: EASE_ISLAND_SUCTION,
+              },
+              0.02
+            )
+          }
+
+          if (collapsedEl) {
+            applyCollapsedGeometry(collapsedEl, anchor, endRect, placement)
+            tl.fromTo(
+              collapsedEl,
+              { opacity: 0, scale: 0.93, x: -ux * 6, y: -uy * 6 },
+              {
+                opacity: 1,
+                scale: 1,
+                x: 0,
+                y: 0,
+                duration: 0.34,
+                ease: "back.out(1.55)",
+                force3D: true,
+              },
+              0.12
+            )
+          }
+        }
+      } else {
+        tl.to(
+          content,
+          {
+            opacity: 0,
+            y: -6,
+            duration: 0.13,
+            ease: "power2.in",
+            force3D: true,
+          },
+          0
+        )
+          .to(
+            frame,
+            {
+              opacity: 0,
+              scale: 0.94,
+              duration: 0.2,
+              ease: "power2.in",
+              force3D: true,
+            },
+            0.02
+          )
+        if (backdropEl) {
+          tl.to(
+            backdropEl,
+            { opacity: 0, duration: 0.2, ease: "power2.out" },
+            0.02
+          )
+        }
+      }
+    }
+  }, [
+    open,
+    rendered,
+    anchorEl,
+    computeTargetRect,
+    placement,
+    fixedHeight,
+    isPopover,
+    hasCustomCollapsed,
+    isTransparentAnchor,
+    contentTransformOrigin,
+    resolvedRadius,
+    themeMode,
+    hideAnchor,
+    restoreAnchor,
+  ])
+
+  if (!rendered || typeof document === "undefined") return null
+
+  const isDarkNow =
+    themeMode !== undefined
+      ? themeMode === "dark"
+      : document.documentElement.classList.contains("dark")
+  const liveVisuals = getShellVisuals(isDarkNow, isPopover)
+
+  return createPortal(
+    <div
+      data-slot="morph-surface-root"
+      className={cn(
+        "fixed inset-0 z-50",
+        (!open || !hasBackdrop) && "pointer-events-none",
+        isolateViewTransition && "morph-vt-isolate"
+      )}
+      role="presentation"
+    >
+      {hasBackdrop && (
+        <div
+          ref={backdropRef}
+          data-slot="morph-surface-backdrop"
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) {
+              onOpenChange(false)
+            }
+          }}
+          className="fixed inset-0 bg-black/38 backdrop-blur-md dark:bg-black/58"
+        />
+      )}
+      <div
+        ref={frameRef}
+        role="dialog"
+        aria-modal={hasBackdrop || undefined}
+        aria-label={ariaLabel}
+        data-slot="morph-surface-shell"
+        className={cn(
+          "pointer-events-auto fixed top-0 left-0 z-10 outline-none",
+          !open && "pointer-events-none"
+        )}
+      >
+        <div
+          ref={shadowCollapsedRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[inherit]"
+          style={{ boxShadow: liveVisuals.collapsed }}
+        />
+        <div
+          ref={shadowExpandedRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0"
+          style={{ boxShadow: liveVisuals.expanded }}
+        />
+        {isTransparentAnchor && (
+          <div
+            ref={glassSurfaceRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[inherit] border border-[var(--glass-border-outer)] bg-[var(--glass-bg-strong)] [background-image:var(--glass-surface-sheen)] opacity-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
+          >
+            <span
+              aria-hidden="true"
+              className="glass-rim-overlay pointer-events-none absolute -inset-px rounded-[inherit]"
+            />
+          </div>
+        )}
+        <div
+          ref={shellRef}
+          className={cn(
+            "no-scrollbar relative size-full overflow-clip rounded-[inherit] text-popover-foreground",
+            isTransparentAnchor
+              ? "border border-transparent bg-transparent"
+              : "border border-[var(--glass-border-outer)] bg-[var(--glass-bg-strong)] [background-image:var(--glass-surface-sheen)] backdrop-blur-[24px] backdrop-saturate-[168%]",
+            shellClassName
+          )}
+        >
+          <div
+            ref={contentRef}
+            className={cn("relative w-full", contentClassName)}
+          >
+            {children}
+            {resolvedShowClose && (
+              <button
+                type="button"
+                onClick={() => onOpenChange(false)}
+                aria-label="关闭弹窗"
+                className="absolute top-4 right-4 z-20 flex size-8 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors hover:bg-foreground/12 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <XIcon className="size-4" />
+              </button>
+            )}
+          </div>
+          <div
+            ref={collapsedRef}
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute flex items-center",
+              placement === "anchor-end"
+                ? "top-0 right-0"
+                : placement === "anchor-start"
+                  ? "top-0 left-0"
+                  : "inset-0 m-auto",
+              collapsedClassName
+            )}
+          >
+            {collapsedContent ? (
+              collapsedContent
+            ) : (
+              <div ref={cloneHostRef} className="flex size-full" />
+            )}
+          </div>
+        </div>
+        {!isTransparentAnchor && (
+          <span
+            aria-hidden="true"
+            className="glass-rim-overlay pointer-events-none absolute inset-0 z-20 rounded-[inherit]"
+          />
+        )}
+      </div>
+    </div>,
+    document.body
+  )
+}
