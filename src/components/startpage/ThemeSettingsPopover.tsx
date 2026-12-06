@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Carousel, type CarouselInstance, type CarouselOptions } from "@fancyapps/ui"
 import "@fancyapps/ui/dist/carousel/carousel.css"
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
@@ -66,52 +66,56 @@ const PILL_SPRING = {
   mass: 0.78,
 }
 
-const SECTION_HEIGHT_SPRING = {
-  type: "spring" as const,
-  stiffness: 380,
-  damping: 32,
-  mass: 0.78,
-}
+const SECTION_HEIGHT_TRANSITION = "height 280ms cubic-bezier(0.16, 1, 0.3, 1)"
 
 function AnimatedSectionHeight({
+  sectionKey,
   children,
 }: {
+  sectionKey: string
   children: React.ReactNode
 }) {
+  const outerRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
-  const [height, setHeight] = useState<number | "auto">("auto")
-  const [animReady, setAnimReady] = useState(false)
+  const lastHeightRef = useRef<number | null>(null)
+
+  const syncHeight = (animate: boolean) => {
+    const outer = outerRef.current
+    const inner = innerRef.current
+    if (!outer || !inner) return
+    const next = Math.ceil(inner.offsetHeight)
+    if (next <= 0 || next === lastHeightRef.current) return
+
+    const reduceMotion =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+    const shouldAnimate =
+      animate && !reduceMotion && lastHeightRef.current !== null
+
+    outer.style.transition = shouldAnimate ? SECTION_HEIGHT_TRANSITION : "none"
+    outer.style.height = `${next}px`
+    lastHeightRef.current = next
+  }
+
+  useLayoutEffect(() => {
+    syncHeight(lastHeightRef.current !== null)
+  }, [sectionKey])
 
   useEffect(() => {
-    const el = innerRef.current
-    if (!el) return
-    const update = () => {
-      const next = el.offsetHeight
-      if (next > 0) {
-        setHeight((prev) => (prev === next ? prev : next))
-      }
-    }
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(el)
-    const raf = window.requestAnimationFrame(() => {
-      setAnimReady(true)
+    const inner = innerRef.current
+    if (!inner) return
+    const observer = new ResizeObserver(() => {
+      syncHeight(true)
     })
-    return () => {
-      window.cancelAnimationFrame(raf)
-      observer.disconnect()
-    }
+    observer.observe(inner)
+    return () => observer.disconnect()
   }, [])
 
   return (
-    <motion.div
-      initial={false}
-      animate={{ height }}
-      transition={animReady ? SECTION_HEIGHT_SPRING : { duration: 0 }}
-      className="overflow-hidden"
-    >
-      <div ref={innerRef}>{children}</div>
-    </motion.div>
+    <div ref={outerRef} className="relative overflow-hidden">
+      <div ref={innerRef} className="relative">
+        {children}
+      </div>
+    </div>
   )
 }
 
@@ -989,16 +993,32 @@ export function ThemeSettingsPopover({
           </div>
 
           <div data-morph-stagger>
-            <AnimatedSectionHeight>
-              <AnimatePresence mode="wait" initial={false}>
+            <AnimatedSectionHeight
+              sectionKey={
+                isCustomImage
+                  ? customBgImage
+                    ? "custom-filled"
+                    : "custom-empty"
+                  : "shader"
+              }
+            >
+              <AnimatePresence mode="popLayout" initial={false}>
                 {isCustomImage ? (
                   <motion.div
                     key="section-custom-image"
                     initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                    className="flex flex-col gap-2"
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      transition: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                    }}
+                    exit={{
+                      opacity: 0,
+                      y: -4,
+                      pointerEvents: "none",
+                      transition: { duration: 0.12, ease: [0.4, 0, 1, 1] },
+                    }}
+                    className="flex w-full flex-col gap-2"
                   >
                     <span className="text-xs font-medium text-muted-foreground">
                       自定义壁纸
@@ -1019,10 +1039,18 @@ export function ThemeSettingsPopover({
                   <motion.div
                     key="section-shader-effects"
                     initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                    className="flex flex-col gap-2"
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      transition: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                    }}
+                    exit={{
+                      opacity: 0,
+                      y: -4,
+                      pointerEvents: "none",
+                      transition: { duration: 0.12, ease: [0.4, 0, 1, 1] },
+                    }}
+                    className="flex w-full flex-col gap-2"
                   >
                     <span className="text-xs font-medium text-muted-foreground">
                       光效与交互
