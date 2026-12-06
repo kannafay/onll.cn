@@ -26,6 +26,7 @@ import {
 import { cn } from "cn"
 import SpotlightCard from "@/components/SpotlightCard"
 import { CustomBackgroundControls } from "@/components/startpage/CustomBackgroundControls"
+import { CustomWallpaperLayer } from "@/components/startpage/CustomWallpaperLayer"
 import { MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import {
@@ -35,10 +36,7 @@ import {
   getActiveBackgroundType,
   patchBackgroundPreset,
 } from "@/data/presets"
-import {
-  getCustomBackgroundLayerStyle,
-  normalizeCustomBackground,
-} from "@/lib/customBackground"
+import { normalizeCustomBackground } from "@/lib/customBackground"
 import type {
   AuroraIntensity,
   BackgroundColorPreset,
@@ -197,13 +195,9 @@ function StaticBackgroundPreview({
       >
         {customBgImage ? (
           <>
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0"
-              style={getCustomBackgroundLayerStyle(
-                customBgImage,
-                customBgSettings
-              )}
+            <CustomWallpaperLayer
+              imageDataUrl={customBgImage}
+              settings={customBgSettings}
             />
             <span
               aria-hidden="true"

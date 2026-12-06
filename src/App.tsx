@@ -23,6 +23,7 @@ import {
 import { BookmarkSection } from "@/components/startpage/BookmarkSection"
 import { ClockHero } from "@/components/startpage/ClockHero"
 import { CommandPalette } from "@/components/startpage/CommandPalette"
+import { CustomWallpaperLayer } from "@/components/startpage/CustomWallpaperLayer"
 import { NotesTodoSheet } from "@/components/startpage/NotesTodoSheet"
 import { SearchBar } from "@/components/startpage/SearchBar"
 import { ThemeModePopover } from "@/components/startpage/ThemeModePopover"
@@ -50,7 +51,6 @@ import { useLocalStorage } from "@/hooks/useLocalStorage"
 import {
   DEFAULT_CUSTOM_BACKGROUND,
   formatBytes,
-  getCustomBackgroundLayerStyle,
   loadCustomBackgroundImage,
   normalizeCustomBackground,
   processCustomBackgroundFile,
@@ -1188,13 +1188,9 @@ export function App() {
                     transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
                     className="absolute inset-0 overflow-hidden"
                   >
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0"
-                      style={getCustomBackgroundLayerStyle(
-                        customBgImage,
-                        customBgSettings
-                      )}
+                    <CustomWallpaperLayer
+                      imageDataUrl={customBgImage}
+                      settings={customBgSettings}
                     />
                     <div
                       aria-hidden="true"

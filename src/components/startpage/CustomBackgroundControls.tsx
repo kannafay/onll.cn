@@ -12,12 +12,13 @@ import {
 } from "lucide-react"
 import { cn } from "cn"
 import SpotlightCard from "@/components/SpotlightCard"
+import { CustomWallpaperLayer } from "@/components/startpage/CustomWallpaperLayer"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import {
   DEFAULT_CUSTOM_BACKGROUND,
   MAX_CUSTOM_BG_DATA_URL_BYTES,
   formatBytes,
-  getCustomBackgroundLayerStyle,
+  triggerCustomBackgroundTransition,
 } from "@/lib/customBackground"
 import type {
   CustomBackgroundFit,
@@ -491,7 +492,8 @@ export function CustomBackgroundControls({
           <SimpleTooltip content="重置位置与调节参数" side="top">
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                triggerCustomBackgroundTransition()
                 onChangeSettings({
                   fit: DEFAULT_CUSTOM_BACKGROUND.fit,
                   posX: DEFAULT_CUSTOM_BACKGROUND.posX,
@@ -500,7 +502,7 @@ export function CustomBackgroundControls({
                   blur: DEFAULT_CUSTOM_BACKGROUND.blur,
                   overlay: DEFAULT_CUSTOM_BACKGROUND.overlay,
                 })
-              }
+              }}
               aria-label="重置自定义壁纸参数"
               className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
             >
@@ -534,7 +536,10 @@ export function CustomBackgroundControls({
       <div
         ref={padRef}
         onPointerDown={isStretch ? undefined : startPan}
-        onDoubleClick={() => onChangeSettings({ posX: 50, posY: 50 })}
+        onDoubleClick={() => {
+          triggerCustomBackgroundTransition()
+          onChangeSettings({ posX: 50, posY: 50 })
+        }}
         role="group"
         aria-label="拖拽调整壁纸焦点位置"
         className={cn(
@@ -543,11 +548,7 @@ export function CustomBackgroundControls({
         )}
         style={{ backgroundColor: isDark ? "#06080f" : "#eef2f8" }}
       >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-          style={getCustomBackgroundLayerStyle(imageDataUrl, settings)}
-        />
+        <CustomWallpaperLayer imageDataUrl={imageDataUrl} settings={settings} />
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-0"
@@ -565,42 +566,44 @@ export function CustomBackgroundControls({
                 : undefined,
           }}
         />
-        {!isStretch && (
-          <>
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute inset-0 transition-opacity duration-200",
+            isStretch ? "opacity-0" : "opacity-100"
+          )}
+        >
+          <span
+            className={cn(
+              "pointer-events-none absolute inset-0 transition-opacity duration-150",
+              panning ? "opacity-55" : "opacity-0"
+            )}
+            style={{
+              backgroundImage:
+                "linear-gradient(to right, rgba(255,255,255,0.28) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.28) 1px, transparent 1px)",
+              backgroundSize: "33.333% 33.333%",
+            }}
+          />
+          <span
+            className="pointer-events-none absolute flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/90 bg-black/45 shadow-md"
+            style={{
+              left: `${settings.posX}%`,
+              top: `${settings.posY}%`,
+            }}
+          >
             <span
-              aria-hidden="true"
-              className={cn(
-                "pointer-events-none absolute inset-0 transition-opacity duration-150",
-                panning ? "opacity-55" : "opacity-0"
-              )}
-              style={{
-                backgroundImage:
-                  "linear-gradient(to right, rgba(255,255,255,0.28) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.28) 1px, transparent 1px)",
-                backgroundSize: "33.333% 33.333%",
-              }}
+              className="size-1.5 rounded-full"
+              style={{ background: accentSwatch }}
             />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/90 bg-black/45 shadow-md"
-              style={{
-                left: `${settings.posX}%`,
-                top: `${settings.posY}%`,
-              }}
-            >
-              <span
-                className="size-1.5 rounded-full"
-                style={{ background: accentSwatch }}
-              />
-            </span>
-            <span className="pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[9.5px] font-medium text-white/90 backdrop-blur-xs">
-              <MoveIcon className="size-2.5" />
-              <span>拖拽定位</span>
-            </span>
-            <span className="pointer-events-none absolute right-1.5 bottom-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9.5px] font-medium text-white/90 tabular-nums backdrop-blur-xs">
-              {settings.posX}%, {settings.posY}%
-            </span>
-          </>
-        )}
+          </span>
+          <span className="pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[9.5px] font-medium text-white/90 backdrop-blur-xs">
+            <MoveIcon className="size-2.5" />
+            <span>拖拽定位</span>
+          </span>
+          <span className="pointer-events-none absolute right-1.5 bottom-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9.5px] font-medium text-white/90 tabular-nums backdrop-blur-xs">
+            {settings.posX}%, {settings.posY}%
+          </span>
+        </div>
       </div>
 
       <SpotlightCard
@@ -631,7 +634,10 @@ export function CustomBackgroundControls({
               role="tab"
               aria-selected={selected}
               whileTap={{ scale: 0.96 }}
-              onClick={() => onChangeSettings({ fit: value })}
+              onClick={() => {
+                triggerCustomBackgroundTransition()
+                onChangeSettings({ fit: value })
+              }}
               className={cn(
                 "relative z-10 flex h-6.5 items-center justify-center rounded-full px-1 text-[11px] font-medium transition-colors duration-200",
                 selected

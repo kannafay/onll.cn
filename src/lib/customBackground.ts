@@ -62,6 +62,91 @@ export function normalizeCustomBackground(
   }
 }
 
+export interface CustomBackgroundTransform {
+  baseWidth: number
+  baseHeight: number
+  tx: number
+  ty: number
+  sx: number
+  sy: number
+}
+
+let lastCustomBgSmoothTransitionAt = 0
+
+export function triggerCustomBackgroundTransition() {
+  if (typeof performance !== "undefined") {
+    lastCustomBgSmoothTransitionAt = performance.now()
+  }
+}
+
+export function getLastCustomBackgroundTransitionAt(): number {
+  return lastCustomBgSmoothTransitionAt
+}
+
+export function computeCustomBackgroundTransform(
+  containerWidth: number,
+  containerHeight: number,
+  naturalWidth: number,
+  naturalHeight: number,
+  settings: CustomBackgroundSettings
+): CustomBackgroundTransform | null {
+  if (
+    containerWidth <= 0 ||
+    containerHeight <= 0 ||
+    naturalWidth <= 0 ||
+    naturalHeight <= 0
+  ) {
+    return null
+  }
+
+  const containerRatio = containerWidth / containerHeight
+  const imageRatio = naturalWidth / naturalHeight
+
+  // Cover box is always >= target box across all 5 fit modes, so base texture is never upscaled at 100% zoom
+  const baseWidth =
+    imageRatio > containerRatio ? containerHeight * imageRatio : containerWidth
+  const baseHeight =
+    imageRatio > containerRatio ? containerHeight : containerWidth / imageRatio
+
+  let targetWidth = baseWidth
+  let targetHeight = baseHeight
+
+  if (settings.fit === "contain") {
+    if (imageRatio > containerRatio) {
+      targetWidth = containerWidth
+      targetHeight = containerWidth / imageRatio
+    } else {
+      targetWidth = containerHeight * imageRatio
+      targetHeight = containerHeight
+    }
+  } else if (settings.fit === "fit-width") {
+    targetWidth = containerWidth
+    targetHeight = containerWidth / imageRatio
+  } else if (settings.fit === "fit-height") {
+    targetWidth = containerHeight * imageRatio
+    targetHeight = containerHeight
+  } else if (settings.fit === "fill") {
+    targetWidth = containerWidth
+    targetHeight = containerHeight
+  }
+
+  const zoom = settings.scale / 100
+  const posX = settings.fit === "fill" ? 50 : settings.posX
+  const posY = settings.fit === "fill" ? 50 : settings.posY
+
+  const finalWidth = targetWidth * zoom
+  const finalHeight = targetHeight * zoom
+
+  return {
+    baseWidth,
+    baseHeight,
+    tx: (containerWidth - finalWidth) * (posX / 100),
+    ty: (containerHeight - finalHeight) * (posY / 100),
+    sx: finalWidth / baseWidth,
+    sy: finalHeight / baseHeight,
+  }
+}
+
 export function getCustomBackgroundLayerStyle(
   imageDataUrl: string,
   settings: CustomBackgroundSettings
