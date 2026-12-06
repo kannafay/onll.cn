@@ -221,12 +221,12 @@ export function SearchBar({
         <div
           data-intro-sheen
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 z-20 w-1/3 -translate-x-full skew-x-[-22deg] opacity-0"
+          className="pointer-events-none absolute inset-y-0 left-0 z-20 w-[34%] -translate-x-full skew-x-[-22deg] opacity-0"
           style={{
             background:
               themeMode === "dark"
-                ? "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.2) 50%, transparent 100%)"
-                : "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.78) 50%, transparent 100%)",
+                ? `linear-gradient(90deg, transparent 0%, color-mix(in srgb, ${spotlightColor} 20%, rgba(255,255,255,0.14)) 44%, rgba(255,255,255,0.26) 54%, transparent 100%)`
+                : `linear-gradient(90deg, transparent 0%, color-mix(in srgb, ${spotlightColor} 15%, rgba(255,255,255,0.68)) 44%, rgba(255,255,255,0.9) 54%, transparent 100%)`,
           }}
         />
         <SimpleTooltip

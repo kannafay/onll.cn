@@ -15,7 +15,7 @@ import Aurora from "@/components/Aurora"
 import ColorBends from "@/components/ColorBends"
 import DotGrid from "@/components/DotGrid"
 import GradientASCII from "@/components/GradientASCII"
-import { gsap, useGSAP } from "@/lib/gsap"
+import { EASE_AURORA_EXPO, gsap, useGSAP } from "@/lib/gsap"
 import {
   BookmarkDialog,
   GlassDialogButton,
@@ -528,59 +528,51 @@ export function App() {
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
       if (!playOpeningIntro || reduceMotion) {
         root.setAttribute("data-intro-phase", "done")
-        gsap.set("[data-intro]", {
+        gsap.set("[data-intro], [data-intro-stage]", {
           clearProps: "opacity,transform,clipPath",
         })
-        gsap.set("[data-intro-wake]", { opacity: 0 })
+        gsap.set("[data-intro-wake]", { clearProps: "opacity" })
         return
       }
 
       const tl = gsap.timeline({
-        defaults: { ease: "power3.out", force3D: false },
+        defaults: { ease: EASE_AURORA_EXPO, force3D: false },
         onComplete: () => {
           introTlRef.current = null
           root.setAttribute("data-intro-phase", "done")
-          gsap.set("[data-intro]", {
+          gsap.set("[data-intro], [data-intro-stage]", {
             clearProps: "opacity,transform,clipPath",
           })
-          gsap.set("[data-intro-wake]", { opacity: 0 })
+          gsap.set("[data-intro-wake]", { clearProps: "opacity" })
+          gsap.set("[data-intro-sheen]", { clearProps: "transform", opacity: 0 })
           setIntroDone(true)
         },
       })
       introTlRef.current = tl
 
+      const isVisible = (el: HTMLElement) => el.offsetParent !== null
+
+      // Stage veil lifts cleanly while background breathes into focus without
+      // animating opacity on bg-stage (preserves custom wallpaper backdrop-filter blur)
       tl.fromTo(
-        '[data-intro="bg-stage"]',
+        "[data-intro-wake]",
+        { opacity: 1 },
         {
           opacity: 0,
-          scale: 1.045,
-        },
-        {
-          opacity: 1,
-          duration: 0.76,
-          ease: "power2.out",
-          force3D: true,
+          duration: 0.78,
+          ease: EASE_AURORA_EXPO,
         },
         0
       )
-        .to(
-          '[data-intro="bg-stage"]',
+        .fromTo(
+          "[data-intro-stage]",
+          { scale: 1.032 },
           {
             scale: 1,
-            duration: 0.96,
-            ease: "power3.out",
+            duration: 1.04,
+            ease: EASE_AURORA_EXPO,
             force3D: true,
             clearProps: "transform",
-          },
-          0
-        )
-        .fromTo(
-          "[data-intro-wake]",
-          { opacity: 0.72 },
-          {
-            opacity: 0,
-            duration: 0.92,
-            ease: "power3.out",
           },
           0
         )
@@ -592,144 +584,233 @@ export function App() {
             duration: 0.86,
             ease: "power2.out",
           },
-          0.08
+          0.06
         )
-        .fromTo(
-          '[data-intro="nav"]',
-          { opacity: 0, y: -10 },
+
+      const navEls = Array.from(
+        root.querySelectorAll<HTMLElement>('[data-intro="nav"]')
+      ).filter(isVisible)
+      if (navEls.length > 0) {
+        tl.fromTo(
+          navEls,
+          { opacity: 0 },
           {
             opacity: 1,
+            duration: 0.36,
+            ease: "power2.out",
+            stagger: 0.032,
+          },
+          0.06
+        ).fromTo(
+          navEls,
+          { y: -8, scale: 0.96 },
+          {
             y: 0,
-            duration: 0.46,
+            scale: 1,
+            duration: 0.54,
+            stagger: 0.032,
             clearProps: "transform",
           },
-          0.04
+          0.06
         )
+      }
+
+      tl.fromTo(
+        '[data-intro="clock-digits"]',
+        { opacity: 0 },
+        {
+          opacity: 1,
+          duration: 0.32,
+          ease: "power2.out",
+        },
+        0.1
+      )
         .fromTo(
           '[data-intro="clock-digits"]',
           {
-            opacity: 0.01,
-            y: 22,
-            clipPath: "inset(0% 0% 100% 0%)",
+            y: 18,
+            clipPath: "inset(0% -40% 100% -40%)",
           },
           {
-            opacity: 1,
             y: 0,
-            clipPath: "inset(-20% -15% -20% -15%)",
-            duration: 0.56,
+            clipPath: "inset(-24% -40% -24% -40%)",
+            duration: 0.64,
             clearProps: "clipPath,transform",
           },
           0.1
         )
         .fromTo(
           '[data-intro="clock-meta"]',
-          { opacity: 0, y: 8 },
+          { opacity: 0 },
           {
             opacity: 1,
+            duration: 0.34,
+            ease: "power2.out",
+          },
+          0.21
+        )
+        .fromTo(
+          '[data-intro="clock-meta"]',
+          { y: 7 },
+          {
             y: 0,
-            duration: 0.44,
+            duration: 0.48,
             clearProps: "transform",
           },
-          0.19
+          0.21
         )
         .fromTo(
           '[data-intro="search-bar"]',
-          { opacity: 0, y: 14 },
+          { opacity: 0 },
           {
             opacity: 1,
+            duration: 0.34,
+            ease: "power2.out",
+          },
+          0.24
+        )
+        .fromTo(
+          '[data-intro="search-bar"]',
+          { y: 12, scale: 0.982 },
+          {
             y: 0,
-            duration: 0.52,
+            scale: 1,
+            duration: 0.56,
             clearProps: "transform",
           },
-          0.23
+          0.24
         )
         .fromTo(
           '[data-intro="search-hints"]',
-          { opacity: 0, y: 6 },
+          { opacity: 0 },
           {
             opacity: 1,
-            y: 0,
-            duration: 0.4,
-            clearProps: "transform",
+            duration: 0.3,
+            ease: "power2.out",
           },
-          0.32
+          0.34
         )
         .fromTo(
-          '[data-intro="bm-toolbar"]',
-          { opacity: 0, y: 12 },
+          '[data-intro="search-hints"]',
+          { y: 5 },
           {
-            opacity: 1,
             y: 0,
-            duration: 0.46,
+            duration: 0.42,
             clearProps: "transform",
           },
-          0.35
+          0.34
         )
+
+      const toolbarEls = Array.from(
+        root.querySelectorAll<HTMLElement>('[data-intro="bm-toolbar"]')
+      ).filter(isVisible)
+      if (toolbarEls.length > 0) {
+        tl.fromTo(
+          toolbarEls,
+          { opacity: 0 },
+          {
+            opacity: 1,
+            duration: 0.34,
+            ease: "power2.out",
+            stagger: 0.034,
+          },
+          0.34
+        ).fromTo(
+          toolbarEls,
+          { y: 10, scale: 0.975 },
+          {
+            y: 0,
+            scale: 1,
+            duration: 0.52,
+            stagger: 0.034,
+            clearProps: "transform",
+          },
+          0.34
+        )
+      }
 
       const sheenEl = root.querySelector("[data-intro-sheen]")
       if (sheenEl) {
         tl.fromTo(
           sheenEl,
-          { xPercent: -120, opacity: 0 },
-          { xPercent: 420, duration: 0.64, ease: "power2.inOut", force3D: true },
-          0.29
+          { xPercent: -130, opacity: 0 },
+          {
+            xPercent: 430,
+            duration: 0.68,
+            ease: "power2.inOut",
+            force3D: true,
+            clearProps: "transform",
+          },
+          0.36
         ).to(
           sheenEl,
           {
             keyframes: [
-              { opacity: 0.9, duration: 0.18, ease: "power1.out" },
-              { opacity: 0.55, duration: 0.25, ease: "none" },
-              { opacity: 0, duration: 0.21, ease: "power1.in" },
+              { opacity: 0.88, duration: 0.16, ease: "power1.out" },
+              { opacity: 0.52, duration: 0.28, ease: "none" },
+              { opacity: 0, duration: 0.24, ease: "power1.in" },
             ],
           },
-          0.29
+          0.36
         )
       }
 
       const cards = Array.from(
         root.querySelectorAll<HTMLElement>('[data-intro="bm-card"]')
       )
+      let lastCardStart = 0.44
       if (cards.length > 0) {
         const cols =
           window.innerWidth >= 1024 || window.innerWidth < 640 ? 4 : 3
-        const rows = new Map<number, HTMLElement[]>()
         cards.forEach((card, index) => {
           const row = Math.floor(index / cols)
-          const bucket = rows.get(row)
-          if (bucket) bucket.push(card)
-          else rows.set(row, [card])
-        })
-        rows.forEach((rowCards, rowIndex) => {
+          const col = index % cols
+          const rowOffset =
+            row <= 5 ? row * 0.052 : 5 * 0.052 + (row - 5) * 0.018
+          const startAt = 0.4 + rowOffset + col * 0.018
+          if (startAt > lastCardStart) lastCardStart = startAt
           tl.fromTo(
-            rowCards,
-            { opacity: 0, y: 14 },
+            card,
+            { opacity: 0 },
             {
               opacity: 1,
+              duration: 0.34,
+              ease: "power2.out",
+            },
+            startAt
+          ).fromTo(
+            card,
+            { y: 13, scale: 0.968 },
+            {
               y: 0,
-              duration: 0.48,
+              scale: 1,
+              duration: 0.54,
               clearProps: "transform",
             },
-            0.42 + rowIndex * 0.065
+            startAt
           )
         })
       }
 
+      const footerStart = Math.min(0.72, lastCardStart + 0.08)
       tl.fromTo(
         '[data-intro="footer"]',
-        { opacity: 0, y: 6 },
+        { opacity: 0 },
         {
           opacity: 1,
+          duration: 0.38,
+          ease: "power2.out",
+        },
+        footerStart
+      ).fromTo(
+        '[data-intro="footer"]',
+        { y: 5 },
+        {
           y: 0,
-          duration: 0.4,
+          duration: 0.44,
           clearProps: "transform",
         },
-        0.68
-      ).call(
-        () => {
-          root.setAttribute("data-intro-phase", "done")
-        },
-        undefined,
-        0.95
+        footerStart
       )
     },
     { scope: appRootRef }
@@ -763,26 +844,25 @@ export function App() {
     const root = appRootRef.current
     if (root && root.getAttribute("data-intro-phase") !== "done") {
       root.setAttribute("data-intro-phase", "done")
-      gsap.set("[data-intro]", {
+      gsap.set("[data-intro], [data-intro-stage]", {
         clearProps: "opacity,transform,clipPath",
       })
-      gsap.set("[data-intro-wake]", { opacity: 0 })
+      gsap.set("[data-intro-wake]", { clearProps: "opacity" })
       setIntroDone(true)
     }
   }, [])
 
   const handleSelectGroup = useCallback(
     (nextGroupId: string) => {
-      if (!introDone) {
-        finishOpeningIntro()
-      }
+      finishOpeningIntro()
       setActiveGroupId(nextGroupId)
     },
-    [introDone, finishOpeningIntro]
+    [finishOpeningIntro]
   )
 
   const handleOpenCreateBookmark = useCallback(
     (groupId?: string, anchorEl?: HTMLElement | null) => {
+      finishOpeningIntro()
       setEditingBookmark(null)
       setDefaultDialogGroupId(groupId || groups[0]?.id || "")
       setBookmarkDialogAnchor(
@@ -794,21 +874,23 @@ export function App() {
       setBookmarkDialogSession((n) => n + 1)
       setBookmarkDialogOpen(true)
     },
-    [groups]
+    [groups, finishOpeningIntro]
   )
 
   const handleOpenEditBookmark = useCallback(
     (bm: BookmarkItem, anchorEl?: HTMLElement | null) => {
+      finishOpeningIntro()
       setEditingBookmark(bm)
       setBookmarkDialogAnchor(anchorEl ?? null)
       setBookmarkDialogSession((n) => n + 1)
       setBookmarkDialogOpen(true)
     },
-    []
+    [finishOpeningIntro]
   )
 
   const handleOpenCreateGroup = useCallback(
     (anchorEl?: HTMLElement | null) => {
+      finishOpeningIntro()
       setEditingGroup(null)
       setGroupDialogAnchor(
         anchorEl ??
@@ -819,17 +901,18 @@ export function App() {
       setGroupDialogSession((n) => n + 1)
       setGroupDialogOpen(true)
     },
-    []
+    [finishOpeningIntro]
   )
 
   const handleOpenEditGroup = useCallback(
     (group: BookmarkGroup, anchorEl?: HTMLElement | null) => {
+      finishOpeningIntro()
       setEditingGroup(group)
       setGroupDialogAnchor(anchorEl ?? null)
       setGroupDialogSession((n) => n + 1)
       setGroupDialogOpen(true)
     },
-    []
+    [finishOpeningIntro]
   )
 
   const handleSaveBookmark = (payload: {
@@ -1137,7 +1220,7 @@ export function App() {
             className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
             aria-hidden="true"
           >
-            <div data-intro="bg-stage" className="absolute inset-0 origin-center">
+            <div data-intro-stage className="absolute inset-0 origin-center">
               <div data-intro="bg-glow" className="absolute inset-0">
                 {BACKGROUND_COLOR_PRESETS.map((preset) => {
                   const stops =
@@ -1358,9 +1441,8 @@ export function App() {
             </div>
             <div
               data-intro-wake
-              className="pointer-events-none absolute inset-0"
+              className="pointer-events-none absolute inset-0 opacity-0"
               style={{
-                opacity: 0,
                 backgroundColor: theme.mode === "dark" ? "#06080f" : "#eef2f8",
               }}
             />

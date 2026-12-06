@@ -308,9 +308,16 @@
   transition: none !important;
 }
 
+[data-intro-phase="pending"] [data-intro-wake] {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-intro-phase="pending"] [data-intro] {
     opacity: 1;
+  }
+  [data-intro-phase="pending"] [data-intro-wake] {
+    opacity: 0;
   }
 }
 
