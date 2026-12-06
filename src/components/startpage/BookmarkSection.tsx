@@ -431,8 +431,8 @@ function SortableBookmarkCard({
     const relativeIndex = Math.max(0, index - enterStartIndex)
     return {
       mountedDuringIntro: !cardMotionArmed,
-      enterDelay: enterBaseDelay + Math.min(relativeIndex, 11) * 0.017,
-      opacityDelay: enterBaseDelay + Math.min(relativeIndex, 11) * 0.014,
+      enterDelay: enterBaseDelay + Math.min(relativeIndex, 15) * 0.019,
+      opacityDelay: enterBaseDelay + Math.min(relativeIndex, 15) * 0.015,
     }
   })
   const skipEnterDelay =
@@ -1094,38 +1094,34 @@ export function BookmarkSection({
 
     const animateHeightAndScroll = () => {
       const fromHeight = prevHeight
-      let effectiveToHeight = nextHeight
+      const toHeight = nextHeight
       const fromScroll = scrollEl ? scrollEl.scrollTop : 0
       let toScroll = fromScroll
+      let nonGridHeight = 0
+      let clientHeight = 0
+      let hasScrollTrack = false
       let userInterruptedScroll = false
 
       if (scrollEl && isShrinking) {
         const currentScrollHeight = scrollEl.scrollHeight
-        const clientHeight = scrollEl.clientHeight
-        const hasVerticalOverflow = currentScrollHeight > clientHeight + 1
-        if (hasVerticalOverflow) {
+        clientHeight = scrollEl.clientHeight
+        if (currentScrollHeight > clientHeight + 1) {
           // Since scrollHeight > clientHeight, min-h-svh is not binding and
           // nonGridHeight is exact to the pixel.
-          const nonGridHeight = Math.max(0, currentScrollHeight - fromHeight)
-          const minFloorHeight = Math.max(0, clientHeight - nonGridHeight)
-          effectiveToHeight = Math.max(nextHeight, minFloorHeight)
+          nonGridHeight = Math.max(0, currentScrollHeight - fromHeight)
           const projectedScrollHeight = Math.max(
             clientHeight,
-            nonGridHeight + effectiveToHeight
+            nonGridHeight + toHeight
           )
           const targetMaxScroll = Math.max(
             0,
             projectedScrollHeight - clientHeight
           )
           toScroll = Math.min(fromScroll, targetMaxScroll)
-        } else {
-          // Page already fits completely inside viewport: no visible footer or
-          // scroll shift occurs when releasing outer height.
-          finishLayout()
-          return
+          hasScrollTrack = Math.abs(fromScroll - toScroll) > 0.5
         }
 
-        if (Math.abs(fromScroll - toScroll) > 0.5) {
+        if (hasScrollTrack) {
           const onUserScrollIntent = () => {
             userInterruptedScroll = true
           }
@@ -1146,25 +1142,19 @@ export function BookmarkSection({
         }
       }
 
-      if (
-        Math.abs(effectiveToHeight - fromHeight) <= 1 &&
-        Math.abs(fromScroll - toScroll) <= 0.5
-      ) {
-        finishLayout()
-        return
-      }
-
       const state = { p: 0 }
       gridTransitionTweenRef.current = gsap.to(state, {
         p: 1,
-        duration: isShrinking ? 0.42 : 0.36,
+        duration: isShrinking ? 0.44 : 0.42,
         ease: "power3.out",
         onUpdate: () => {
           const p = state.p
-          if (scrollEl && !userInterruptedScroll && fromScroll !== toScroll) {
-            scrollEl.scrollTop = fromScroll + (toScroll - fromScroll) * p
+          const h = fromHeight + (toHeight - fromHeight) * p
+          if (scrollEl && hasScrollTrack && !userInterruptedScroll) {
+            const lerpScroll = fromScroll + (toScroll - fromScroll) * p
+            const maxScrollAtH = Math.max(0, nonGridHeight + h - clientHeight)
+            scrollEl.scrollTop = Math.min(lerpScroll, maxScrollAtH)
           }
-          const h = fromHeight + (effectiveToHeight - fromHeight) * p
           outer.style.height = `${h}px`
           gridHeightLockRef.current = h
         },
@@ -1174,7 +1164,7 @@ export function BookmarkSection({
             gridScrollCleanupRef.current()
             gridScrollCleanupRef.current = null
           }
-          if (scrollEl && !userInterruptedScroll && fromScroll !== toScroll) {
+          if (scrollEl && hasScrollTrack && !userInterruptedScroll) {
             scrollEl.scrollTop = toScroll
           }
           finishLayout()
@@ -1798,66 +1788,6 @@ export function BookmarkSection({
           </DndContext>
 
           <AnimatePresence mode="popLayout" initial={false}>
-            {canCollapse && (
-              <motion.div
-                key="bookmark-expand-toggle"
-                data-intro="footer"
-                initial={cardMotionArmed ? { opacity: 0, y: 6 } : false}
-                animate={cardMotionArmed ? { opacity: 1, y: 0 } : undefined}
-                exit={{
-                  opacity: 0,
-                  y: -4,
-                  transition: { duration: 0.13, ease: [0.32, 0, 0.67, 0] },
-                }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                className="mt-3.5 flex w-full justify-center sm:mt-4.5"
-              >
-                <SpotlightCard
-                  theme={themeMode}
-                  spotlightColor={spotlightColor}
-                  intensity={themeMode === "dark" ? 0.12 : 0.34}
-                  borderGlow={themeMode === "dark" ? 0.48 : 0.6}
-                  spotlightSize={160}
-                  softness={0.85}
-                  proximity={44}
-                  className="rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
-                  style={
-                    {
-                      "--spotlight-card-surface": "var(--glass-bg)",
-                      "--spotlight-card-border": "var(--glass-border-outer)",
-                      "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                      "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-                      "--spotlight-card-shadow":
-                        "0 8px 22px -12px rgba(0, 0, 0, 0.28)",
-                    } as React.CSSProperties
-                  }
-                >
-                  <button
-                    type="button"
-                    data-bookmark-expand-toggle
-                    aria-expanded={effectiveExpanded}
-                    onClick={handleToggleExpand}
-                    className="group inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-foreground/78 transition-colors duration-200 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:h-8.5 sm:px-4"
-                  >
-                    <span>{effectiveExpanded ? "收起书签" : "展开全部"}</span>
-                    {!effectiveExpanded && (
-                      <span className="text-[11px] font-normal text-muted-foreground/80 tabular-nums">
-                        +{hiddenCount}
-                      </span>
-                    )}
-                    <ChevronDownIcon
-                      className={cn(
-                        "size-3.5 text-muted-foreground/80 transition-transform duration-300 ease-out group-hover:text-foreground",
-                        effectiveExpanded && "rotate-180"
-                      )}
-                    />
-                  </button>
-                </SpotlightCard>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          <AnimatePresence mode="popLayout" initial={false}>
             {visibleBookmarks.length === 0 && (
               <motion.div
                 key={`empty-${activeGroupId}`}
@@ -1923,6 +1853,120 @@ export function BookmarkSection({
             )}
           </AnimatePresence>
         </div>
+      </div>
+
+      <div className="relative">
+        <AnimatePresence mode="popLayout" initial={false}>
+          {canCollapse && (
+            <motion.div
+              key="bookmark-expand-toggle"
+              data-intro="footer"
+              initial={
+                cardMotionArmed ? { opacity: 0, y: 8, scale: 0.94 } : false
+              }
+              animate={
+                cardMotionArmed ? { opacity: 1, y: 0, scale: 1 } : undefined
+              }
+              exit={{
+                opacity: 0,
+                y: -6,
+                scale: 0.94,
+                transition: { duration: 0.14, ease: [0.32, 0, 0.67, 0] },
+              }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="mt-3.5 flex w-full justify-center sm:mt-4.5"
+            >
+              <SpotlightCard
+                theme={themeMode}
+                spotlightColor={spotlightColor}
+                intensity={themeMode === "dark" ? 0.12 : 0.34}
+                borderGlow={themeMode === "dark" ? 0.48 : 0.6}
+                spotlightSize={160}
+                softness={0.85}
+                proximity={44}
+                className="rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%] transition-transform duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.95]"
+                style={
+                  {
+                    "--spotlight-card-surface": "var(--glass-bg)",
+                    "--spotlight-card-border": "var(--glass-border-outer)",
+                    "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+                    "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+                    "--spotlight-card-shadow":
+                      "0 8px 22px -12px rgba(0, 0, 0, 0.28)",
+                  } as React.CSSProperties
+                }
+              >
+                <button
+                  type="button"
+                  data-bookmark-expand-toggle
+                  aria-expanded={effectiveExpanded}
+                  onClick={handleToggleExpand}
+                  className="group inline-flex h-8 items-center rounded-full px-3.5 text-xs font-medium text-foreground/80 transition-colors duration-200 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:h-8.5 sm:px-4"
+                >
+                  <span className="relative inline-flex h-4 items-center overflow-hidden">
+                    <AnimatePresence mode="popLayout" initial={false}>
+                      <motion.span
+                        key={effectiveExpanded ? "collapse" : "expand"}
+                        initial={{
+                          y: effectiveExpanded ? 10 : -10,
+                          opacity: 0,
+                          filter: "blur(2px)",
+                        }}
+                        animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
+                        exit={{
+                          y: effectiveExpanded ? -10 : 10,
+                          opacity: 0,
+                          filter: "blur(2px)",
+                        }}
+                        transition={{
+                          duration: 0.24,
+                          ease: [0.22, 1, 0.36, 1],
+                        }}
+                        className="inline-block whitespace-nowrap"
+                      >
+                        {effectiveExpanded ? "收起书签" : "展开全部"}
+                      </motion.span>
+                    </AnimatePresence>
+                  </span>
+
+                  <AnimatePresence initial={false}>
+                    {!effectiveExpanded && (
+                      <motion.span
+                        key="hidden-count"
+                        initial={{ width: 0, opacity: 0, scale: 0.8 }}
+                        animate={{ width: "auto", opacity: 1, scale: 1 }}
+                        exit={{ width: 0, opacity: 0, scale: 0.8 }}
+                        transition={{
+                          duration: 0.26,
+                          ease: [0.22, 1, 0.36, 1],
+                        }}
+                        className="inline-flex overflow-hidden"
+                      >
+                        <span className="pl-1.5 text-[11px] font-normal whitespace-nowrap text-muted-foreground/80 tabular-nums">
+                          +{hiddenCount}
+                        </span>
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+
+                  <motion.span
+                    aria-hidden="true"
+                    animate={{ rotate: effectiveExpanded ? 180 : 0 }}
+                    transition={{
+                      type: "spring",
+                      stiffness: 380,
+                      damping: 24,
+                      mass: 0.72,
+                    }}
+                    className="ml-1.5 inline-flex shrink-0 items-center justify-center text-muted-foreground/80 transition-colors duration-200 group-hover:text-foreground"
+                  >
+                    <ChevronDownIcon className="size-3.5" />
+                  </motion.span>
+                </button>
+              </SpotlightCard>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
       </div>
     </section>
