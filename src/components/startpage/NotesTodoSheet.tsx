@@ -1,4 +1,12 @@
-import { Suspense, lazy, useMemo, useState } from "react"
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
 import {
@@ -23,6 +31,7 @@ import SpotlightCard from "@/components/SpotlightCard"
 import { MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import { useSmoothHorizontalScroll } from "@/hooks/useSmoothHorizontalScroll"
+import { EASE_AURORA_EXPO, gsap } from "@/lib/gsap"
 import { extractNotePlainText, getNoteStats } from "@/lib/noteContent"
 import { createId } from "@/lib/url"
 import type { NoteItem, ThemeMode, TodoItem } from "@/types/startpage"
@@ -220,12 +229,119 @@ export function NotesTodoSheet({
     kind: "switch",
   })
   const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null)
-  const { bindRef: bindNoteChipsRef, isDragging: isDraggingNoteChips } =
-    useSmoothHorizontalScroll()
+  const noteChipsRef = useRef<HTMLDivElement>(null)
+  const [noteScrollEdges, setNoteScrollEdges] = useState({
+    left: false,
+    right: false,
+  })
+  const updateNoteScrollEdges = useCallback(() => {
+    const el = noteChipsRef.current
+    if (!el) return
+    const left = el.scrollLeft > 2
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2
+    setNoteScrollEdges((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right }
+    )
+  }, [])
+
+  const {
+    bindRef: bindNoteChipsRef,
+    isDragging: isDraggingNoteChips,
+    cancelMotion: cancelNoteChipsMotion,
+  } = useSmoothHorizontalScroll(noteChipsRef, updateNoteScrollEdges)
+
+  const scrollNoteChipsTo = useCallback(
+    (targetLeft: number, immediate = false) => {
+      const container = noteChipsRef.current
+      if (!container) return
+      const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth)
+      const clamped = Math.max(0, Math.min(maxScroll, targetLeft))
+      cancelNoteChipsMotion()
+      gsap.killTweensOf(container)
+
+      const reduceMotion =
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+      if (immediate || reduceMotion || Math.abs(container.scrollLeft - clamped) <= 1) {
+        container.scrollLeft = clamped
+        updateNoteScrollEdges()
+        return
+      }
+
+      gsap.to(container, {
+        scrollLeft: clamped,
+        duration: 0.36,
+        ease: EASE_AURORA_EXPO,
+        overwrite: "auto",
+        onUpdate: updateNoteScrollEdges,
+        onComplete: updateNoteScrollEdges,
+      })
+    },
+    [cancelNoteChipsMotion, updateNoteScrollEdges]
+  )
 
   const isDark = themeMode === "dark"
   const currentNote =
     notes.find((n) => n.id === activeNoteId) ?? notes[0] ?? null
+
+  useEffect(() => {
+    if (!open || activeTab !== "notes") return
+    const el = noteChipsRef.current
+    if (!el) return
+    updateNoteScrollEdges()
+    const observer = new ResizeObserver(updateNoteScrollEdges)
+    observer.observe(el)
+    const raf = window.requestAnimationFrame(updateNoteScrollEdges)
+    const settleTimer = window.setTimeout(updateNoteScrollEdges, 320)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      window.clearTimeout(settleTimer)
+      observer.disconnect()
+    }
+  }, [open, activeTab, notes.length, updateNoteScrollEdges])
+
+  const currentNoteId = currentNote?.id ?? ""
+
+  useEffect(() => {
+    if (!open || activeTab !== "notes" || !currentNoteId) return
+    const container = noteChipsRef.current
+    if (!container) return
+
+    if (noteMotion.kind === "create") {
+      const raf = window.requestAnimationFrame(() => {
+        scrollNoteChipsTo(0)
+      })
+      return () => window.cancelAnimationFrame(raf)
+    }
+
+    const activeBtn = container.querySelector<HTMLElement>(
+      `[data-note-tab-id="${CSS.escape(currentNoteId)}"]`
+    )
+    if (!activeBtn) return
+
+    const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth)
+    if (maxScroll <= 2) return
+
+    const containerRect = container.getBoundingClientRect()
+    const btnRect = activeBtn.getBoundingClientRect()
+    const btnLeft = btnRect.left - containerRect.left + container.scrollLeft
+    const btnRight = btnLeft + btnRect.width
+    const edgePad = 24
+
+    if (btnLeft < container.scrollLeft + edgePad) {
+      scrollNoteChipsTo(btnLeft - edgePad)
+    } else if (btnRight > container.scrollLeft + container.clientWidth - edgePad) {
+      scrollNoteChipsTo(btnRight - container.clientWidth + edgePad)
+    }
+  }, [open, activeTab, currentNoteId, noteMotion, scrollNoteChipsTo])
+
+  const noteMaskImage =
+    noteScrollEdges.left && noteScrollEdges.right
+      ? "linear-gradient(to right, transparent 0%, black 22px, black calc(100% - 22px), transparent 100%)"
+      : noteScrollEdges.left
+        ? "linear-gradient(to right, transparent 0%, black 22px, black 100%)"
+        : noteScrollEdges.right
+          ? "linear-gradient(to right, black 0%, black calc(100% - 22px), transparent 100%)"
+          : undefined
 
   const pendingCount = todos.filter((t) => !t.done).length
   const completedCount = todos.length - pendingCount
@@ -1100,36 +1216,53 @@ export function NotesTodoSheet({
                     <motion.div
                       ref={bindNoteChipsRef}
                       layoutScroll
+                      onScroll={updateNoteScrollEdges}
+                      style={
+                        noteMaskImage
+                          ? {
+                              maskImage: noteMaskImage,
+                              WebkitMaskImage: noteMaskImage,
+                            }
+                          : undefined
+                      }
                       className={cn(
                         "no-scrollbar relative flex min-w-0 flex-1 items-center overflow-x-auto select-none",
                         isDraggingNoteChips && "cursor-grabbing"
                       )}
                     >
-                      <div className="flex w-max shrink-0 items-center gap-1.5 overflow-x-clip">
+                      <div className="flex w-max shrink-0 items-center gap-1.5 py-0.5">
                       <AnimatePresence mode="popLayout" initial={false}>
                         {notes.map((note) => {
                           const active = currentNote?.id === note.id
                           return (
                             <motion.button
                               key={note.id}
-                              layout
+                              data-note-tab-id={note.id}
+                              layout="position"
                               type="button"
-                              initial={{ opacity: 0, scale: 0.84, x: -8 }}
-                              animate={{ opacity: 1, scale: 1, x: 0 }}
-                              exit={{ opacity: 0, scale: 0.84 }}
+                              initial={{ opacity: 0, scale: 0.86, y: 4 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.86 }}
                               transition={{
                                 layout: {
                                   type: "spring",
-                                  stiffness: 440,
-                                  damping: 32,
-                                  mass: 0.72,
+                                  stiffness: 560,
+                                  damping: 38,
+                                  mass: 0.6,
                                 },
                                 scale: {
                                   type: "spring",
-                                  stiffness: 460,
-                                  damping: 26,
+                                  stiffness: 500,
+                                  damping: 30,
+                                  delay: 0.04,
                                 },
-                                opacity: { duration: 0.15 },
+                                y: {
+                                  type: "spring",
+                                  stiffness: 500,
+                                  damping: 32,
+                                  delay: 0.04,
+                                },
+                                opacity: { duration: 0.16, delay: 0.04 },
                               }}
                               whileTap={{ scale: 0.96 }}
                               onClick={() => handleSelectNote(note.id)}
