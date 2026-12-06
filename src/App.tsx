@@ -845,22 +845,27 @@ export function App() {
         })
       }
 
-      // 7. Footer whisper right after the card wave settles
-      const footer = root.querySelector('[data-intro="footer"]')
+      // 7. Footer & fold-toggle whisper right after the card wave settles
+      const footerEls = Array.from(
+        root.querySelectorAll<HTMLElement>('[data-intro="footer"]')
+      ).filter(isVisible)
       const footerDelay = Math.min(540, lastCardDelay + 60)
-      pushAnim(footer, [{ opacity: 0 }, { opacity: 1 }], {
-        delay: footerDelay,
-        duration: 420,
-        easing: APPLE_FADE_EASE,
+      footerEls.forEach((footer, index) => {
+        const delay = footerDelay + index * 24
+        pushAnim(footer, [{ opacity: 0 }, { opacity: 1 }], {
+          delay,
+          duration: 420,
+          easing: APPLE_FADE_EASE,
+        })
+        pushAnim(
+          footer,
+          [
+            { transform: "translate3d(0, 6px, 0)" },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+          { delay, duration: 520, easing: APPLE_MOTION_EASE }
+        )
       })
-      pushAnim(
-        footer,
-        [
-          { transform: "translate3d(0, 6px, 0)" },
-          { transform: "translate3d(0, 0, 0)" },
-        ],
-        { delay: footerDelay, duration: 520, easing: APPLE_MOTION_EASE }
-      )
 
       if (animations.length === 0) {
         finishIntro()

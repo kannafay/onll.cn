@@ -32,6 +32,7 @@ import { CSS as DndCSS } from "@dnd-kit/utilities"
 import {
   ArrowUpRightIcon,
   CheckIcon,
+  ChevronDownIcon,
   FolderPlusIcon,
   GripVerticalIcon,
   LayoutGridIcon,
@@ -346,6 +347,9 @@ const MotionSpotlightCard = motion.create(SpotlightCard)
 const LONG_PRESS_MS = 420
 const LONG_PRESS_MOVE_TOLERANCE = 8
 const CARD_EXIT_HOLD_MS = 150
+// 12 is the LCM of 3-col (tablet) and 4-col (desktop/mobile) grids so the
+// collapsed overview always renders complete rows and fits cleanly above the fold.
+const COLLAPSED_BOOKMARK_LIMIT = 12
 
 const BADGE_SPRING = {
   type: "spring" as const,
@@ -384,6 +388,7 @@ function SortableBookmarkCard({
   item,
   index,
   enterBaseDelay,
+  enterStartIndex,
   activeGroupId,
   groupLabel,
   themeMode,
@@ -399,6 +404,7 @@ function SortableBookmarkCard({
   item: BookmarkItem
   index: number
   enterBaseDelay: number
+  enterStartIndex: number
   activeGroupId: string
   groupLabel?: string
   themeMode: ThemeMode
@@ -421,11 +427,14 @@ function SortableBookmarkCard({
 
   const isDark = themeMode === "dark"
   const hostname = getHostname(item.url)
-  const [mountMotion] = useState(() => ({
-    mountedDuringIntro: !cardMotionArmed,
-    enterDelay: enterBaseDelay + Math.min(index, 11) * 0.018,
-    opacityDelay: enterBaseDelay + Math.min(index, 11) * 0.015,
-  }))
+  const [mountMotion] = useState(() => {
+    const relativeIndex = Math.max(0, index - enterStartIndex)
+    return {
+      mountedDuringIntro: !cardMotionArmed,
+      enterDelay: enterBaseDelay + Math.min(relativeIndex, 11) * 0.017,
+      opacityDelay: enterBaseDelay + Math.min(relativeIndex, 11) * 0.014,
+    }
+  })
   const skipEnterDelay =
     mountMotion.mountedDuringIntro || isDragging || disableLayoutAnim
   const jiggleClass =
@@ -677,9 +686,11 @@ export function BookmarkSection({
   const [manageOpen, setManageOpen] = useState(false)
   const [manageAnchorEl, setManageAnchorEl] = useState<HTMLElement | null>(null)
   const [cardEditMode, setCardEditMode] = useState(false)
+  const [isExpanded, setIsExpanded] = useState(false)
   const [userInteracted, setUserInteracted] = useState(false)
   const [initialBookmarks] = useState(bookmarks)
   const [enterBaseDelay, setEnterBaseDelay] = useState(0)
+  const [enterStartIndex, setEnterStartIndex] = useState(0)
   const cardMotionArmed =
     userInteracted || cardEditMode || bookmarks !== initialBookmarks
   const [activeDragBookmarkId, setActiveDragBookmarkId] = useState<
@@ -912,10 +923,18 @@ export function BookmarkSection({
           ? "linear-gradient(to right, black 0%, black calc(100% - 22px), transparent 100%)"
           : undefined
 
-  const visibleBookmarks =
+  const filteredBookmarks =
     activeGroupId === "all"
       ? bookmarks
       : bookmarks.filter((item) => item.groupId === activeGroupId)
+
+  const canCollapse = filteredBookmarks.length > COLLAPSED_BOOKMARK_LIMIT
+  const effectiveExpanded = canCollapse && isExpanded
+  const visibleBookmarks =
+    canCollapse && !effectiveExpanded
+      ? filteredBookmarks.slice(0, COLLAPSED_BOOKMARK_LIMIT)
+      : filteredBookmarks
+  const hiddenCount = Math.max(0, filteredBookmarks.length - visibleBookmarks.length)
 
   const groupNameMap = new Map(groups.map((g) => [g.id, g.name]))
   const groupOrderKey = groups.map((g) => g.id).join("|")
@@ -940,13 +959,28 @@ export function BookmarkSection({
     lockGridHeightBeforeChange()
     setUserInteracted(true)
     const currentIds = new Set(visibleBookmarks.map((b) => b.id))
-    const nextList =
+    const nextFiltered =
       nextId === "all"
         ? bookmarks
         : bookmarks.filter((item) => item.groupId === nextId)
-    const hasOverlap = nextList.some((item) => currentIds.has(item.id))
+    const nextVisible =
+      nextFiltered.length > COLLAPSED_BOOKMARK_LIMIT
+        ? nextFiltered.slice(0, COLLAPSED_BOOKMARK_LIMIT)
+        : nextFiltered
+    const hasOverlap = nextVisible.some((item) => currentIds.has(item.id))
+    setIsExpanded(false)
+    setEnterStartIndex(0)
     setEnterBaseDelay(hasOverlap ? 0 : 0.145)
     onSelectGroup(nextId)
+  }
+
+  const handleToggleExpand = () => {
+    onIntroInterrupt?.()
+    lockGridHeightBeforeChange()
+    setUserInteracted(true)
+    setEnterBaseDelay(0)
+    setEnterStartIndex(effectiveExpanded ? 0 : COLLAPSED_BOOKMARK_LIMIT)
+    setIsExpanded((prev) => !prev)
   }
 
   const handleDeleteBookmarkCard = useCallback(
@@ -1161,7 +1195,7 @@ export function BookmarkSection({
     } else {
       animateHeightAndScroll()
     }
-  }, [activeGroupId, visibleBookmarks.length, cancelGridHeightTransition])
+  }, [activeGroupId, visibleBookmarks.length, canCollapse, cancelGridHeightTransition])
 
   return (
     <section
@@ -1684,6 +1718,7 @@ export function BookmarkSection({
                       item={item}
                       index={index}
                       enterBaseDelay={enterBaseDelay}
+                      enterStartIndex={enterStartIndex}
                       activeGroupId={activeGroupId}
                       groupLabel={groupNameMap.get(item.groupId)}
                       themeMode={themeMode}
@@ -1761,6 +1796,66 @@ export function BookmarkSection({
                 : null}
             </DragOverlay>
           </DndContext>
+
+          <AnimatePresence mode="popLayout" initial={false}>
+            {canCollapse && (
+              <motion.div
+                key="bookmark-expand-toggle"
+                data-intro="footer"
+                initial={cardMotionArmed ? { opacity: 0, y: 6 } : false}
+                animate={cardMotionArmed ? { opacity: 1, y: 0 } : undefined}
+                exit={{
+                  opacity: 0,
+                  y: -4,
+                  transition: { duration: 0.13, ease: [0.32, 0, 0.67, 0] },
+                }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className="mt-3.5 flex w-full justify-center sm:mt-4.5"
+              >
+                <SpotlightCard
+                  theme={themeMode}
+                  spotlightColor={spotlightColor}
+                  intensity={themeMode === "dark" ? 0.12 : 0.34}
+                  borderGlow={themeMode === "dark" ? 0.48 : 0.6}
+                  spotlightSize={160}
+                  softness={0.85}
+                  proximity={44}
+                  className="rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
+                  style={
+                    {
+                      "--spotlight-card-surface": "var(--glass-bg)",
+                      "--spotlight-card-border": "var(--glass-border-outer)",
+                      "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+                      "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+                      "--spotlight-card-shadow":
+                        "0 8px 22px -12px rgba(0, 0, 0, 0.28)",
+                    } as React.CSSProperties
+                  }
+                >
+                  <button
+                    type="button"
+                    data-bookmark-expand-toggle
+                    aria-expanded={effectiveExpanded}
+                    onClick={handleToggleExpand}
+                    className="group inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-foreground/78 transition-colors duration-200 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:h-8.5 sm:px-4"
+                  >
+                    <span>{effectiveExpanded ? "收起书签" : "展开全部"}</span>
+                    {!effectiveExpanded && (
+                      <span className="text-[11px] font-normal text-muted-foreground/80 tabular-nums">
+                        +{hiddenCount}
+                      </span>
+                    )}
+                    <ChevronDownIcon
+                      className={cn(
+                        "size-3.5 text-muted-foreground/80 transition-transform duration-300 ease-out group-hover:text-foreground",
+                        effectiveExpanded && "rotate-180"
+                      )}
+                    />
+                  </button>
+                </SpotlightCard>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <AnimatePresence mode="popLayout" initial={false}>
             {visibleBookmarks.length === 0 && (
