@@ -383,15 +383,28 @@ const CARD_EXIT_VARIANT = {
 
 type CardExitMode =
   | { kind: "tab" }
-  | { kind: "fold"; cols: number; exitingRows: number }
+  | { kind: "fold"; cols: number; exitingRows: number; duration: number }
 
 type CardEnterMode =
   | { kind: "tab"; baseDelay: number }
-  | { kind: "unfold"; cols: number; unfoldingRows: number }
+  | { kind: "unfold"; cols: number; unfoldingRows: number; duration: number }
+
+const FOLD_CARD_EXIT_DURATION = 0.085
+const FOLD_COLLAPSE_LEAD_MS = 32
 
 function getBookmarkGridCols() {
   if (typeof window === "undefined") return 4
   return window.innerWidth >= 1024 || window.innerWidth < 640 ? 4 : 3
+}
+
+function getFoldDuration(extraRows: number) {
+  return Math.min(0.42, Math.max(0.26, 0.2 + extraRows * 0.032))
+}
+
+// Analytical inverse of GSAP "power2.out" (p = 1 - (1 - u)^2 -> u = 1 - sqrt(1 - p))
+function inversePower2Out(p: number) {
+  const clamped = Math.min(0.995, Math.max(0, p))
+  return 1 - Math.sqrt(1 - clamped)
 }
 
 const CARD_LAYOUT_TRANSITION = {
@@ -450,11 +463,9 @@ function SortableBookmarkCard({
       const rel = index - COLLAPSED_BOOKMARK_LIMIT
       const row = Math.floor(rel / enterMode.cols)
       const col = rel % enterMode.cols
-      const rowStep = Math.min(
-        0.036,
-        0.24 / Math.max(1, enterMode.unfoldingRows - 1)
-      )
-      const delay = row * rowStep + col * 0.008
+      const rowProgress = (row + 0.42) / Math.max(1, enterMode.unfoldingRows)
+      const rowDelay = inversePower2Out(rowProgress) * enterMode.duration
+      const delay = Math.max(0, rowDelay + col * 0.006)
       return {
         mountedDuringIntro: !cardMotionArmed,
         enterDelay: delay,
@@ -476,20 +487,25 @@ function SortableBookmarkCard({
           const rowFromTop = Math.floor(rel / mode.cols)
           const col = rel % mode.cols
           const rowFromBottom = Math.max(0, mode.exitingRows - 1 - rowFromTop)
-          const rowStep = Math.min(
-            0.036,
-            0.24 / Math.max(1, mode.exitingRows - 1)
-          )
-          const delay =
-            rowFromBottom * rowStep + (mode.cols - 1 - col) * 0.008
+          // Schedule each row's fade-out to complete right before the rising
+          // power2.out toggle button reaches its bottom edge — same snappy
+          // speed as expand, with zero clipping and zero overlap.
+          const rowProgress =
+            (rowFromBottom + 0.15) / Math.max(1, mode.exitingRows)
+          const finishAt =
+            FOLD_COLLAPSE_LEAD_MS / 1000 +
+            inversePower2Out(rowProgress) * mode.duration
+          const baseDelay = Math.max(0, finishAt - FOLD_CARD_EXIT_DURATION)
+          const colRipple = (mode.cols - 1 - col) * 0.004
+          const delay = Math.max(0, baseDelay - colRipple)
           return {
             opacity: 0,
-            scale: 0.9,
-            y: -8,
+            scale: 0.88,
+            y: -10,
             transition: {
-              duration: 0.16,
+              duration: FOLD_CARD_EXIT_DURATION,
               delay,
-              ease: [0.32, 0, 0.67, 0] as const,
+              ease: [0.22, 1, 0.36, 1] as const,
             },
           }
         }
@@ -777,6 +793,7 @@ export function BookmarkSection({
   const lastGridHeightRef = useRef<number>(0)
   const gridHeightLockRef = useRef<number | null>(null)
   const gridTransitionKindRef = useRef<"tab" | "fold">("tab")
+  const gridFoldDurationRef = useRef<number>(0.52)
   const gridTransitionTimerRef = useRef<number | null>(null)
   const gridTransitionTweenRef = useRef<gsap.core.Tween | null>(null)
   const gridScrollCleanupRef = useRef<(() => void) | null>(null)
@@ -1056,12 +1073,19 @@ export function BookmarkSection({
       filteredBookmarks.length - COLLAPSED_BOOKMARK_LIMIT
     )
     const extraRows = Math.max(1, Math.ceil(extraCount / cols))
+    const duration = getFoldDuration(extraRows)
+    gridFoldDurationRef.current = duration
     if (effectiveExpanded) {
-      setCardExitMode({ kind: "fold", cols, exitingRows: extraRows })
+      setCardExitMode({ kind: "fold", cols, exitingRows: extraRows, duration })
       setCardEnterMode({ kind: "tab", baseDelay: 0 })
     } else {
       setCardExitMode({ kind: "tab" })
-      setCardEnterMode({ kind: "unfold", cols, unfoldingRows: extraRows })
+      setCardEnterMode({
+        kind: "unfold",
+        cols,
+        unfoldingRows: extraRows,
+        duration,
+      })
     }
     setIsExpanded((prev) => !prev)
   }
@@ -1237,10 +1261,15 @@ export function BookmarkSection({
         }
       }
 
+      const foldDuration = gridFoldDurationRef.current
       const state = { p: 0 }
       gridTransitionTweenRef.current = gsap.to(state, {
         p: 1,
-        duration: isFoldTransition ? 0.5 : isShrinking ? 0.44 : 0.42,
+        duration: isFoldTransition
+          ? foldDuration
+          : isShrinking
+            ? 0.44
+            : 0.42,
         ease: isFoldTransition ? "power2.out" : "power3.out",
         onUpdate: () => {
           const p = state.p
@@ -1271,11 +1300,18 @@ export function BookmarkSection({
     gridHeightLockRef.current = prevHeight
 
     if (isFoldTransition) {
-      // Clip cleanly at the bottom edge while leaving 20px side & 12px top
-      // shadow/badge bleed so rows peel layer-by-layer right above the gliding
-      // toggle button immediately at t=0 with zero hold delay.
-      outer.style.overflow = "clip"
-      animateHeightAndScroll()
+      // Never clip cards with overflow:clip — every row's enter/exit timing is
+      // analytically synced to the inverse of power2.out so expand & collapse
+      // share the exact same snappy pace with zero clipping and zero overlap.
+      outer.style.overflow = ""
+      if (isShrinking) {
+        gridTransitionTimerRef.current = window.setTimeout(() => {
+          gridTransitionTimerRef.current = null
+          animateHeightAndScroll()
+        }, FOLD_COLLAPSE_LEAD_MS)
+      } else {
+        animateHeightAndScroll()
+      }
     } else if (isShrinking) {
       // Wait for CARD_EXIT_VARIANT (130ms) to finish unmounting popped absolute
       // cards before collapsing outer height & gliding scrollTop upward.
@@ -1790,7 +1826,7 @@ export function BookmarkSection({
       </div>
 
       <div className="flex flex-col">
-      <div ref={gridOuterRef} className="relative -mx-5 -mt-3 px-5 pt-3">
+      <div ref={gridOuterRef} className="relative">
         <div ref={gridInnerRef} className="relative">
           <DndContext
             sensors={cardEditMode ? editCardDndSensors : idleCardDndSensors}
