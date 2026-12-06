@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { AnimatePresence, MotionConfig, motion } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
 import {
@@ -245,7 +246,8 @@ export function App() {
   })
   const appRootRef = useRef<HTMLDivElement>(null)
   const themeRef = useRef<ThemeSettings>(theme)
-  const themeSwitchTimerRef = useRef<number | null>(null)
+  const themeSwitchTokenRef = useRef(0)
+  const activeViewTransitionRef = useRef<ViewTransition | null>(null)
   const auroraClockRef = useRef<number>(theme.pausedTime?.aurora ?? 0)
   const colorBendsClockRef = useRef<number>(
     theme.pausedTime?.["color-bends"] ?? 6
@@ -321,40 +323,147 @@ export function App() {
       }
 
       const root = document.documentElement
+      const token = (themeSwitchTokenRef.current += 1)
       const reduceMotion =
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
 
-      if (themeSwitchTimerRef.current !== null) {
-        window.clearTimeout(themeSwitchTimerRef.current)
-        themeSwitchTimerRef.current = null
+      const applySync = () => {
+        themeRef.current = next
+        root.classList.remove("light", "dark")
+        root.classList.add(next.mode)
+        flushSync(() => {
+          setTheme(next)
+          onSyncCommit?.()
+        })
       }
 
-      if (!reduceMotion) {
-        root.classList.add("theme-switching")
-      }
-
-      themeRef.current = next
-      root.classList.remove("light", "dark")
-      root.classList.add(next.mode)
-      setTheme(next)
-      onSyncCommit?.()
-
-      if (!reduceMotion) {
-        themeSwitchTimerRef.current = window.setTimeout(() => {
-          themeSwitchTimerRef.current = null
+      const cleanup = () => {
+        if (themeSwitchTokenRef.current === token) {
+          activeViewTransitionRef.current = null
           root.classList.remove("theme-switching")
-        }, 280)
+        }
+      }
+
+      root.classList.add("theme-switching")
+
+      if (
+        !reduceMotion &&
+        typeof document.startViewTransition === "function"
+      ) {
+        const vt = document.startViewTransition(() => {
+          applySync()
+        })
+        activeViewTransitionRef.current = vt
+        vt.finished.finally(cleanup)
+      } else {
+        applySync()
+        window.requestAnimationFrame(cleanup)
       }
     },
     [setTheme]
   )
 
   useEffect(() => {
-    return () => {
-      if (themeSwitchTimerRef.current !== null) {
-        window.clearTimeout(themeSwitchTimerRef.current)
-      }
+    let pendingPointer: {
+      pointerId: number
+      x: number
+      y: number
+      downTarget: Element | null
+    } | null = null
+
+    const resolveTargetAt = (x: number, y: number): Element | null => {
+      const hit = document.elementFromPoint(x, y)
+      return hit && hit !== document.documentElement ? hit : null
+    }
+
+    const onPointerDownCapture = (event: PointerEvent) => {
+      const vt = activeViewTransitionRef.current
+      if (!vt || event.target !== document.documentElement) return
+
+      // Cancel the in-flight View Transition immediately so the user's next click
+      // is never swallowed and never fools outside-click listeners into auto-closing
+      vt.skipTransition()
+      activeViewTransitionRef.current = null
       document.documentElement.classList.remove("theme-switching")
+      event.stopImmediatePropagation()
+
+      const downTarget = resolveTargetAt(event.clientX, event.clientY)
+      pendingPointer = {
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        downTarget,
+      }
+    }
+
+    const onPointerUpCapture = (event: PointerEvent) => {
+      const pending = pendingPointer
+      if (!pending || pending.pointerId !== event.pointerId) return
+      pendingPointer = null
+
+      if (Math.hypot(event.clientX - pending.x, event.clientY - pending.y) > 14) {
+        return
+      }
+
+      const replay = () => {
+        const upTarget =
+          resolveTargetAt(event.clientX, event.clientY) ?? pending.downTarget
+        if (!upTarget) return
+
+        const interactive = upTarget.closest<HTMLElement>(
+          'button:not(:disabled), [role="tab"], [role="switch"], a[href]'
+        )
+        if (interactive) {
+          interactive.click()
+          return
+        }
+
+        // If user intentionally clicked empty background outside any open MorphSurface,
+        // dispatch a fresh pointerdown on the real background element so popovers close cleanly
+        if (
+          !upTarget.closest(
+            '[data-slot="morph-surface-shell"], [data-morph-ignore-outside], [data-morph-trigger], [data-slot="select-content"]'
+          )
+        ) {
+          upTarget.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              bubbles: true,
+              cancelable: true,
+              clientX: event.clientX,
+              clientY: event.clientY,
+              pointerId: event.pointerId,
+              pointerType: event.pointerType,
+            })
+          )
+        }
+      }
+
+      // If elementFromPoint already resolves live DOM synchronously, replay immediately;
+      // otherwise wait one animation frame for Chromium to finish tearing down ::view-transition
+      if (resolveTargetAt(event.clientX, event.clientY) || pending.downTarget) {
+        replay()
+      } else {
+        window.requestAnimationFrame(replay)
+      }
+    }
+
+    const clearPending = () => {
+      pendingPointer = null
+    }
+
+    window.addEventListener("pointerdown", onPointerDownCapture, true)
+    window.addEventListener("pointerup", onPointerUpCapture, true)
+    window.addEventListener("pointercancel", clearPending, true)
+    window.addEventListener("blur", clearPending)
+
+    return () => {
+      activeViewTransitionRef.current?.skipTransition()
+      activeViewTransitionRef.current = null
+      document.documentElement.classList.remove("theme-switching")
+      window.removeEventListener("pointerdown", onPointerDownCapture, true)
+      window.removeEventListener("pointerup", onPointerUpCapture, true)
+      window.removeEventListener("pointercancel", clearPending, true)
+      window.removeEventListener("blur", clearPending)
     }
   }, [])
 
