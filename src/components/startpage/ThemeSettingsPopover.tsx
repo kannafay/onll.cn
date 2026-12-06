@@ -459,18 +459,21 @@ function BackgroundStyleCarousel({
   const instanceRef = useRef<CarouselInstance | null>(null)
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null)
   const wheelLockRef = useRef(0)
+  const totalPages = Math.max(1, Math.ceil(BACKGROUND_STYLES.length / 2))
   const initialSlideIndex = Math.max(
     0,
     BACKGROUND_STYLES.findIndex((s) => s.id === backgroundType)
   )
-  const initialSlideIndexRef = useRef(initialSlideIndex)
-
-  const [pageIndex, setPageIndex] = useState(0)
-  const [pageCount, setPageCount] = useState(
-    Math.max(1, Math.ceil(BACKGROUND_STYLES.length / 2))
+  const initialPageIndex = Math.min(
+    totalPages - 1,
+    Math.floor(initialSlideIndex / 2)
   )
-  const [canPrev, setCanPrev] = useState(false)
-  const [canNext, setCanNext] = useState(true)
+  const initialPageIndexRef = useRef(initialPageIndex)
+
+  const [pageIndex, setPageIndex] = useState(initialPageIndex)
+  const [pageCount, setPageCount] = useState(totalPages)
+  const [canPrev, setCanPrev] = useState(initialPageIndex > 0)
+  const [canNext, setCanNext] = useState(initialPageIndex < totalPages - 1)
 
   const isDark = themeMode === "dark"
 
@@ -491,10 +494,11 @@ function BackgroundStyleCarousel({
       center: false,
       fill: true,
       dragFree: false,
-      slidesPerPage: "auto",
+      slidesPerPage: 2,
       style: {
-        "--f-carousel-gap": "8px",
-        "--f-carousel-slide-width": "calc(50% - 4px)",
+        "--f-carousel-gap": "0px",
+        "--f-carousel-slide-width": "50%",
+        "--f-carousel-slide-padding": "0 4px",
       },
       transition: "tween",
       tween: {
@@ -505,7 +509,7 @@ function BackgroundStyleCarousel({
         restDelta: 0.5,
         restSpeed: 0.5,
       },
-      initialSlide: initialSlideIndexRef.current,
+      initialPage: initialPageIndexRef.current,
       on: {
         ready: syncFromApi,
         refresh: syncFromApi,
@@ -527,7 +531,6 @@ function BackgroundStyleCarousel({
         const curPage = Math.max(0, api.getPageIndex())
         api.reInit({
           ...baseOptions,
-          initialSlide: undefined,
           initialPage: curPage,
         })
         syncFromApi(api)
@@ -630,7 +633,7 @@ function BackgroundStyleCarousel({
         </div>
       </div>
 
-      <div data-morph-stagger onWheel={handleWheel}>
+      <div data-morph-stagger onWheel={handleWheel} className="overflow-hidden">
         <div ref={containerRef} className="f-carousel onll-bg-carousel">
           <div className="f-carousel__viewport">
             {BACKGROUND_STYLES.map((styleOption) => {
