@@ -6,6 +6,7 @@ import { cn } from 'cn';
 export type SpotlightShape = 'circle' | 'beam';
 
 export type SpotlightCardProps = React.HTMLAttributes<HTMLDivElement> & {
+  ref?: React.Ref<HTMLDivElement>;
   spotlightColor?: string;
   intensity?: number;
   spotlightSize?: number;
@@ -90,6 +91,7 @@ const CARD =
   'relative isolate overflow-hidden rounded-3xl p-8 [background-color:var(--spotlight-card-surface)] [background-image:var(--spotlight-card-sheen,none)] [box-shadow:var(--spotlight-card-shadow)]';
 
 const SpotlightCard = ({
+  ref,
   children,
   className = '',
   style,
@@ -344,9 +346,19 @@ const SpotlightCard = ({
     };
   }, []);
 
+  const assignRootRef = (node: HTMLDivElement | null) => {
+    rootRef.current = node;
+    if (typeof ref === 'function') {
+      ref(node);
+    } else if (ref && typeof ref === 'object') {
+      ref.current = node;
+    }
+  };
+
   return (
     <div
-      ref={rootRef}
+      {...rest}
+      ref={assignRootRef}
       className={cn(CARD, className)}
       style={
         {
@@ -356,7 +368,6 @@ const SpotlightCard = ({
           ...style
         } as React.CSSProperties
       }
-      {...rest}
     >
       <span
         ref={lightRef}

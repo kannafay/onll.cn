@@ -8,6 +8,8 @@ export interface AuroraProps {
   blend?: number;
   speed?: number;
   time?: number;
+  initialTime?: number;
+  clockRef?: { current: number };
   height?: number;
   scale?: number;
   glow?: number;
@@ -15,6 +17,7 @@ export interface AuroraProps {
   layers?: number;
   direction?: 'top' | 'bottom';
   mouseInteraction?: boolean;
+  mouseStrength?: number;
   intro?: boolean;
   opacity?: number;
   lightMode?: boolean;
@@ -30,6 +33,8 @@ type Settings = {
   blend: number;
   speed: number;
   time?: number;
+  initialTime: number;
+  clockRef?: { current: number };
   height: number;
   scale: number;
   glow: number;
@@ -37,6 +42,7 @@ type Settings = {
   layers: number;
   flip: number;
   mouseInteraction: boolean;
+  mouseStrength: number;
   intro: boolean;
   opacity: number;
   lightMode: boolean;
@@ -250,6 +256,8 @@ const Aurora = ({
   blend = 0.5,
   speed = 1,
   time,
+  initialTime = 0,
+  clockRef,
   height = 0.45,
   scale = 1,
   glow = 0.6,
@@ -257,6 +265,7 @@ const Aurora = ({
   layers = 1,
   direction = 'top',
   mouseInteraction = true,
+  mouseStrength = 0.72,
   intro = true,
   opacity = 1,
   lightMode = false,
@@ -275,6 +284,8 @@ const Aurora = ({
     blend: clamp(blend, 0, 1),
     speed,
     time,
+    initialTime,
+    clockRef,
     height: clamp(height, 0, 1),
     scale: Math.max(0.1, scale),
     glow: Math.max(0, glow),
@@ -282,6 +293,7 @@ const Aurora = ({
     layers: clamp(Math.round(layers), 1, MAX_LAYERS),
     flip: direction === 'bottom' ? 1 : 0,
     mouseInteraction,
+    mouseStrength: clamp(mouseStrength, 0, 2),
     intro,
     opacity: clamp(opacity, 0, 1),
     lightMode,
@@ -366,7 +378,7 @@ const Aurora = ({
     const pointer = { x: 0, y: 0, inside: false };
     const initSettings = settingsRef.current;
     const state = {
-      clock: 0,
+      clock: initSettings.initialTime,
       px: 0,
       py: 0.5,
       reach: 0,
@@ -460,6 +472,7 @@ const Aurora = ({
       const dt = last ? clamp((now - last) / 1000, 0.0005, 0.05) : 1 / 60;
       last = now;
       const visualSettling = stepVisualLerp(s, dt);
+      if (s.clockRef) s.clockRef.current = state.clock;
       if (s.paused) {
         state.reveal = 1;
         render();
@@ -472,15 +485,19 @@ const Aurora = ({
       }
       const motion = reduce ? 0 : 1;
       state.clock += dt * s.speed * motion;
+      if (s.clockRef) s.clockRef.current = state.clock;
       const engaged = s.mouseInteraction && pointer.inside && !reduce;
-      const follow = 1 - Math.exp(-dt / 0.6);
+      const follow = 1 - Math.exp(-dt / 0.35);
       if (engaged) {
-        const tx = (pointer.x - view.width / 2) / view.height;
-        const ty = s.flip ? 1 - pointer.y / view.height : pointer.y / view.height;
+        const tx = (pointer.x - view.width / 2) / Math.max(1, view.height);
+        const ty = s.flip
+          ? 1 - pointer.y / Math.max(1, view.height)
+          : pointer.y / Math.max(1, view.height);
         state.px += (tx - state.px) * follow;
         state.py += (ty - state.py) * follow;
       }
-      state.reach += ((engaged ? 1 : 0) - state.reach) * (1 - Math.exp(-dt / (engaged ? 0.9 : 1.4)));
+      const targetReach = engaged ? s.mouseStrength : 0;
+      state.reach += (targetReach - state.reach) * (1 - Math.exp(-dt / (engaged ? 0.55 : 1.1)));
       if (!s.intro || reduce) state.reveal = 1;
       else if (state.reveal < 1) state.reveal = Math.min(1, state.reveal + dt / INTRO_SECONDS);
       render();

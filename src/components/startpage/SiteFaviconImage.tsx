@@ -30,7 +30,7 @@ export function BrandVectorLogo({
         engineId="github"
         className={cn(
           "text-foreground",
-          compact ? "size-7" : "size-7 sm:size-8"
+          compact ? "size-8" : "size-8 sm:size-9"
         )}
       />
     )
@@ -39,7 +39,7 @@ export function BrandVectorLogo({
     return (
       <EngineIcon
         engineId="bilibili"
-        className={compact ? "size-7" : "size-7 sm:size-8"}
+        className={compact ? "size-8" : "size-8 sm:size-9"}
       />
     )
   }
@@ -47,7 +47,7 @@ export function BrandVectorLogo({
     return (
       <EngineIcon
         engineId="perplexity"
-        className={compact ? "size-7" : "size-7 sm:size-8"}
+        className={compact ? "size-8" : "size-8 sm:size-9"}
       />
     )
   }
@@ -57,7 +57,7 @@ export function BrandVectorLogo({
         viewBox="0 0 24 24"
         className={cn(
           "text-foreground",
-          compact ? "size-7" : "size-7 sm:size-7.5"
+          compact ? "size-8" : "size-8 sm:size-9"
         )}
         aria-hidden="true"
       >
@@ -69,7 +69,7 @@ export function BrandVectorLogo({
     return (
       <svg
         viewBox="0 0 24 24"
-        className={compact ? "size-7.5" : "size-8 sm:size-8.5"}
+        className={compact ? "size-8" : "size-8 sm:size-9"}
         aria-hidden="true"
       >
         <path
@@ -86,7 +86,7 @@ export function BrandVectorLogo({
         viewBox="0 0 24 24"
         className={cn(
           "text-foreground",
-          compact ? "size-6.5" : "size-6.5 sm:size-7"
+          compact ? "size-7.5" : "size-7.5 sm:size-8"
         )}
         aria-hidden="true"
       >
@@ -158,6 +158,7 @@ export function SiteFaviconImage({
           }}
           src={src}
           alt=""
+          draggable={false}
           decoding="async"
           onLoad={() => {
             LOADED_FAVICON_URLS.add(src)
@@ -165,7 +166,7 @@ export function SiteFaviconImage({
           }}
           onError={() => setFailedUrl(src)}
           className={cn(
-            "absolute inset-0 m-auto rounded-[7px] object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.18)] transition-[opacity,transform,filter] duration-380 ease-[cubic-bezier(0.22,1,0.36,1)]",
+            "absolute inset-0 m-auto rounded-[8px] object-contain transition-[opacity,transform,filter] duration-380 ease-[cubic-bezier(0.22,1,0.36,1)]",
             imgClassName,
             isLoaded
               ? "scale-100 opacity-100 blur-0"

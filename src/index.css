@@ -305,6 +305,7 @@
 
 [data-intro-phase="pending"] [data-intro] {
   opacity: 0;
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -338,7 +339,7 @@ html.theme-switching *::after {
   animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.morph-vt-isolate {
+html.theme-switching .morph-vt-isolate {
   view-transition-name: morph-surface-layer;
 }
 
@@ -357,6 +358,9 @@ html.theme-switching *::after {
   --os-padding-axis: 4px;
   --os-track-border-radius: 9999px;
   --os-handle-border-radius: 9999px;
+  --os-handle-perpendicular-size: 4px;
+  --os-handle-perpendicular-size-hover: 6px;
+  --os-handle-perpendicular-size-active: 6px;
   --os-handle-bg: rgba(15, 23, 42, 0.22);
   --os-handle-bg-hover: rgba(15, 23, 42, 0.38);
   --os-handle-bg-active: rgba(15, 23, 42, 0.52);
@@ -413,4 +417,185 @@ html.theme-switching *::after {
   .animate-favicon-sheen {
     animation: none;
   }
+}
+
+/* Tiptap rich note editor typography */
+.onll-tiptap {
+  font-size: 13.5px;
+  line-height: 1.72;
+  color: color-mix(in srgb, var(--foreground) 92%, transparent);
+  word-break: break-word;
+}
+
+.onll-tiptap > * + * {
+  margin-top: 0.45em;
+}
+
+.onll-tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+}
+
+.onll-tiptap h2 {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--foreground);
+  margin-top: 0.65em;
+}
+
+.onll-tiptap h3 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--foreground);
+}
+
+.onll-tiptap strong {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.onll-tiptap s {
+  opacity: 0.6;
+}
+
+.onll-tiptap ul:not([data-type="taskList"]) {
+  list-style-type: disc;
+  padding-left: 1.25rem;
+}
+
+.onll-tiptap ol {
+  list-style-type: decimal;
+  padding-left: 1.35rem;
+}
+
+.onll-tiptap li > p {
+  margin: 0;
+}
+
+.onll-tiptap li + li {
+  margin-top: 0.2em;
+}
+
+.onll-tiptap ul:not([data-type="taskList"]) li::marker,
+.onll-tiptap ol li::marker {
+  color: color-mix(in srgb, var(--muted-foreground) 75%, transparent);
+}
+
+.onll-tiptap ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.onll-tiptap ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.onll-tiptap ul[data-type="taskList"] li > label {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.34rem;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.onll-tiptap ul[data-type="taskList"] li > label input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  border: 1.5px solid color-mix(in srgb, var(--foreground) 28%, transparent);
+  background: color-mix(in srgb, var(--foreground) 3%, transparent);
+  cursor: pointer;
+  display: grid;
+  place-content: center;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.onll-tiptap ul[data-type="taskList"] li > label input[type="checkbox"]:hover {
+  border-color: color-mix(in srgb, var(--foreground) 48%, transparent);
+}
+
+.onll-tiptap ul[data-type="taskList"] li > label input[type="checkbox"]:checked {
+  border-color: color-mix(in srgb, var(--tiptap-accent, var(--ring)) 65%, transparent);
+  background: color-mix(in srgb, var(--tiptap-accent, var(--ring)) 28%, rgba(255, 255, 255, 0.14));
+  box-shadow: 0 0 8px -2px color-mix(in srgb, var(--tiptap-accent, var(--ring)) 45%, transparent);
+}
+
+.onll-tiptap ul[data-type="taskList"] li > label input[type="checkbox"]:checked::after {
+  content: "";
+  width: 7px;
+  height: 4px;
+  border-left: 1.8px solid var(--foreground);
+  border-bottom: 1.8px solid var(--foreground);
+  transform: rotate(-45deg) translate(0.5px, -0.5px);
+}
+
+.onll-tiptap ul[data-type="taskList"] li > div {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.onll-tiptap ul[data-type="taskList"] li[data-checked="true"] > div {
+  text-decoration: line-through;
+  color: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
+}
+
+.onll-tiptap code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85em;
+  border-radius: 0.375rem;
+  border: 1px solid color-mix(in srgb, var(--foreground) 9%, transparent);
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  padding: 0.08rem 0.36rem;
+  margin: 0 0.1rem;
+  vertical-align: 0.02em;
+}
+
+.onll-tiptap pre {
+  border-radius: 0.625rem;
+  border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  padding: 0.65rem 0.85rem;
+  overflow-x: auto;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.onll-tiptap pre code {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  font-size: inherit;
+}
+
+.onll-tiptap blockquote {
+  border-left: 2.5px solid color-mix(in srgb, var(--tiptap-accent, var(--ring)) 55%, transparent);
+  padding-left: 0.75rem;
+  color: color-mix(in srgb, var(--muted-foreground) 90%, transparent);
+}
+
+.onll-tiptap hr {
+  border: none;
+  border-top: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+  margin: 0.75rem 0;
+}
+
+.onll-tiptap a {
+  color: color-mix(in srgb, var(--tiptap-accent, var(--ring)) 85%, var(--foreground));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }

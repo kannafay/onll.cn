@@ -12,6 +12,7 @@ import {
   FolderPlusIcon,
   GlobeIcon,
   Link2Icon,
+  PaletteIcon,
   PencilIcon,
   SparklesIcon,
   TypeIcon,
@@ -57,6 +58,13 @@ function isValidBookmarkUrl(raw: string): boolean {
     return false
   }
 }
+
+const TAB_PILL_SPRING = {
+  type: "spring",
+  stiffness: 420,
+  damping: 28,
+  mass: 0.78,
+} as const
 
 const PICKER_SPRING = {
   type: "spring",
@@ -154,30 +162,26 @@ function GlassDialogButton({
     <SpotlightCard
       theme={themeMode}
       spotlightColor={spotlightColor}
-      intensity={isPrimary ? (isDark ? 0.16 : 0.24) : isDark ? 0.1 : 0.28}
-      borderGlow={isPrimary ? (isDark ? 0.55 : 0.6) : isDark ? 0.36 : 0.48}
+      intensity={isPrimary ? (isDark ? 0.22 : 0.34) : isDark ? 0.1 : 0.28}
+      borderGlow={isPrimary ? (isDark ? 0.65 : 0.7) : isDark ? 0.36 : 0.48}
       spotlightSize={150}
       softness={0.85}
-      proximity={36}
+      proximity={40}
       className="rounded-full p-0 transition-transform duration-150 active:scale-[0.96]"
       style={
         (isPrimary
           ? {
               "--spotlight-card-surface": isDark
-                ? "rgba(248, 250, 252, 0.92)"
-                : "rgba(15, 23, 42, 0.88)",
+                ? `color-mix(in srgb, ${spotlightColor} 20%, rgba(255, 255, 255, 0.07))`
+                : `color-mix(in srgb, ${spotlightColor} 18%, rgba(255, 255, 255, 0.84))`,
               "--spotlight-card-border": isDark
-                ? "rgba(255, 255, 255, 0.28)"
-                : "rgba(15, 23, 42, 0.16)",
-              "--spotlight-card-rim": isDark
-                ? "linear-gradient(158deg, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0.2) 34%, transparent 62%)"
-                : "linear-gradient(158deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.08) 32%, transparent 60%)",
-              "--spotlight-card-sheen": isDark
-                ? "linear-gradient(158deg, rgba(255,255,255,0.4) 0%, transparent 52%)"
-                : "linear-gradient(158deg, rgba(255,255,255,0.14) 0%, transparent 52%)",
+                ? `color-mix(in srgb, ${spotlightColor} 50%, rgba(255, 255, 255, 0.18))`
+                : `color-mix(in srgb, ${spotlightColor} 46%, rgba(15, 23, 42, 0.14))`,
+              "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+              "--spotlight-card-sheen": "var(--glass-surface-sheen)",
               "--spotlight-card-shadow": isDark
-                ? "0 8px 20px -10px rgba(0, 0, 0, 0.65)"
-                : "0 8px 20px -10px rgba(15, 23, 42, 0.32)",
+                ? `0 8px 22px -10px color-mix(in srgb, ${spotlightColor} 48%, transparent)`
+                : `0 8px 20px -10px color-mix(in srgb, ${spotlightColor} 36%, rgba(15, 23, 42, 0.1))`,
             }
           : GLASS_CARD_STYLE) as React.CSSProperties
       }
@@ -188,8 +192,8 @@ function GlassDialogButton({
         className={cn(
           "inline-flex h-9 w-full items-center justify-center rounded-full px-5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
           isPrimary
-            ? "text-background hover:opacity-95"
-            : "text-foreground/82 hover:text-foreground"
+            ? "text-foreground"
+            : "text-foreground/78 hover:text-foreground"
         )}
       >
         {children}
@@ -314,7 +318,7 @@ function GroupSelectField({
               options={SELECT_SCROLLBAR_OPTIONS}
               className="max-h-52"
             >
-              <div className="p-1.5">
+              <div className="flex flex-col gap-1 p-1.5">
                 {groups.map((group) => {
                   const active = group.id === value
                   return (
@@ -328,7 +332,7 @@ function GroupSelectField({
                         setMenuOpen(false)
                       }}
                       className={cn(
-                        "flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left transition-colors",
+                        "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors",
                         active
                           ? "bg-foreground/[0.09] font-medium text-foreground"
                           : "text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground"
@@ -408,8 +412,8 @@ function AutoIconPreview({
     <SiteFaviconImage
       src={faviconUrl}
       initial={initial}
-      className="size-8"
-      imgClassName="size-7.5"
+      className="size-9"
+      imgClassName="size-9"
     />
   )
 }
@@ -564,14 +568,9 @@ function BookmarkForm({
                   transition={PICKER_SPRING}
                   className="relative flex size-9 shrink-0 items-center justify-center"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0.5 rounded-full opacity-28 blur-[8px] transition-colors duration-200"
-                    style={{ backgroundColor: iconColor }}
-                  />
                   <BookmarkPresetIconGraphic
                     iconId={presetIcon}
-                    className="relative size-7 stroke-[1.75] transition-colors duration-200"
+                    className="relative size-8 stroke-[1.75] transition-colors duration-200"
                     style={{ color: iconColor }}
                   />
                 </motion.span>
@@ -594,14 +593,14 @@ function BookmarkForm({
             </AnimatePresence>
           </div>
 
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <div className="flex items-center gap-1">
-              <span className="truncate text-[13.5px] font-medium text-foreground">
+          <div className="flex h-9 min-w-0 flex-1 flex-col justify-between">
+            <div className="flex min-w-0 items-center gap-1">
+              <span className="truncate text-[13.5px] leading-[18px] font-medium text-foreground">
                 {previewTitle}
               </span>
               <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground/60" />
             </div>
-            <span className="truncate text-xs text-muted-foreground/85">
+            <span className="truncate text-xs leading-[16px] text-muted-foreground/85">
               {previewDesc}
             </span>
           </div>
@@ -714,14 +713,14 @@ function BookmarkForm({
               <SpotlightCard
                 theme={themeMode}
                 spotlightColor={spotlightColor}
-                intensity={isDark ? 0.1 : 0.28}
-                borderGlow={isDark ? 0.36 : 0.48}
-                spotlightSize={150}
+                intensity={isDark ? 0.12 : 0.34}
+                borderGlow={isDark ? 0.48 : 0.6}
+                spotlightSize={180}
                 softness={0.85}
-                proximity={36}
+                proximity={40}
                 role="tablist"
                 aria-label="卡片图标来源"
-                className="inline-flex items-center rounded-full p-0.5"
+                className="inline-flex items-center gap-0.5 rounded-full p-1"
                 style={
                   {
                     "--spotlight-card-surface": "var(--glass-bg)",
@@ -732,43 +731,47 @@ function BookmarkForm({
                   } as React.CSSProperties
                 }
               >
-                <div className="flex items-center gap-0.5 overflow-x-clip rounded-full">
-                  {(
-                    [
-                      { id: "auto", label: "自动获取" },
-                      { id: "preset", label: "预设图标" },
-                    ] as const
-                  ).map((tab) => {
-                    const active = iconMode === tab.id
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => {
-                          setHeightAnimReady(true)
-                          setIconMode(tab.id)
-                        }}
+                {(
+                  [
+                    { id: "auto", label: "自动获取", Icon: SparklesIcon },
+                    { id: "preset", label: "预设图标", Icon: PaletteIcon },
+                  ] as const
+                ).map(({ id, label, Icon }) => {
+                  const active = iconMode === id
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setHeightAnimReady(true)
+                        setIconMode(id)
+                      }}
+                      className={cn(
+                        "relative z-10 inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors duration-200",
+                        active
+                          ? "text-foreground"
+                          : "text-foreground/65 hover:text-foreground"
+                      )}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="bookmark-icon-mode-pill"
+                          transition={TAB_PILL_SPRING}
+                          className="glass-active-pill absolute inset-0 -z-10 rounded-full"
+                        />
+                      )}
+                      <Icon
                         className={cn(
-                          "relative z-10 rounded-full px-3 py-1 text-[11px] font-medium transition-colors duration-150",
-                          active
-                            ? "text-foreground"
-                            : "text-muted-foreground hover:text-foreground"
+                          "size-3 shrink-0 transition-opacity",
+                          active ? "opacity-100" : "opacity-65"
                         )}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId="bookmark-icon-mode-pill"
-                            transition={PICKER_SPRING}
-                            className="glass-active-pill absolute inset-0 -z-10 rounded-full"
-                          />
-                        )}
-                        {tab.label}
-                      </button>
-                    )
-                  })}
-                </div>
+                      />
+                      <span>{label}</span>
+                    </button>
+                  )
+                })}
               </SpotlightCard>
             </LayoutGroup>
           </div>

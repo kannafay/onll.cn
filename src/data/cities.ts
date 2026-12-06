@@ -185,10 +185,10 @@ export const CITY_REGIONS: CityRegionGroup[] = [
   {
     region: "港澳台",
     cities: [
-      { name: "香港", admin1: "香港", country: "中国", latitude: 22.3193, longitude: 114.1694 },
-      { name: "澳门", admin1: "澳门", country: "中国", latitude: 22.1987, longitude: 113.5439 },
-      { name: "台北", admin1: "台湾", country: "中国", latitude: 25.033, longitude: 121.5654 },
-      { name: "高雄", admin1: "台湾", country: "中国", latitude: 22.6273, longitude: 120.3014 },
+      { name: "香港", admin1: "中国香港", country: "中国", latitude: 22.3193, longitude: 114.1694 },
+      { name: "澳门", admin1: "中国澳门", country: "中国", latitude: 22.1987, longitude: 113.5439 },
+      { name: "台北", admin1: "中国台湾", country: "中国", latitude: 25.033, longitude: 121.5654 },
+      { name: "高雄", admin1: "中国台湾", country: "中国", latitude: 22.6273, longitude: 120.3014 },
     ],
   },
   {

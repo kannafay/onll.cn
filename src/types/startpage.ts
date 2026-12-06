@@ -1,29 +1,49 @@
 export type ThemeMode = "dark" | "light"
 export type ThemePreference = "system" | "light" | "dark" | "schedule"
 export type AuroraIntensity = "subtle" | "soft" | "vivid"
+export type BackgroundType =
+  | "color-bends"
+  | "aurora"
+  | "dot-grid"
+  | "gradient-ascii"
 
 export interface ThemeSchedule {
   lightStart: string
   darkStart: string
 }
 
-export interface AuroraPreset {
+export interface BackgroundColorPreset {
   id: string
   name: string
-  darkStops: [string, string, string]
-  lightStops: [string, string, string]
+  darkStops: string[]
+  lightStops: string[]
   spotlight: string
   swatch: string
+}
+
+export type AuroraPreset = BackgroundColorPreset
+
+export interface BackgroundStyleOption {
+  id: BackgroundType
+  name: string
+  subtitle: string
+  description: string
 }
 
 export interface ThemeSettings {
   mode: ThemeMode
   modePreference?: ThemePreference
   schedule?: ThemeSchedule
+  backgroundType?: BackgroundType
   auroraPresetId: string
+  colorBendsPresetId?: string
+  dotGridPresetId?: string
+  gradientAsciiPresetId?: string
   auroraIntensity: AuroraIntensity
+  pointerStrength?: number
   showSeconds: boolean
   auroraPaused: boolean
+  pausedTime?: Partial<Record<BackgroundType, number>>
 }
 
 export interface SearchEngine {

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { Suspense, lazy, useMemo, useState } from "react"
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
 import {
@@ -23,8 +23,13 @@ import SpotlightCard from "@/components/SpotlightCard"
 import { MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import { useSmoothHorizontalScroll } from "@/hooks/useSmoothHorizontalScroll"
+import { extractNotePlainText, getNoteStats } from "@/lib/noteContent"
 import { createId } from "@/lib/url"
 import type { NoteItem, ThemeMode, TodoItem } from "@/types/startpage"
+
+const NoteRichEditor = lazy(
+  () => import("@/components/startpage/NoteRichEditor")
+)
 
 interface NotesTodoSheetProps {
   open: boolean
@@ -162,6 +167,36 @@ function formatTodoTime(timestamp: number): string {
     month: "numeric",
     day: "numeric",
   }).format(date)
+}
+
+function AnimatedCount({
+  value,
+  className,
+}: {
+  value: number
+  className?: string
+}) {
+  return (
+    <span
+      className={cn(
+        "relative inline-flex h-[1.15em] items-center justify-center overflow-hidden tabular-nums",
+        className
+      )}
+    >
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span
+          key={value}
+          initial={{ y: 7, opacity: 0, scale: 0.86 }}
+          animate={{ y: 0, opacity: 1, scale: 1 }}
+          exit={{ y: -7, opacity: 0, scale: 0.86 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="inline-block leading-none"
+        >
+          {value}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  )
 }
 
 export function NotesTodoSheet({
@@ -306,7 +341,9 @@ export function NotesTodoSheet({
   const handleCopyNote = async () => {
     if (!currentNote) return
     try {
-      await navigator.clipboard.writeText(currentNote.content)
+      await navigator.clipboard.writeText(
+        extractNotePlainText(currentNote.content)
+      )
       setCopiedNoteId(currentNote.id)
       toast.success("已复制便签内容")
       window.setTimeout(() => {
@@ -319,11 +356,10 @@ export function NotesTodoSheet({
 
   const tabDirection: 1 | -1 = activeTab === "notes" ? 1 : -1
   const canSubmitTodo = todoDraft.trim().length > 0
-  const noteLineCount = currentNote
-    ? currentNote.content
-      ? currentNote.content.split(/\r?\n/).length
-      : 0
-    : 0
+  const noteStats = useMemo(
+    () => getNoteStats(currentNote?.content ?? ""),
+    [currentNote?.content]
+  )
 
   return (
     <MorphSurface
@@ -370,51 +406,99 @@ export function NotesTodoSheet({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
-          {activeTab === "todo" && totalCount > 0 && (
-            <SimpleTooltip
-              content={`已完成 ${completedCount} / ${totalCount} 项`}
-              side="bottom"
-            >
-              <div className="flex items-center gap-1.5 rounded-full border border-foreground/[0.08] bg-foreground/[0.035] py-1 pr-2.5 pl-1.5">
-                <svg
-                  viewBox="0 0 28 28"
-                  className="size-5.5 -rotate-90"
-                  aria-hidden="true"
+        <div className="flex shrink-0 items-center">
+          <AnimatePresence initial={false}>
+            {activeTab === "todo" && totalCount > 0 && (
+              <motion.div
+                key="todo-progress-pill"
+                initial={{
+                  width: 0,
+                  marginRight: 0,
+                  opacity: 0,
+                  scale: 0.82,
+                  filter: "blur(3px)",
+                }}
+                animate={{
+                  width: "auto",
+                  marginRight: 8,
+                  opacity: 1,
+                  scale: 1,
+                  filter: "blur(0px)",
+                }}
+                exit={{
+                  width: 0,
+                  marginRight: 0,
+                  opacity: 0,
+                  scale: 0.82,
+                  filter: "blur(3px)",
+                }}
+                transition={{
+                  duration: 0.22,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className="flex shrink-0 items-center overflow-hidden"
+              >
+                <SimpleTooltip
+                  content={`已完成 ${completedCount} / ${totalCount} 项`}
+                  side="bottom"
                 >
-                  <circle
-                    cx="14"
-                    cy="14"
-                    r="11"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    className="text-foreground/10"
-                  />
-                  <motion.circle
-                    cx="14"
-                    cy="14"
-                    r="11"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCircumference}
-                    initial={false}
-                    animate={{
-                      strokeDashoffset:
-                        ringCircumference * (1 - progressRatio),
-                    }}
-                    transition={PILL_SPRING}
-                    className="text-foreground/80"
-                  />
-                </svg>
-                <span className="text-[11px] font-medium text-foreground/80 tabular-nums">
-                  {completedCount}/{totalCount}
-                </span>
-              </div>
-            </SimpleTooltip>
-          )}
+                  <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-foreground/[0.08] bg-foreground/[0.035] py-1 pr-2.5 pl-1.5 whitespace-nowrap">
+                    <svg
+                      viewBox="0 0 28 28"
+                      className="size-5.5 -rotate-90"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        cx="14"
+                        cy="14"
+                        r="11"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        className="text-foreground/10"
+                      />
+                      <motion.circle
+                        cx="14"
+                        cy="14"
+                        r="11"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeDasharray={ringCircumference}
+                        initial={false}
+                        animate={{
+                          strokeDashoffset:
+                            ringCircumference * (1 - progressRatio),
+                          opacity: progressRatio > 0 ? 1 : 0,
+                        }}
+                        transition={{
+                          strokeDashoffset: {
+                            duration: progressRatio > 0 ? 0.38 : 0.3,
+                            ease:
+                              progressRatio > 0
+                                ? [0.22, 1, 0.36, 1]
+                                : [0.32, 0, 0.2, 1],
+                          },
+                          opacity: {
+                            duration: progressRatio > 0 ? 0.12 : 0.14,
+                            delay: progressRatio > 0 ? 0 : 0.16,
+                            ease: "easeOut",
+                          },
+                        }}
+                        className="text-foreground/85"
+                      />
+                    </svg>
+                    <span className="inline-flex items-center text-[11px] font-medium text-foreground/80 tabular-nums">
+                      <AnimatedCount value={completedCount} />
+                      <span className="mx-px opacity-55">/</span>
+                      <AnimatedCount value={totalCount} />
+                    </span>
+                  </div>
+                </SimpleTooltip>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <SimpleTooltip content="收起" side="bottom">
             <button
@@ -477,7 +561,7 @@ export function NotesTodoSheet({
                     aria-selected={selected}
                     onClick={() => setActiveTab(id)}
                     className={cn(
-                      "relative z-10 inline-flex h-8.5 items-center justify-center gap-1.5 rounded-full text-xs font-medium transition-colors duration-200",
+                      "relative z-10 inline-flex h-8.5 items-center justify-center rounded-full text-xs font-medium transition-colors duration-200",
                       selected
                         ? "text-foreground"
                         : "text-muted-foreground hover:text-foreground"
@@ -490,20 +574,53 @@ export function NotesTodoSheet({
                         className="glass-active-pill absolute inset-0 -z-10 rounded-full"
                       />
                     )}
-                    <Icon className="size-3.5" />
-                    <span>{label}</span>
-                    {count > 0 && (
-                      <span
-                        className={cn(
-                          "rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold tabular-nums",
-                          selected
-                            ? "bg-foreground/12 text-foreground"
-                            : "bg-foreground/7 text-muted-foreground"
-                        )}
-                      >
-                        {count}
-                      </span>
-                    )}
+                    <span className="inline-flex items-center gap-1.5">
+                      <Icon className="size-3.5" />
+                      <span>{label}</span>
+                    </span>
+                    <AnimatePresence initial={false}>
+                      {count > 0 && (
+                        <motion.span
+                          key="tab-count-badge"
+                          initial={{
+                            width: 0,
+                            marginLeft: 0,
+                            opacity: 0,
+                            scale: 0.6,
+                          }}
+                          animate={{
+                            width: "auto",
+                            marginLeft: 6,
+                            opacity: 1,
+                            scale: 1,
+                          }}
+                          exit={{
+                            width: 0,
+                            marginLeft: 0,
+                            opacity: 0,
+                            scale: 0.6,
+                          }}
+                          transition={{
+                            type: "spring",
+                            stiffness: 460,
+                            damping: 32,
+                            mass: 0.65,
+                          }}
+                          className="inline-flex overflow-hidden"
+                        >
+                          <span
+                            className={cn(
+                              "inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold",
+                              selected
+                                ? "bg-foreground/12 text-foreground"
+                                : "bg-foreground/7 text-muted-foreground"
+                            )}
+                          >
+                            <AnimatedCount value={count} />
+                          </span>
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
                   </button>
                 )
               })}
@@ -572,7 +689,7 @@ export function NotesTodoSheet({
                     </SpotlightCard>
                   </form>
 
-                  <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="relative z-10 flex items-center justify-between gap-2 text-xs">
                     <SpotlightCard
                       theme={themeMode}
                       spotlightColor={spotlightColor}
@@ -645,16 +762,15 @@ export function NotesTodoSheet({
                               )}
                             />
                             <span>{label}</span>
-                            <span
+                            <AnimatedCount
+                              value={count}
                               className={cn(
-                                "text-[10.5px] tabular-nums",
+                                "text-[10.5px]",
                                 active
                                   ? "text-foreground/75"
                                   : "text-muted-foreground/75"
                               )}
-                            >
-                              {count}
-                            </span>
+                            />
                           </button>
                         )
                       })}
@@ -681,9 +797,9 @@ export function NotesTodoSheet({
                   <OverlayScrollbarsComponent
                     defer
                     options={NOTES_SCROLLBAR_OPTIONS}
-                    className="-mx-2 min-h-0 flex-1"
+                    className="-mx-2 -mt-2.5 min-h-0 flex-1"
                   >
-                    <ul className="relative flex flex-col gap-2 px-2 pt-0.5 pb-2">
+                    <ul className="relative flex flex-col gap-2 px-2 pt-2.5 pb-2.5">
                       <AnimatePresence mode="popLayout" initial={false}>
                         {visibleTodos.length === 0 ? (
                           <motion.li
@@ -743,14 +859,14 @@ export function NotesTodoSheet({
                                     scale: {
                                       type: "spring",
                                       stiffness: 420,
-                                      damping: 25,
+                                      damping: 28,
                                       mass: 0.78,
                                       delay: enterDelay,
                                     },
                                     y: {
                                       type: "spring",
                                       stiffness: 380,
-                                      damping: 26,
+                                      damping: 30,
                                       mass: 0.8,
                                       delay: enterDelay,
                                     },
@@ -774,9 +890,9 @@ export function NotesTodoSheet({
                                 transition={{
                                   layout: {
                                     type: "spring",
-                                    stiffness: 330,
-                                    damping: 22,
-                                    mass: 0.88,
+                                    stiffness: 380,
+                                    damping: 32,
+                                    mass: 0.8,
                                   },
                                 }}
                               >
@@ -788,16 +904,18 @@ export function NotesTodoSheet({
                                   spotlightSize={220}
                                   softness={0.85}
                                   proximity={44}
-                                  className="group flex items-start gap-3 rounded-xl px-3.5 py-3 transition-opacity duration-200"
+                                  className="group relative flex items-start gap-3 rounded-xl px-3.5 py-3 transition-opacity duration-200"
                                   style={
                                     {
                                       "--spotlight-card-surface": item.done
                                         ? isDark
                                           ? "rgba(255, 255, 255, 0.02)"
-                                          : "rgba(255, 255, 255, 0.4)"
+                                          : "rgba(255, 255, 255, 0.42)"
                                         : "var(--glass-card-surface)",
                                       "--spotlight-card-border": item.done
-                                        ? "rgba(255, 255, 255, 0.06)"
+                                        ? isDark
+                                          ? "rgba(255, 255, 255, 0.06)"
+                                          : "rgba(15, 23, 42, 0.06)"
                                         : "var(--glass-card-border)",
                                       "--spotlight-card-rim": item.done
                                         ? undefined
@@ -809,6 +927,28 @@ export function NotesTodoSheet({
                                     } as React.CSSProperties
                                   }
                                 >
+                                  <AnimatePresence initial={false}>
+                                    {item.done && (
+                                      <motion.span
+                                        key="done-sweep"
+                                        aria-hidden="true"
+                                        initial={{ x: "-100%", opacity: 0 }}
+                                        animate={{
+                                          x: "140%",
+                                          opacity: [0, 0.36, 0],
+                                        }}
+                                        transition={{
+                                          duration: 0.56,
+                                          ease: [0.22, 1, 0.36, 1],
+                                        }}
+                                        className="pointer-events-none absolute inset-y-0 left-0 w-2/3 -skew-x-18"
+                                        style={{
+                                          background: `linear-gradient(90deg, transparent 0%, color-mix(in srgb, ${spotlightColor} 55%, transparent) 50%, transparent 100%)`,
+                                        }}
+                                      />
+                                    )}
+                                  </AnimatePresence>
+
                                   <motion.button
                                     type="button"
                                     role="checkbox"
@@ -817,35 +957,67 @@ export function NotesTodoSheet({
                                     whileTap={{ scale: 0.84 }}
                                     onClick={() => handleToggleTodo(item.id)}
                                     className={cn(
-                                      "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border transition-all duration-200 focus-visible:outline-2 focus-visible:outline-ring",
+                                      "relative mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border transition-all duration-200 focus-visible:outline-2 focus-visible:outline-ring",
                                       item.done
-                                        ? "border-transparent bg-foreground text-background"
+                                        ? "border-transparent text-foreground"
                                         : "border-foreground/25 bg-foreground/[0.03] hover:border-foreground/45"
                                     )}
+                                    style={
+                                      item.done
+                                        ? {
+                                            backgroundColor: isDark
+                                              ? `color-mix(in srgb, ${spotlightColor} 28%, rgba(255, 255, 255, 0.14))`
+                                              : `color-mix(in srgb, ${spotlightColor} 26%, rgba(255, 255, 255, 0.92))`,
+                                            borderColor: `color-mix(in srgb, ${spotlightColor} 60%, transparent)`,
+                                            boxShadow: `0 0 12px -2px color-mix(in srgb, ${spotlightColor} 50%, transparent)`,
+                                          }
+                                        : undefined
+                                    }
                                   >
                                     <AnimatePresence initial={false}>
                                       {item.done && (
                                         <motion.span
+                                          key="check-burst"
+                                          aria-hidden="true"
+                                          initial={{ scale: 0.7, opacity: 0.78 }}
+                                          animate={{ scale: 2.05, opacity: 0 }}
+                                          transition={{
+                                            duration: 0.46,
+                                            ease: [0.16, 1, 0.3, 1],
+                                          }}
+                                          className="pointer-events-none absolute inset-0 rounded-full border"
+                                          style={{ borderColor: spotlightColor }}
+                                        />
+                                      )}
+                                    </AnimatePresence>
+                                    <AnimatePresence initial={false}>
+                                      {item.done && (
+                                        <motion.svg
                                           key="checked"
-                                          initial={{
-                                            scale: 0.35,
-                                            opacity: 0,
-                                            rotate: -25,
-                                          }}
-                                          animate={{
-                                            scale: 1,
-                                            opacity: 1,
-                                            rotate: 0,
-                                          }}
-                                          exit={{
-                                            scale: 0.35,
-                                            opacity: 0,
-                                          }}
+                                          viewBox="0 0 16 16"
+                                          fill="none"
+                                          initial={{ scale: 0.65, opacity: 0 }}
+                                          animate={{ scale: 1, opacity: 1 }}
+                                          exit={{ scale: 0.5, opacity: 0 }}
                                           transition={CHECK_SPRING}
-                                          className="flex items-center justify-center"
+                                          className="size-3"
+                                          aria-hidden="true"
                                         >
-                                          <CheckIcon className="size-3 stroke-[2.8]" />
-                                        </motion.span>
+                                          <motion.path
+                                            d="M3.2 8.4L6.4 11.6L12.8 4.8"
+                                            stroke="currentColor"
+                                            strokeWidth="2.4"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                            initial={{ pathLength: 0 }}
+                                            animate={{ pathLength: 1 }}
+                                            transition={{
+                                              duration: 0.24,
+                                              delay: 0.04,
+                                              ease: [0.22, 1, 0.36, 1],
+                                            }}
+                                          />
+                                        </motion.svg>
                                       )}
                                     </AnimatePresence>
                                   </motion.button>
@@ -856,13 +1028,25 @@ export function NotesTodoSheet({
                                   >
                                     <p
                                       className={cn(
-                                        "text-[13.5px] leading-relaxed break-words transition-all duration-200",
+                                        "text-[13.5px] leading-relaxed break-words transition-colors duration-300",
                                         item.done
-                                          ? "text-muted-foreground/70 line-through"
+                                          ? "text-muted-foreground/65"
                                           : "text-foreground/95"
                                       )}
                                     >
-                                      {item.text}
+                                      <span
+                                        className="bg-no-repeat transition-[background-size] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                                        style={{
+                                          backgroundImage:
+                                            "linear-gradient(currentColor, currentColor)",
+                                          backgroundPosition: "0 54%",
+                                          backgroundSize: item.done
+                                            ? "100% 1.25px"
+                                            : "0% 1.25px",
+                                        }}
+                                      >
+                                        {item.text}
+                                      </span>
                                     </p>
                                     <span className="mt-0.5 block text-[10.5px] text-muted-foreground/55 tabular-nums">
                                       {formatTodoTime(item.createdAt)}
@@ -1087,38 +1271,30 @@ export function NotesTodoSheet({
                           </SimpleTooltip>
                         </div>
 
-                        <OverlayScrollbarsComponent
-                          defer
-                          options={NOTES_SCROLLBAR_OPTIONS}
-                          className="min-h-60 flex-1"
-                        >
-                          <div className="grid min-h-full">
-                            <div
-                              aria-hidden="true"
-                              className="pointer-events-none invisible col-start-1 row-start-1 px-4 py-3.5 text-[13.5px] leading-7 break-words whitespace-pre-wrap"
-                            >
-                              {currentNote.content
-                                ? `${currentNote.content}\n`
-                                : " "}
+                        <Suspense
+                          fallback={
+                            <div className="flex min-h-60 flex-1 items-center justify-center text-xs text-muted-foreground/70">
+                              正在加载编辑器…
                             </div>
-                            <textarea
-                              value={currentNote.content}
-                              onChange={(e) =>
-                                handleUpdateNote(currentNote.id, {
-                                  content: e.target.value,
-                                })
-                              }
-                              placeholder="在这里随手记下想法、命令片段或临时链接…"
-                              aria-label="便签正文"
-                              className="col-start-1 row-start-1 min-h-60 w-full resize-none overflow-hidden bg-transparent px-4 py-3.5 text-[13.5px] leading-7 text-foreground/92 placeholder:text-muted-foreground/50 focus:outline-none"
-                            />
-                          </div>
-                        </OverlayScrollbarsComponent>
+                          }
+                        >
+                          <NoteRichEditor
+                            noteId={currentNote.id}
+                            content={currentNote.content}
+                            themeMode={themeMode}
+                            spotlightColor={spotlightColor}
+                            onChange={(nextHtml) =>
+                              handleUpdateNote(currentNote.id, {
+                                content: nextHtml,
+                              })
+                            }
+                          />
+                        </Suspense>
 
                         <div className="flex items-center justify-between border-t border-foreground/[0.06] bg-foreground/[0.015] px-4 py-2 text-[11px] text-muted-foreground/80">
                           <span className="tabular-nums">
-                            {currentNote.content.length} 字
-                            {noteLineCount > 0 ? ` · ${noteLineCount} 行` : ""}
+                            {noteStats.chars} 字
+                            {noteStats.lines > 0 ? ` · ${noteStats.lines} 行` : ""}
                           </span>
                           <span className="inline-flex items-center gap-1.5 tabular-nums">
                             <span
@@ -1154,34 +1330,32 @@ export function NotesTodoSheet({
                       <SpotlightCard
                         theme={themeMode}
                         spotlightColor={spotlightColor}
-                        intensity={isDark ? 0.16 : 0.24}
-                        borderGlow={isDark ? 0.55 : 0.6}
+                        intensity={isDark ? 0.22 : 0.34}
+                        borderGlow={isDark ? 0.65 : 0.7}
                         spotlightSize={150}
                         softness={0.85}
-                        proximity={36}
+                        proximity={40}
                         className="rounded-full p-0 transition-transform duration-150 active:scale-[0.96]"
                         style={
                           {
                             "--spotlight-card-surface": isDark
-                              ? "rgba(248, 250, 252, 0.92)"
-                              : "rgba(15, 23, 42, 0.88)",
+                              ? `color-mix(in srgb, ${spotlightColor} 20%, rgba(255, 255, 255, 0.07))`
+                              : `color-mix(in srgb, ${spotlightColor} 18%, rgba(255, 255, 255, 0.84))`,
                             "--spotlight-card-border": isDark
-                              ? "rgba(255, 255, 255, 0.28)"
-                              : "rgba(15, 23, 42, 0.16)",
-                            "--spotlight-card-rim": isDark
-                              ? "linear-gradient(158deg, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0.2) 34%, transparent 62%)"
-                              : "linear-gradient(158deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.08) 32%, transparent 60%)",
-                            "--spotlight-card-sheen": isDark
-                              ? "linear-gradient(158deg, rgba(255,255,255,0.4) 0%, transparent 52%)"
-                              : "linear-gradient(158deg, rgba(255,255,255,0.14) 0%, transparent 52%)",
-                            "--spotlight-card-shadow": "none",
+                              ? `color-mix(in srgb, ${spotlightColor} 50%, rgba(255, 255, 255, 0.18))`
+                              : `color-mix(in srgb, ${spotlightColor} 46%, rgba(15, 23, 42, 0.14))`,
+                            "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+                            "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+                            "--spotlight-card-shadow": isDark
+                              ? `0 8px 22px -10px color-mix(in srgb, ${spotlightColor} 48%, transparent)`
+                              : `0 8px 20px -10px color-mix(in srgb, ${spotlightColor} 36%, rgba(15, 23, 42, 0.1))`,
                           } as React.CSSProperties
                         }
                       >
                         <button
                           type="button"
                           onClick={handleCreateNote}
-                          className="inline-flex h-8.5 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-background transition-opacity hover:opacity-95"
+                          className="inline-flex h-8.5 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-foreground transition-colors"
                         >
                           <PlusIcon className="size-3.5 stroke-[2.2]" />
                           <span>新建便签</span>

@@ -54,11 +54,52 @@
               "nordic-dusk": "#C084FC",
               "emerald-mist": "#2DD4BF",
               "solar-amber": "#F59E0B",
+              "glacier-silver": "#93C5FD",
+              "sakura-mist": "#F472B6",
+              "arctic-lime": "#4ADE80",
+              "midnight-cobalt": "#60A5FA",
+              "coral-horizon": "#FB923C",
+              "prism-bloom": "#A855F7",
+              "ocean-silk": "#38BDF8",
+              "sunset-velvet": "#FB7185",
+              "jade-aurora": "#34D399",
+              "champagne-pearl": "#E2C290",
+              "crimson-obsidian": "#F43F5E",
+              "lavender-dream": "#C084FC",
+              "cyber-volt": "#22D3EE",
+              "rose-quartz": "#F472B6",
+              "dot-cyber-cyan": "#38BDF8",
+              "dot-violet-pulse": "#C084FC",
+              "dot-emerald-matrix": "#34D399",
+              "dot-amber-spark": "#F59E0B",
+              "dot-frost-silver": "#94A3B8",
+              "dot-crimson-radar": "#FB7185",
+              "dot-indigo-depth": "#60A5FA",
+              "dot-lime-volt": "#84CC16",
+              "dot-rose-gold": "#F472B6",
+              "ascii-cobalt-glow": "#38BDF8",
+              "ascii-terminal-jade": "#34D399",
+              "ascii-cyber-orchid": "#C084FC",
+              "ascii-solar-ember": "#F59E0B",
+              "ascii-glacier-mono": "#93C5FD",
+              "ascii-crimson-neon": "#FB7185",
+              "ascii-sunset-wave": "#F472B6",
+              "ascii-arctic-lime": "#4ADE80",
+              "ascii-champagne-mist": "#E2C290",
             }
-            if (parsed.auroraPresetId && rings[parsed.auroraPresetId]) {
+            var bgType = parsed.backgroundType || "color-bends"
+            var activePresetId =
+              bgType === "aurora"
+                ? parsed.auroraPresetId || "boreal"
+                : bgType === "dot-grid"
+                  ? parsed.dotGridPresetId || "dot-cyber-cyan"
+                  : bgType === "gradient-ascii"
+                    ? parsed.gradientAsciiPresetId || "ascii-cobalt-glow"
+                    : parsed.colorBendsPresetId || "prism-bloom"
+            if (activePresetId && rings[activePresetId]) {
               document.documentElement.style.setProperty(
                 "--ring",
-                rings[parsed.auroraPresetId]
+                rings[activePresetId]
               )
             }
           }

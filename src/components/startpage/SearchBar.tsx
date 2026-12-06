@@ -32,6 +32,11 @@ const ENGINE_SPRING = {
   mass: 0.65,
 }
 
+const MENU_WIDTH_TRANSITION = {
+  duration: 0.36,
+  ease: [0.22, 1, 0.36, 1] as const,
+}
+
 const ENGINE_SLOT_VARIANTS = {
   enter: (dir: 1 | -1) => ({
     opacity: 0,
@@ -88,6 +93,7 @@ export function SearchBar({
   const [nameAnimReady, setNameAnimReady] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const measureRef = useRef<HTMLSpanElement>(null)
+  const nameWrapRef = useRef<HTMLDivElement>(null)
 
   const activeEngine: SearchEngine =
     SEARCH_ENGINES.find((item) => item.id === engineId) ?? SEARCH_ENGINES[0]
@@ -192,8 +198,8 @@ export function SearchBar({
       role="search"
       aria-label="站外搜索"
     >
-      <div data-intro="search-bar">
       <SpotlightCard
+        data-intro="search-bar"
         theme={themeMode}
         spotlightColor={spotlightColor}
         intensity={themeMode === "dark" ? 0.11 : 0.34}
@@ -275,23 +281,24 @@ export function SearchBar({
               )}
             </div>
 
-            {menuAnimating ? (
-              <div className="relative hidden h-5 overflow-hidden sm:flex sm:items-center">
+            <motion.div
+              ref={nameWrapRef}
+              initial={false}
+              animate={{ width: nameWidth }}
+              transition={
+                nameAnimReady && nameWidth !== "auto"
+                  ? menuAnimating
+                    ? MENU_WIDTH_TRANSITION
+                    : ENGINE_SPRING
+                  : { duration: 0 }
+              }
+              className="relative hidden h-5 overflow-hidden sm:flex sm:items-center"
+            >
+              {menuAnimating ? (
                 <span className="inline-block text-[13px] whitespace-nowrap text-foreground/90">
                   {activeEngine.name}
                 </span>
-              </div>
-            ) : (
-              <motion.div
-                initial={false}
-                animate={{ width: nameWidth }}
-                transition={
-                  nameAnimReady && nameWidth !== "auto"
-                    ? ENGINE_SPRING
-                    : { duration: 0 }
-                }
-                className="relative hidden h-5 overflow-hidden sm:flex sm:items-center"
-              >
+              ) : (
                 <AnimatePresence
                   mode="popLayout"
                   initial={false}
@@ -310,8 +317,8 @@ export function SearchBar({
                     {activeEngine.name}
                   </motion.span>
                 </AnimatePresence>
-              </motion.div>
-            )}
+              )}
+            </motion.div>
           </div>
           <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
           </button>
@@ -322,6 +329,26 @@ export function SearchBar({
           onOpenChange={setEngineMenuOpen}
           onClosed={() => setMenuAnimating(false)}
           anchorEl={engineAnchorEl}
+          resolveCollapsedRect={(anchor) => {
+            const rect = anchor.getBoundingClientRect()
+            const wrap = nameWrapRef.current
+            const measure = measureRef.current
+            if (!wrap || !measure) return rect
+            const currentWrapWidth = wrap.getBoundingClientRect().width
+            if (currentWrapWidth <= 0) return rect
+            const computed = parseFloat(window.getComputedStyle(measure).width)
+            const targetWrapWidth =
+              Number.isFinite(computed) && computed > 0
+                ? computed
+                : measure.getBoundingClientRect().width
+            if (targetWrapWidth <= 0) return rect
+            return {
+              left: rect.left,
+              top: rect.top,
+              width: rect.width - currentWrapWidth + targetWrapWidth,
+              height: rect.height,
+            }
+          }}
           placement="anchor-start"
           offsetY={52}
           maxWidth={244}
@@ -538,7 +565,6 @@ export function SearchBar({
           </AnimatePresence>
         </motion.button>
       </SpotlightCard>
-      </div>
 
       <div
         data-intro="search-hints"

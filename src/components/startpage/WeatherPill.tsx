@@ -744,6 +744,7 @@ export function WeatherPill({
   const [error, setError] = useState<string | null>(null)
   const [locating, setLocating] = useState(false)
   const [activeRegion, setActiveRegion] = useState<string>("热门")
+  const [cityEnterBaseDelay, setCityEnterBaseDelay] = useState(0)
   const [regionMenuOpen, setRegionMenuOpen] = useState(false)
   const [filterText, setFilterText] = useState("")
   const [regionScrollEdges, setRegionScrollEdges] = useState({
@@ -900,6 +901,31 @@ export function WeatherPill({
     )
   }, [activeRegion, filterText])
 
+  const handleSelectRegion = useCallback(
+    (nextRegion: string) => {
+      if (nextRegion === activeRegion) {
+        setRegionMenuOpen(false)
+        return
+      }
+      const currentKeys = new Set(
+        filteredCities.map((c) => `${c.admin1 ?? ""}-${c.name}`)
+      )
+      const nextList =
+        nextRegion === "热门"
+          ? HOT_CITIES
+          : (CITY_REGIONS.find((g) => g.region === nextRegion)?.cities ??
+            HOT_CITIES)
+      const hasOverlap = nextList.some((c) =>
+        currentKeys.has(`${c.admin1 ?? ""}-${c.name}`)
+      )
+      setCityEnterBaseDelay(hasOverlap ? 0 : 0.135)
+      setActiveRegion(nextRegion)
+      setFilterText("")
+      setRegionMenuOpen(false)
+    },
+    [activeRegion, filteredCities]
+  )
+
   const handleSelectCity = (target: WeatherCity) => {
     onChangeCity(target)
     setRegionMenuOpen(false)
@@ -1006,6 +1032,7 @@ export function WeatherPill({
           setAnchorEl(e.currentTarget)
           setExpanded(true)
         }}
+        data-intro="nav"
         aria-expanded={expanded}
         aria-label={`查看 ${city.name} 天气详情`}
         className="glass-pill inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
@@ -1489,7 +1516,7 @@ export function WeatherPill({
                         )}
                       </SpotlightCard>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="relative z-10 flex items-center gap-1.5">
                         {filterText.trim() ? (
                           <div className="flex h-8 flex-1 items-center justify-between px-1 text-[11px] text-muted-foreground">
                             <span>
@@ -1548,10 +1575,9 @@ export function WeatherPill({
                                         key={region}
                                         type="button"
                                         data-weather-region={region}
-                                        onClick={() => {
-                                          setActiveRegion(region)
-                                          setRegionMenuOpen(false)
-                                        }}
+                                        onClick={() =>
+                                          handleSelectRegion(region)
+                                        }
                                         className={cn(
                                           "relative z-10 inline-flex h-7 shrink-0 items-center rounded-full px-2.5 text-[11.5px] whitespace-nowrap transition-colors",
                                           active
@@ -1564,8 +1590,9 @@ export function WeatherPill({
                                             layoutId="weather-region-rail-pill"
                                             transition={{
                                               type: "spring",
-                                              stiffness: 460,
-                                              damping: 34,
+                                              stiffness: 420,
+                                              damping: 28,
+                                              mass: 0.78,
                                             }}
                                             className="glass-active-pill absolute inset-0 -z-10 rounded-full"
                                           />
@@ -1640,126 +1667,194 @@ export function WeatherPill({
                           defer
                           options={WEATHER_CITY_SCROLLBAR_OPTIONS}
                           className={cn(
-                            "h-full transition-all duration-200",
+                            "-mx-1.5 -mt-1.5 h-[calc(100%+6px)] transition-all duration-200",
                             regionMenuOpen &&
                               "pointer-events-none scale-[0.98] opacity-20 blur-[2px]"
                           )}
                         >
-                          {filteredCities.length === 0 ? (
-                            <div className="flex h-[164px] flex-col items-center justify-center gap-1.5 text-center">
-                              <span className="flex size-8 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground/70">
-                                <MapPinIcon className="size-4" />
-                              </span>
-                              <p className="text-xs text-muted-foreground">
-                                未找到匹配城市
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => setFilterText("")}
-                                className="rounded-full bg-foreground/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-foreground/80 transition-colors hover:bg-foreground/12 hover:text-foreground"
-                              >
-                                清空搜索
-                              </button>
-                            </div>
-                          ) : (
-                            <AnimatePresence mode="wait" initial={false}>
-                              <motion.div
-                                key={
-                                  filterText.trim()
-                                    ? `search-${filterText.trim()}`
-                                    : activeRegion
-                                }
-                                initial={{ opacity: 0, y: 6 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: -4 }}
-                                transition={{
-                                  duration: 0.16,
-                                  ease: LIQUID_EASE,
-                                }}
-                                className="grid grid-cols-2 gap-1.5 pr-1 pb-0.5"
-                              >
-                                {filteredCities.map((item) => {
+                          <div className="relative grid grid-cols-2 gap-1.5 px-1.5 pt-1.5 pr-2.5 pb-1.5">
+                            <AnimatePresence mode="popLayout" initial={false}>
+                              {filteredCities.length === 0 ? (
+                                <motion.div
+                                  key="city-empty"
+                                  layout="position"
+                                  initial={{ opacity: 0, scale: 0.92, y: 8 }}
+                                  animate={{
+                                    opacity: 1,
+                                    scale: 1,
+                                    y: 0,
+                                    transition: {
+                                      duration: 0.2,
+                                      ease: LIQUID_EASE,
+                                    },
+                                  }}
+                                  exit={{
+                                    opacity: 0,
+                                    scale: 0.92,
+                                    transition: {
+                                      duration: 0.12,
+                                      ease: [0.32, 0, 0.67, 0],
+                                    },
+                                  }}
+                                  className="col-span-2 flex h-[164px] flex-col items-center justify-center gap-1.5 text-center"
+                                >
+                                  <span className="flex size-8 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground/70">
+                                    <MapPinIcon className="size-4" />
+                                  </span>
+                                  <p className="text-xs text-muted-foreground">
+                                    未找到匹配城市
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => setFilterText("")}
+                                    className="rounded-full bg-foreground/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-foreground/80 transition-colors hover:bg-foreground/12 hover:text-foreground"
+                                  >
+                                    清空搜索
+                                  </button>
+                                </motion.div>
+                              ) : (
+                                filteredCities.map((item, index) => {
                                   const selected = item.name === city.name
                                   const subLabel =
                                     item.admin1 && item.admin1 !== item.name
                                       ? item.admin1
                                       : item.country || "中国"
+                                  const enterDelay =
+                                    (filterText.trim()
+                                      ? 0
+                                      : cityEnterBaseDelay) +
+                                    Math.min(index, 11) * 0.018
                                   return (
-                                    <SpotlightCard
+                                    <motion.div
                                       key={`${item.admin1 ?? ""}-${item.name}`}
-                                      theme={themeMode}
-                                      spotlightColor={spotlightColor}
-                                      intensity={themeMode === "dark" ? 0.1 : 0.28}
-                                      borderGlow={themeMode === "dark" ? 0.36 : 0.48}
-                                      spotlightSize={150}
-                                      softness={0.85}
-                                      proximity={40}
-                                      className={cn(
-                                        "rounded-xl p-0 transition-transform duration-150",
-                                        selected &&
-                                          "shadow-[0_0_0_1px_color-mix(in_srgb,var(--ring)_42%,var(--glass-border-outer))]"
-                                      )}
-                                      style={
-                                        {
-                                          "--spotlight-card-surface": selected
-                                            ? themeMode === "dark"
-                                              ? "rgba(255, 255, 255, 0.11)"
-                                              : "rgba(255, 255, 255, 0.92)"
-                                            : "var(--glass-card-surface)",
-                                          "--spotlight-card-border":
-                                            "var(--glass-card-border)",
-                                          "--spotlight-card-rim":
-                                            "var(--glass-rim-diagonal)",
-                                          "--spotlight-card-sheen":
-                                            "var(--glass-surface-sheen)",
-                                          "--spotlight-card-shadow": "none",
-                                        } as React.CSSProperties
-                                      }
+                                      layout="position"
+                                      initial={{
+                                        opacity: 0,
+                                        scale: 0.86,
+                                        y: 8,
+                                      }}
+                                      animate={{
+                                        opacity: 1,
+                                        scale: 1,
+                                        y: 0,
+                                        transition: {
+                                          scale: {
+                                            type: "spring",
+                                            stiffness: 420,
+                                            damping: 24,
+                                            mass: 0.78,
+                                            delay: enterDelay,
+                                          },
+                                          y: {
+                                            type: "spring",
+                                            stiffness: 380,
+                                            damping: 26,
+                                            mass: 0.8,
+                                            delay: enterDelay,
+                                          },
+                                          opacity: {
+                                            duration: 0.17,
+                                            ease: [0.22, 1, 0.36, 1],
+                                            delay:
+                                              (filterText.trim()
+                                                ? 0
+                                                : cityEnterBaseDelay) +
+                                              Math.min(index, 11) * 0.014,
+                                          },
+                                        },
+                                      }}
+                                      exit={{
+                                        opacity: 0,
+                                        scale: 0.86,
+                                        transition: {
+                                          duration: 0.13,
+                                          ease: [0.32, 0, 0.67, 0],
+                                        },
+                                      }}
+                                      transition={{
+                                        layout: {
+                                          type: "spring",
+                                          stiffness: 360,
+                                          damping: 28,
+                                          mass: 0.82,
+                                        },
+                                      }}
                                     >
-                                      <motion.button
-                                        type="button"
-                                        whileTap={{ scale: 0.97 }}
-                                        onClick={() => handleSelectCity(item)}
-                                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition-colors"
-                                      >
-                                        <span className="flex min-w-0 flex-col">
-                                          <span
-                                            className={cn(
-                                              "truncate text-[12.5px] leading-tight",
-                                              selected
-                                                ? "font-semibold text-foreground"
-                                                : "font-medium text-foreground/90"
-                                            )}
-                                          >
-                                            {item.name}
-                                          </span>
-                                          <span className="mt-0.5 truncate text-[10.5px] leading-tight text-muted-foreground/75">
-                                            {subLabel}
-                                          </span>
-                                        </span>
-                                        {selected ? (
-                                          <span
-                                            className="flex size-4.5 shrink-0 items-center justify-center rounded-full"
-                                            style={{
-                                              backgroundColor: `color-mix(in srgb, ${spotlightColor} 22%, transparent)`,
-                                              color:
-                                                themeMode === "dark"
-                                                  ? "rgba(255,255,255,0.95)"
-                                                  : "rgba(15,23,42,0.9)",
-                                            }}
-                                          >
-                                            <CheckIcon className="size-2.5 stroke-[2.6]" />
-                                          </span>
-                                        ) : (
-                                          <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground/35 transition-transform duration-150 group-hover:translate-x-0.5" />
+                                      <SpotlightCard
+                                        theme={themeMode}
+                                        spotlightColor={spotlightColor}
+                                        intensity={themeMode === "dark" ? 0.1 : 0.28}
+                                        borderGlow={themeMode === "dark" ? 0.36 : 0.48}
+                                        spotlightSize={150}
+                                        softness={0.85}
+                                        proximity={40}
+                                        className={cn(
+                                          "rounded-xl p-0 transition-transform duration-150",
+                                          selected &&
+                                            "shadow-[0_0_0_1px_color-mix(in_srgb,var(--ring)_42%,var(--glass-border-outer))]"
                                         )}
-                                      </motion.button>
-                                    </SpotlightCard>
+                                        style={
+                                          {
+                                            "--spotlight-card-surface": selected
+                                              ? themeMode === "dark"
+                                                ? "rgba(255, 255, 255, 0.11)"
+                                                : "rgba(255, 255, 255, 0.92)"
+                                              : "var(--glass-card-surface)",
+                                            "--spotlight-card-border":
+                                              "var(--glass-card-border)",
+                                            "--spotlight-card-rim":
+                                              "var(--glass-rim-diagonal)",
+                                            "--spotlight-card-sheen":
+                                              "var(--glass-surface-sheen)",
+                                            "--spotlight-card-shadow": "none",
+                                          } as React.CSSProperties
+                                        }
+                                      >
+                                        <motion.button
+                                          type="button"
+                                          whileTap={{ scale: 0.97 }}
+                                          onClick={() => handleSelectCity(item)}
+                                          className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition-colors"
+                                        >
+                                          <span className="flex min-w-0 flex-col">
+                                            <span
+                                              className={cn(
+                                                "truncate text-[12.5px] leading-tight",
+                                                selected
+                                                  ? "font-semibold text-foreground"
+                                                  : "font-medium text-foreground/90"
+                                              )}
+                                            >
+                                              {item.name}
+                                            </span>
+                                            <span className="mt-0.5 truncate text-[10.5px] leading-tight text-muted-foreground/75">
+                                              {subLabel}
+                                            </span>
+                                          </span>
+                                          {selected ? (
+                                            <span
+                                              className="flex size-4.5 shrink-0 items-center justify-center rounded-full"
+                                              style={{
+                                                backgroundColor: `color-mix(in srgb, ${spotlightColor} 22%, transparent)`,
+                                                color:
+                                                  themeMode === "dark"
+                                                    ? "rgba(255,255,255,0.95)"
+                                                    : "rgba(15,23,42,0.9)",
+                                              }}
+                                            >
+                                              <CheckIcon className="size-2.5 stroke-[2.6]" />
+                                            </span>
+                                          ) : (
+                                            <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground/35 transition-transform duration-150 group-hover:translate-x-0.5" />
+                                          )}
+                                        </motion.button>
+                                      </SpotlightCard>
+                                    </motion.div>
                                   )
-                                })}
-                              </motion.div>
+                                })
+                              )}
                             </AnimatePresence>
-                          )}
+                          </div>
                         </OverlayScrollbarsComponent>
 
                         <AnimatePresence>
@@ -1832,11 +1927,9 @@ export function WeatherPill({
                                       >
                                         <button
                                           type="button"
-                                          onClick={() => {
-                                            setActiveRegion(region)
-                                            setFilterText("")
-                                            setRegionMenuOpen(false)
-                                          }}
+                                          onClick={() =>
+                                            handleSelectRegion(region)
+                                          }
                                           className={cn(
                                             "flex w-full items-center justify-center rounded-lg px-2 py-1.5 text-center text-xs transition-colors",
                                             active

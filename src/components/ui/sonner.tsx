@@ -34,6 +34,8 @@ const Toaster = ({ theme = "dark", ...props }: ToasterProps) => {
           toast:
             "cn-toast backdrop-blur-2xl shadow-lg border border-border/80",
           closeButton: "cn-toast-close",
+          actionButton:
+            "!rounded-lg !bg-foreground !text-background hover:!opacity-90 !font-medium !px-2.5 !py-1 !text-xs transition-opacity",
         },
       }}
       {...props}

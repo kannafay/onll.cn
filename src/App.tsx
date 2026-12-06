@@ -4,11 +4,17 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
 import {
   CommandIcon,
+  DownloadIcon,
   NotebookPenIcon,
+  RotateCcwIcon,
   ShieldCheckIcon,
+  TriangleAlertIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 import Aurora from "@/components/Aurora"
+import ColorBends from "@/components/ColorBends"
+import DotGrid from "@/components/DotGrid"
+import GradientASCII from "@/components/GradientASCII"
 import { gsap, useGSAP } from "@/lib/gsap"
 import {
   BookmarkDialog,
@@ -22,18 +28,27 @@ import { SearchBar } from "@/components/startpage/SearchBar"
 import { ThemeModePopover } from "@/components/startpage/ThemeModePopover"
 import { ThemeSettingsPopover } from "@/components/startpage/ThemeSettingsPopover"
 import { WeatherPill } from "@/components/startpage/WeatherPill"
+import { MorphSurface } from "@/components/ui/morph-surface"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import {
   AURORA_PRESETS,
+  BACKGROUND_PRESETS_MAP,
+  BACKGROUND_STYLES,
+  COLOR_BENDS_PRESETS,
   DEFAULT_BOOKMARKS,
   DEFAULT_GROUPS,
   DEFAULT_NOTES,
   DEFAULT_THEME,
   DEFAULT_TODOS,
   DEFAULT_WEATHER_CITY,
+  DOT_GRID_PRESETS,
+  GRADIENT_ASCII_PRESETS,
   SEARCH_ENGINES,
   STORAGE_KEYS,
+  getActiveBackgroundPreset,
+  getActiveBackgroundType,
+  patchBackgroundPreset,
 } from "@/data/presets"
 import { useLocalStorage } from "@/hooks/useLocalStorage"
 import {
@@ -65,36 +80,92 @@ const SCROLLBAR_OPTIONS = {
   },
 }
 
-const AURORA_INTENSITY_CONFIG: Record<
+const BACKGROUND_INTENSITY_CONFIG: Record<
   AuroraIntensity,
   {
-    darkBrightness: number
-    lightBrightness: number
-    height: number
-    opacity: number
-    glow: number
+    colorBends: {
+      darkIntensity: number
+      lightIntensity: number
+      opacity: number
+    }
+    aurora: {
+      darkBrightness: number
+      lightBrightness: number
+      height: number
+      opacity: number
+      glow: number
+    }
+    dotGrid: {
+      darkOpacity: number
+      lightOpacity: number
+      glow: number
+      ambientWave: number
+    }
+    gradientAscii: {
+      glyphOpacity: number
+      gradientOpacity: number
+      glow: number
+      layerOpacity: number
+    }
+    ambientGlow: {
+      darkOpacity: number
+      lightOpacity: number
+    }
   }
 > = {
   subtle: {
-    darkBrightness: 0.34,
-    lightBrightness: 0.42,
-    height: 0.27,
-    opacity: 0.58,
-    glow: 0.32,
+    colorBends: { darkIntensity: 0.62, lightIntensity: 0.68, opacity: 0.54 },
+    aurora: {
+      darkBrightness: 0.42,
+      lightBrightness: 0.48,
+      height: 0.34,
+      opacity: 0.62,
+      glow: 0.36,
+    },
+    dotGrid: { darkOpacity: 0.42, lightOpacity: 0.36, glow: 0.28, ambientWave: 0.16 },
+    gradientAscii: {
+      glyphOpacity: 0.54,
+      gradientOpacity: 0.14,
+      glow: 0.22,
+      layerOpacity: 0.68,
+    },
+    ambientGlow: { darkOpacity: 0.18, lightOpacity: 0.16 },
   },
   soft: {
-    darkBrightness: 0.5,
-    lightBrightness: 0.56,
-    height: 0.34,
-    opacity: 0.72,
-    glow: 0.44,
+    colorBends: { darkIntensity: 0.96, lightIntensity: 0.9, opacity: 0.76 },
+    aurora: {
+      darkBrightness: 0.66,
+      lightBrightness: 0.68,
+      height: 0.44,
+      opacity: 0.78,
+      glow: 0.5,
+    },
+    dotGrid: { darkOpacity: 0.68, lightOpacity: 0.56, glow: 0.48, ambientWave: 0.28 },
+    gradientAscii: {
+      glyphOpacity: 0.76,
+      gradientOpacity: 0.24,
+      glow: 0.42,
+      layerOpacity: 0.86,
+    },
+    ambientGlow: { darkOpacity: 0.26, lightOpacity: 0.23 },
   },
   vivid: {
-    darkBrightness: 0.74,
-    lightBrightness: 0.76,
-    height: 0.44,
-    opacity: 0.86,
-    glow: 0.56,
+    colorBends: { darkIntensity: 1.36, lightIntensity: 1.14, opacity: 0.94 },
+    aurora: {
+      darkBrightness: 0.94,
+      lightBrightness: 0.9,
+      height: 0.56,
+      opacity: 0.92,
+      glow: 0.66,
+    },
+    dotGrid: { darkOpacity: 0.92, lightOpacity: 0.78, glow: 0.76, ambientWave: 0.42 },
+    gradientAscii: {
+      glyphOpacity: 0.96,
+      gradientOpacity: 0.38,
+      glow: 0.68,
+      layerOpacity: 1,
+    },
+    ambientGlow: { darkOpacity: 0.36, lightOpacity: 0.3 },
   },
 }
 
@@ -152,6 +223,9 @@ export function App() {
   const [groupDialogAnchor, setGroupDialogAnchor] =
     useState<HTMLElement | null>(null)
   const [editingGroup, setEditingGroup] = useState<BookmarkGroup | null>(null)
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
+  const [resetConfirmAnchor, setResetConfirmAnchor] =
+    useState<HTMLElement | null>(null)
   const commandBtnRef = useRef<HTMLButtonElement>(null)
   const notesBtnRef = useRef<HTMLButtonElement>(null)
   const [playOpeningIntro] = useState<boolean>(() => {
@@ -163,20 +237,39 @@ export function App() {
   const appRootRef = useRef<HTMLDivElement>(null)
   const themeRef = useRef<ThemeSettings>(theme)
   const themeSwitchTokenRef = useRef(0)
+  const auroraClockRef = useRef<number>(theme.pausedTime?.aurora ?? 0)
+  const colorBendsClockRef = useRef<number>(
+    theme.pausedTime?.["color-bends"] ?? 6
+  )
+  const dotGridClockRef = useRef<number>(theme.pausedTime?.["dot-grid"] ?? 0)
+  const gradientAsciiClockRef = useRef<number>(
+    theme.pausedTime?.["gradient-ascii"] ?? 0
+  )
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     getSystemPrefersDark()
   )
 
   const themePreference = getThemePreference(theme)
   const themeSchedule = getThemeSchedule(theme)
-  const activePreset =
-    AURORA_PRESETS.find((preset) => preset.id === theme.auroraPresetId) ??
-    AURORA_PRESETS[0]
-  const intensity =
-    AURORA_INTENSITY_CONFIG[theme.auroraIntensity ?? "soft"] ??
-    AURORA_INTENSITY_CONFIG.soft
-  const auroraStops =
+  const backgroundType = getActiveBackgroundType(theme)
+  const activePreset = getActiveBackgroundPreset(theme)
+  const bgIntensity =
+    BACKGROUND_INTENSITY_CONFIG[theme.auroraIntensity ?? "soft"] ??
+    BACKGROUND_INTENSITY_CONFIG.soft
+  const pointerStrength = Math.min(
+    100,
+    Math.max(0, Math.round(theme.pointerStrength ?? 55))
+  )
+  const pointerFactor = pointerStrength / 55
+  const pointerEnabled = pointerStrength > 0
+  const activeStops =
     theme.mode === "dark" ? activePreset.darkStops : activePreset.lightStops
+  const allBackgroundPresets = [
+    ...COLOR_BENDS_PRESETS,
+    ...AURORA_PRESETS,
+    ...DOT_GRID_PRESETS,
+    ...GRADIENT_ASCII_PRESETS,
+  ]
 
   useLayoutEffect(() => {
     themeRef.current = theme
@@ -192,10 +285,30 @@ export function App() {
       onSyncCommit?: () => void
     ) => {
       const prev = themeRef.current
-      const next =
+      let next =
         typeof updater === "function"
           ? (updater as (p: ThemeSettings) => ThemeSettings)(prev)
           : updater
+
+      if (next.auroraPaused && !prev.auroraPaused) {
+        const activeBg = getActiveBackgroundType(next)
+        const rawTime =
+          activeBg === "color-bends"
+            ? colorBendsClockRef.current
+            : activeBg === "aurora"
+              ? auroraClockRef.current
+              : activeBg === "dot-grid"
+                ? dotGridClockRef.current
+                : gradientAsciiClockRef.current
+        const snapshotTime = Number(rawTime.toFixed(3))
+        next = {
+          ...next,
+          pausedTime: {
+            ...next.pausedTime,
+            [activeBg]: snapshotTime,
+          },
+        }
+      }
 
       if (next.mode === prev.mode) {
         setTheme(next)
@@ -301,99 +414,139 @@ export function App() {
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
       if (!playOpeningIntro || reduceMotion) {
         root.setAttribute("data-intro-phase", "done")
-        gsap.set("[data-intro]", { clearProps: "opacity,transform,clipPath" })
+        gsap.set("[data-intro]", {
+          clearProps: "opacity,transform,clipPath",
+        })
+        gsap.set("[data-intro-wake]", { opacity: 0 })
         return
       }
 
       const tl = gsap.timeline({
-        defaults: { ease: "power3.out" },
+        defaults: { ease: "power3.out", force3D: false },
         onComplete: () => {
           root.setAttribute("data-intro-phase", "done")
-          gsap.set("[data-intro]", { clearProps: "opacity,transform,clipPath" })
+          gsap.set("[data-intro]", {
+            clearProps: "opacity,transform,clipPath",
+          })
+          gsap.set("[data-intro-wake]", { opacity: 0 })
         },
       })
 
       tl.fromTo(
-        '[data-intro="bg-glow"]',
-        { opacity: 0 },
+        '[data-intro="bg-stage"]',
+        {
+          opacity: 0,
+          scale: 1.045,
+        },
         {
           opacity: 1,
-          duration: 1.25,
+          duration: 0.76,
           ease: "power2.out",
+          force3D: true,
         },
-        0.02
+        0
       )
+        .to(
+          '[data-intro="bg-stage"]',
+          {
+            scale: 1,
+            duration: 0.96,
+            ease: "power3.out",
+            force3D: true,
+            clearProps: "transform",
+          },
+          0
+        )
+        .fromTo(
+          "[data-intro-wake]",
+          { opacity: 0.72 },
+          {
+            opacity: 0,
+            duration: 0.92,
+            ease: "power3.out",
+          },
+          0
+        )
+        .fromTo(
+          '[data-intro="bg-glow"]',
+          { opacity: 0 },
+          {
+            opacity: 1,
+            duration: 0.86,
+            ease: "power2.out",
+          },
+          0.08
+        )
         .fromTo(
           '[data-intro="nav"]',
-        { opacity: 0, y: -14 },
-        {
-          opacity: 1,
-          y: 0,
-          duration: 0.72,
-          clearProps: "transform",
-        },
-        0.1
-      )
+          { opacity: 0, y: -10 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.46,
+            clearProps: "transform",
+          },
+          0.04
+        )
         .fromTo(
           '[data-intro="clock-digits"]',
           {
             opacity: 0.01,
-            y: 34,
+            y: 22,
             clipPath: "inset(0% 0% 100% 0%)",
           },
           {
             opacity: 1,
             y: 0,
             clipPath: "inset(-20% -15% -20% -15%)",
-            duration: 0.88,
+            duration: 0.56,
             clearProps: "clipPath,transform",
           },
-          0.24
+          0.1
         )
         .fromTo(
           '[data-intro="clock-meta"]',
-          { opacity: 0, y: 12 },
-          {
-            opacity: 1,
-            y: 0,
-            duration: 0.7,
-            clearProps: "transform",
-          },
-          0.38
-        )
-        .fromTo(
-          '[data-intro="search-bar"]',
-          { opacity: 0, y: 22, scale: 0.968 },
-          {
-            opacity: 1,
-            y: 0,
-            scale: 1,
-            duration: 0.82,
-            clearProps: "transform",
-          },
-          0.46
-        )
-        .fromTo(
-          '[data-intro="search-hints"]',
           { opacity: 0, y: 8 },
           {
             opacity: 1,
             y: 0,
-            duration: 0.62,
+            duration: 0.44,
             clearProps: "transform",
           },
-          0.6
+          0.19
         )
         .fromTo(
-          '[data-intro="bm-toolbar"]',
-          { opacity: 0, y: 18 },
+          '[data-intro="search-bar"]',
+          { opacity: 0, y: 14 },
           {
             opacity: 1,
             y: 0,
-            duration: 0.74,
+            duration: 0.52,
             clearProps: "transform",
           },
-          0.66
+          0.23
+        )
+        .fromTo(
+          '[data-intro="search-hints"]',
+          { opacity: 0, y: 6 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.4,
+            clearProps: "transform",
+          },
+          0.32
+        )
+        .fromTo(
+          '[data-intro="bm-toolbar"]',
+          { opacity: 0, y: 12 },
+          {
+            opacity: 1,
+            y: 0,
+            duration: 0.46,
+            clearProps: "transform",
+          },
+          0.35
         )
 
       const sheenEl = root.querySelector("[data-intro-sheen]")
@@ -401,18 +554,18 @@ export function App() {
         tl.fromTo(
           sheenEl,
           { xPercent: -120, opacity: 0 },
-          { xPercent: 420, duration: 0.96, ease: "power2.inOut" },
-          0.56
+          { xPercent: 420, duration: 0.64, ease: "power2.inOut", force3D: true },
+          0.29
         ).to(
           sheenEl,
           {
             keyframes: [
-              { opacity: 0.9, duration: 0.28, ease: "power1.out" },
-              { opacity: 0.55, duration: 0.38, ease: "none" },
-              { opacity: 0, duration: 0.3, ease: "power1.in" },
+              { opacity: 0.9, duration: 0.18, ease: "power1.out" },
+              { opacity: 0.55, duration: 0.25, ease: "none" },
+              { opacity: 0, duration: 0.21, ease: "power1.in" },
             ],
           },
-          0.56
+          0.29
         )
       }
 
@@ -432,15 +585,14 @@ export function App() {
         rows.forEach((rowCards, rowIndex) => {
           tl.fromTo(
             rowCards,
-            { opacity: 0, y: 22, scale: 0.98 },
+            { opacity: 0, y: 14 },
             {
               opacity: 1,
               y: 0,
-              scale: 1,
-              duration: 0.74,
+              duration: 0.48,
               clearProps: "transform",
             },
-            0.78 + rowIndex * 0.11
+            0.42 + rowIndex * 0.065
           )
         })
       }
@@ -451,16 +603,16 @@ export function App() {
         {
           opacity: 1,
           y: 0,
-          duration: 0.64,
+          duration: 0.4,
           clearProps: "transform",
         },
-        1.22
+        0.68
       ).call(
         () => {
           root.setAttribute("data-intro-phase", "done")
         },
         undefined,
-        1.55
+        0.95
       )
     },
     { scope: appRootRef }
@@ -649,6 +801,24 @@ export function App() {
     [setGroups]
   )
 
+  const handleReorderBookmarks = useCallback(
+    (activeId: string, overId: string) => {
+      if (activeId === overId) return
+      setBookmarks((prev) => {
+        const oldIndex = prev.findIndex((b) => b.id === activeId)
+        const newIndex = prev.findIndex((b) => b.id === overId)
+        if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) {
+          return prev
+        }
+        const copy = [...prev]
+        const [moved] = copy.splice(oldIndex, 1)
+        copy.splice(newIndex, 0, moved)
+        return copy
+      })
+    },
+    [setBookmarks]
+  )
+
   const handleDeleteGroup = (group: BookmarkGroup) => {
     const fallbackGroup = groups.find((g) => g.id !== group.id)
     if (!fallbackGroup) return
@@ -740,7 +910,8 @@ export function App() {
   }
 
   const handleResetDefaults = () => {
-    setTheme(DEFAULT_THEME)
+    setResetConfirmOpen(false)
+    handleChangeTheme(DEFAULT_THEME)
     setEngineId(SEARCH_ENGINES[0].id)
     setGroups(DEFAULT_GROUPS)
     setBookmarks(DEFAULT_BOOKMARKS)
@@ -764,61 +935,212 @@ export function App() {
             className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
             aria-hidden="true"
           >
-            <div data-intro="bg-glow" className="absolute inset-0">
-              {AURORA_PRESETS.map((preset) => {
-                const stops =
-                  theme.mode === "dark" ? preset.darkStops : preset.lightStops
-                const isActive = preset.id === activePreset.id
-                return (
-                  <div
-                    key={preset.id}
-                    className="absolute inset-0 transition-opacity duration-500 ease-out"
+            <div data-intro="bg-stage" className="absolute inset-0 origin-center">
+              <div data-intro="bg-glow" className="absolute inset-0">
+                {allBackgroundPresets.map((preset) => {
+                  const stops =
+                    theme.mode === "dark" ? preset.darkStops : preset.lightStops
+                  const isActive = preset.id === activePreset.id
+                  const cLeft =
+                    stops.length >= 2 && backgroundType === "dot-grid"
+                      ? stops[1]
+                      : stops[0]
+                  const cRight = stops[2] ?? stops[1] ?? stops[0]
+                  return (
+                    <div
+                      key={preset.id}
+                      className="absolute inset-0 transition-opacity duration-1000 ease-out"
+                      style={{
+                        opacity: isActive
+                          ? theme.mode === "dark"
+                            ? bgIntensity.ambientGlow.darkOpacity
+                            : bgIntensity.ambientGlow.lightOpacity
+                          : 0,
+                        background: `radial-gradient(ellipse 95% 52% at 24% -8%, ${cLeft} 0%, transparent 62%), radial-gradient(ellipse 85% 48% at 78% -6%, ${cRight} 0%, transparent 60%)`,
+                      }}
+                    />
+                  )
+                })}
+              </div>
+              <AnimatePresence initial={false}>
+                {backgroundType === "color-bends" && (
+                  <motion.div
+                    key="bg-color-bends"
+                    initial={{ opacity: 0, scale: 1.03 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.985 }}
+                    transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute inset-0"
+                  >
+                    <ColorBends
+                      colors={activeStops}
+                      rotation={38}
+                      autoRotate={1.4}
+                      speed={0.18}
+                      initialTime={theme.pausedTime?.["color-bends"] ?? 6}
+                      clockRef={colorBendsClockRef}
+                      scale={1.08}
+                      frequency={1.05}
+                      warpStrength={1}
+                      mouseInfluence={0.32 * pointerFactor}
+                      parallax={0.2 * pointerFactor}
+                      noise={0.04}
+                      iterations={2}
+                      bandWidth={5.5}
+                      intensity={
+                        theme.mode === "dark"
+                          ? bgIntensity.colorBends.darkIntensity
+                          : bgIntensity.colorBends.lightIntensity
+                      }
+                      opacity={bgIntensity.colorBends.opacity}
+                      lightMode={theme.mode === "light"}
+                      paused={theme.auroraPaused}
+                      transparent
+                      dpr={1}
+                    />
+                  </motion.div>
+                )}
+                {backgroundType === "aurora" && (
+                  <motion.div
+                    key="bg-aurora"
+                    initial={{ opacity: 0, scale: 1.03 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.985 }}
+                    transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute inset-0"
+                  >
+                    <Aurora
+                      colorStops={activeStops}
+                      amplitude={0.82}
+                      blend={0.65}
+                      speed={0.45}
+                      initialTime={theme.pausedTime?.aurora ?? 0}
+                      clockRef={auroraClockRef}
+                      height={bgIntensity.aurora.height}
+                      layers={2}
+                      glow={bgIntensity.aurora.glow}
+                      opacity={bgIntensity.aurora.opacity}
+                      brightness={
+                        theme.mode === "dark"
+                          ? bgIntensity.aurora.darkBrightness
+                          : bgIntensity.aurora.lightBrightness
+                      }
+                      lightMode={theme.mode === "light"}
+                      paused={theme.auroraPaused}
+                      intro={false}
+                      dpr={1}
+                      mouseInteraction={pointerEnabled}
+                      mouseStrength={0.72 * pointerFactor}
+                    />
+                  </motion.div>
+                )}
+                {backgroundType === "dot-grid" && (
+                  <motion.div
+                    key="bg-dot-grid"
+                    initial={{ opacity: 0, scale: 1.03 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.985 }}
+                    transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute inset-0"
+                  >
+                    <DotGrid
+                      dotSize={4.2}
+                      gap={24}
+                      baseColor={activeStops[0]}
+                      activeColor={activeStops[1] ?? activePreset.spotlight}
+                      proximity={85 + 50 * pointerFactor}
+                      strength={0.58 * pointerFactor}
+                      bounce={0.52}
+                      tension={0.38}
+                      returnDuration={0.95}
+                      swell={0.62 * Math.min(1.8, 0.25 + 0.75 * pointerFactor)}
+                      stretch={0.38 * Math.min(1.8, 0.25 + 0.75 * pointerFactor)}
+                      glow={bgIntensity.dotGrid.glow}
+                      fade={0.35}
+                      opacity={
+                        theme.mode === "dark"
+                          ? bgIntensity.dotGrid.darkOpacity
+                          : bgIntensity.dotGrid.lightOpacity
+                      }
+                      ambientWave={bgIntensity.dotGrid.ambientWave}
+                      initialTime={theme.pausedTime?.["dot-grid"] ?? 0}
+                      clockRef={dotGridClockRef}
+                      intro={false}
+                      mouseInteraction={pointerEnabled}
+                      clickShock={false}
+                      paused={theme.auroraPaused}
+                      dpr={1}
+                    />
+                  </motion.div>
+                )}
+                {backgroundType === "gradient-ascii" && (
+                  <motion.div
+                    key="bg-gradient-ascii"
+                    initial={{ opacity: 0, scale: 1.03 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.985 }}
+                    transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute inset-0"
                     style={{
-                      opacity: isActive
-                        ? theme.mode === "dark"
-                          ? 0.42
-                          : 0.32
-                        : 0,
-                      background: `radial-gradient(ellipse 95% 52% at 24% -8%, ${stops[0]} 0%, transparent 62%), radial-gradient(ellipse 85% 48% at 78% -6%, ${stops[2] ?? stops[1]} 0%, transparent 60%)`,
+                      opacity: bgIntensity.gradientAscii.layerOpacity,
+                      transition: "opacity 400ms ease",
                     }}
-                  />
-                )
-              })}
+                  >
+                    <GradientASCII
+                      colors={activeStops}
+                      shape="horizon"
+                      cellSize={18}
+                      density={0.78}
+                      glyphOpacity={
+                        theme.mode === "light"
+                          ? bgIntensity.gradientAscii.glyphOpacity * 0.62
+                          : bgIntensity.gradientAscii.glyphOpacity
+                      }
+                      glow={bgIntensity.gradientAscii.glow}
+                      gradientOpacity={bgIntensity.gradientAscii.gradientOpacity}
+                      depthOfField={0.35}
+                      flicker={0.12}
+                      softness={0.55}
+                      scale={1.08}
+                      flow={0.85}
+                      speed={0.42}
+                      grain={0.05}
+                      mouseInteraction={pointerEnabled}
+                      scrambleRadius={0.055 + 0.08 * pointerFactor}
+                      clickEffect="none"
+                      intro={false}
+                      lightMode={theme.mode === "light"}
+                      paused={theme.auroraPaused}
+                      initialTime={theme.pausedTime?.["gradient-ascii"] ?? 0}
+                      clockRef={gradientAsciiClockRef}
+                      dpr={1}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-            <Aurora
-              colorStops={auroraStops}
-              amplitude={0.82}
-              blend={0.65}
-              speed={0.45}
-              height={intensity.height}
-              layers={2}
-              glow={intensity.glow}
-              opacity={intensity.opacity}
-              brightness={
-                theme.mode === "dark"
-                  ? intensity.darkBrightness
-                  : intensity.lightBrightness
-              }
-              lightMode={theme.mode === "light"}
-              paused={theme.auroraPaused}
-              intro={playOpeningIntro}
-              dpr={1}
-              mouseInteraction
-            />
             <div
-              className="absolute inset-0"
+              data-intro-wake
+              className="pointer-events-none absolute inset-0"
               style={{
-                opacity: theme.mode === "dark" ? 1 : 0,
-                background:
-                  "linear-gradient(180deg, rgba(6, 8, 15, 0.24) 0%, rgba(6, 8, 15, 0.48) 38%, rgba(6, 8, 15, 0.92) 76%, #06080f 100%)",
+                opacity: 0,
+                backgroundColor: theme.mode === "dark" ? "#06080f" : "#eef2f8",
               }}
             />
             <div
-              className="absolute inset-0"
+              className="absolute inset-0 transition-opacity duration-1000"
+              style={{
+                opacity: theme.mode === "dark" ? 1 : 0,
+                background:
+                  "radial-gradient(ellipse 92% 84% at 50% 42%, rgba(6, 8, 15, 0.14) 0%, rgba(6, 8, 15, 0.38) 56%, rgba(6, 8, 15, 0.74) 100%)",
+              }}
+            />
+            <div
+              className="absolute inset-0 transition-opacity duration-1000"
               style={{
                 opacity: theme.mode === "light" ? 1 : 0,
                 background:
-                  "linear-gradient(180deg, rgba(238, 242, 248, 0.14) 0%, rgba(238, 242, 248, 0.42) 42%, rgba(238, 242, 248, 0.92) 78%, #eef2f8 100%)",
+                  "radial-gradient(ellipse 92% 84% at 50% 42%, rgba(238, 242, 248, 0.1) 0%, rgba(238, 242, 248, 0.3) 58%, rgba(238, 242, 248, 0.62) 100%)",
               }}
             />
             <div
@@ -834,7 +1156,6 @@ export function App() {
           >
             <div className="flex min-h-svh flex-col overflow-x-clip">
               <nav
-                data-intro="nav"
                 aria-label="顶部工具栏"
                 className="relative z-30 mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-4 pt-4 sm:px-6 sm:pt-5"
               >
@@ -850,6 +1171,7 @@ export function App() {
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               ref={commandBtnRef}
+              data-intro="nav"
               type="button"
               onClick={(e) => {
                 setCommandAnchor(e.currentTarget)
@@ -867,6 +1189,7 @@ export function App() {
 
             <button
               ref={notesBtnRef}
+              data-intro="nav"
               type="button"
               onClick={(e) => {
                 setNotesAnchor(e.currentTarget)
@@ -925,7 +1248,10 @@ export function App() {
               onChangeTheme={handleChangeTheme}
               onExport={handleExport}
               onImport={handleImport}
-              onResetDefaults={handleResetDefaults}
+              onRequestReset={(anchor) => {
+                setResetConfirmAnchor(anchor ?? null)
+                setResetConfirmOpen(true)
+              }}
             />
           </div>
           </nav>
@@ -964,6 +1290,7 @@ export function App() {
             onEditGroup={handleOpenEditGroup}
             onDeleteGroup={handleDeleteGroup}
             onReorderGroups={handleReorderGroups}
+            onReorderBookmarks={handleReorderBookmarks}
             onCreateBookmark={handleOpenCreateBookmark}
             onEditBookmark={handleOpenEditBookmark}
             onDeleteBookmark={handleDeleteBookmark}
@@ -1034,6 +1361,7 @@ export function App() {
           groups={groups}
           activeEngineId={engineId}
           themeMode={theme.mode}
+          backgroundType={backgroundType}
           spotlightColor={activePreset.spotlight}
           onSelectEngine={(id) => {
             setEngineId(id)
@@ -1050,10 +1378,26 @@ export function App() {
               }
             })
           }
-          onSelectAuroraPreset={(presetId) => {
-            setTheme((prev) => ({ ...prev, auroraPresetId: presetId }))
-            const preset = AURORA_PRESETS.find((p) => p.id === presetId)
-            if (preset) toast.success(`已切换极光配色：${preset.name}`)
+          onSelectBackgroundTheme={(nextBgType, presetId) => {
+            setTheme((prev) => {
+              const base = { ...prev, backgroundType: nextBgType }
+              return presetId
+                ? patchBackgroundPreset(base, nextBgType, presetId)
+                : base
+            })
+            const styleMeta = BACKGROUND_STYLES.find((s) => s.id === nextBgType)
+            if (presetId) {
+              const preset = BACKGROUND_PRESETS_MAP[nextBgType].find(
+                (p) => p.id === presetId
+              )
+              if (preset) {
+                toast.success(
+                  `已切换 ${styleMeta?.name ?? "背景"} · ${preset.name}`
+                )
+              }
+            } else if (styleMeta) {
+              toast.success(`已切换背景风格：${styleMeta.name}`)
+            }
           }}
           onOpenNotesDrawer={() => {
             setNotesAnchor(notesBtnRef.current)
@@ -1078,6 +1422,75 @@ export function App() {
           onChangeTodos={setTodos}
           onChangeNotes={setNotes}
         />
+
+        <MorphSurface
+          open={resetConfirmOpen}
+          onOpenChange={setResetConfirmOpen}
+          anchorEl={resetConfirmAnchor}
+          placement="center"
+          maxWidth={380}
+          targetRadius={22}
+          backdrop
+          showCloseButton
+          themeMode={theme.mode}
+          ariaLabel="确认恢复默认设置"
+          contentClassName="flex flex-col gap-4 p-5"
+        >
+          <span
+            aria-hidden="true"
+            data-morph-fade
+            className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-24 opacity-28"
+            style={{
+              background:
+                "radial-gradient(ellipse 80% 100% at 30% 0%, rgba(244, 63, 94, 0.28) 0%, transparent 72%)",
+            }}
+          />
+          <div data-morph-stagger className="flex items-start gap-3 pr-7">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/12 text-rose-500 dark:text-rose-400">
+              <TriangleAlertIcon className="size-4.5" />
+            </span>
+            <div className="flex flex-col gap-1">
+              <h2 className="text-[15px] font-semibold text-foreground">
+                恢复默认设置？
+              </h2>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                此操作将重置所有自定义书签、分组、便签待办、搜索引擎与背景主题配置，恢复至初始状态。
+              </p>
+            </div>
+          </div>
+
+          <div
+            data-morph-stagger
+            className="flex items-center justify-between gap-2 border-t border-border/45 pt-3.5"
+          >
+            <button
+              type="button"
+              onClick={handleExport}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border/65 bg-foreground/[0.04] px-3 text-xs font-medium text-foreground/85 transition-colors hover:bg-foreground/[0.09] hover:text-foreground"
+            >
+              <DownloadIcon className="size-3.5" />
+              <span>先导出备份</span>
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setResetConfirmOpen(false)}
+                className="inline-flex h-8 items-center justify-center rounded-full border border-border/65 bg-foreground/[0.04] px-3.5 text-xs font-medium text-foreground/85 transition-colors hover:bg-foreground/[0.09] hover:text-foreground"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={handleResetDefaults}
+                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-rose-500 px-3.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-rose-600 active:scale-[0.97]"
+              >
+                <RotateCcwIcon className="size-3.5" />
+                <span>确认重置</span>
+              </button>
+            </div>
+          </div>
+        </MorphSurface>
 
           <Toaster theme={theme.mode} position="bottom-center" />
         </div>

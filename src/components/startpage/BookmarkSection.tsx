@@ -3,13 +3,19 @@ import { AnimatePresence, LayoutGroup, motion } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
 import {
   DndContext,
+  DragOverlay,
   KeyboardSensor,
   PointerSensor,
   closestCenter,
+  defaultDropAnimationSideEffects,
   useSensor,
   useSensors,
 } from "@dnd-kit/core"
-import type { DragEndEvent } from "@dnd-kit/core"
+import type {
+  DragEndEvent,
+  DragStartEvent,
+  DropAnimation,
+} from "@dnd-kit/core"
 import {
   restrictToParentElement,
   restrictToVerticalAxis,
@@ -17,6 +23,7 @@ import {
 import {
   SortableContext,
   arrayMove,
+  rectSortingStrategy,
   sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
@@ -60,6 +67,18 @@ const MANAGE_SCROLLBAR_OPTIONS = {
   },
 }
 
+const BOOKMARK_DROP_ANIMATION: DropAnimation = {
+  duration: 210,
+  easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+  sideEffects: defaultDropAnimationSideEffects({
+    styles: {
+      active: {
+        opacity: "0.35",
+      },
+    },
+  }),
+}
+
 interface BookmarkSectionProps {
   groups: BookmarkGroup[]
   bookmarks: BookmarkItem[]
@@ -71,6 +90,7 @@ interface BookmarkSectionProps {
   onEditGroup: (group: BookmarkGroup, anchorEl?: HTMLElement | null) => void
   onDeleteGroup: (group: BookmarkGroup) => void
   onReorderGroups: (nextGroups: BookmarkGroup[]) => void
+  onReorderBookmarks: (activeId: string, overId: string) => void
   onCreateBookmark: (groupId?: string, anchorEl?: HTMLElement | null) => void
   onEditBookmark: (bookmark: BookmarkItem, anchorEl?: HTMLElement | null) => void
   onDeleteBookmark: (bookmark: BookmarkItem) => void
@@ -98,14 +118,9 @@ function SiteFavicon({
     const tint = iconColor || PRESET_ICON_COLORS[0].value
     return (
       <span className="relative flex size-8 shrink-0 items-center justify-center sm:size-9">
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0.5 rounded-full opacity-18 blur-[8px] transition-opacity duration-200 group-hover/card:opacity-30"
-          style={{ backgroundColor: tint }}
-        />
         <BookmarkPresetIconGraphic
           iconId={icon}
-          className="relative size-7 stroke-[1.75] sm:size-[30px]"
+          className="relative size-7 stroke-[1.75] sm:size-8"
           style={{ color: tint }}
         />
       </span>
@@ -133,8 +148,45 @@ function SiteFavicon({
       src={faviconUrl}
       initial={initial}
       className="size-8 sm:size-9"
-      imgClassName="size-7.5 sm:size-8"
+      imgClassName="size-8 sm:size-9"
     />
+  )
+}
+
+function TruncatedText({
+  text,
+  className,
+  side = "top",
+}: {
+  text: string
+  className?: string
+  side?: "top" | "bottom"
+}) {
+  const textRef = useRef<HTMLSpanElement>(null)
+  const [truncated, setTruncated] = useState(false)
+
+  useLayoutEffect(() => {
+    const el = textRef.current
+    if (!el) return
+    const measure = () => {
+      const next = el.scrollWidth > el.clientWidth + 0.5
+      setTruncated((prev) => (prev === next ? prev : next))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [text])
+
+  return (
+    <SimpleTooltip content={text} side={side} disabled={!truncated}>
+      <span
+        ref={textRef}
+        className={cn("block min-w-0 truncate whitespace-nowrap", className)}
+      >
+        {text}
+      </span>
+    </SimpleTooltip>
   )
 }
 
@@ -294,6 +346,218 @@ function SortableGroupRow({
   )
 }
 
+function SortableBookmarkCard({
+  item,
+  index,
+  enterBaseDelay,
+  activeGroupId,
+  groupLabel,
+  themeMode,
+  spotlightColor,
+  cardEditMode,
+  disableLayoutAnim,
+  shouldBlockLinkClick,
+  onEditBookmark,
+  onDeleteBookmark,
+}: {
+  item: BookmarkItem
+  index: number
+  enterBaseDelay: number
+  activeGroupId: string
+  groupLabel?: string
+  themeMode: ThemeMode
+  spotlightColor: string
+  cardEditMode: boolean
+  disableLayoutAnim: boolean
+  shouldBlockLinkClick: () => boolean
+  onEditBookmark: (bookmark: BookmarkItem, anchorEl?: HTMLElement | null) => void
+  onDeleteBookmark: (bookmark: BookmarkItem) => void
+}) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: item.id })
+
+  const hostname = getHostname(item.url)
+  const enterDelay = enterBaseDelay + Math.min(index, 11) * 0.018
+
+  return (
+    <motion.div
+      layout={disableLayoutAnim ? false : "position"}
+      initial={{ opacity: 0, scale: 0.84, y: 10 }}
+      animate={{
+        opacity: 1,
+        scale: 1,
+        y: 0,
+        transition: {
+          scale: {
+            type: "spring",
+            stiffness: 420,
+            damping: 20,
+            mass: 0.78,
+            delay: enterDelay,
+          },
+          y: {
+            type: "spring",
+            stiffness: 380,
+            damping: 22,
+            mass: 0.82,
+            delay: enterDelay,
+          },
+          opacity: {
+            duration: 0.18,
+            ease: [0.22, 1, 0.36, 1],
+            delay: enterBaseDelay + Math.min(index, 11) * 0.015,
+          },
+        },
+      }}
+      exit={{
+        opacity: 0,
+        scale: 0.86,
+        transition: {
+          duration: 0.13,
+          ease: [0.32, 0, 0.67, 0],
+        },
+      }}
+      transition={{
+        layout: {
+          type: "spring",
+          stiffness: 330,
+          damping: 22,
+          mass: 0.88,
+        },
+      }}
+    >
+      <div
+        ref={setNodeRef}
+        style={{
+          transform: DndCSS.Transform.toString(transform),
+          transition,
+        }}
+        className={cn(
+          "h-full touch-none",
+          isDragging && "opacity-30"
+        )}
+        {...attributes}
+        {...listeners}
+      >
+        <SpotlightCard
+          data-intro="bm-card"
+          data-bm-card-id={item.id}
+          theme={themeMode}
+          spotlightColor={spotlightColor}
+          intensity={themeMode === "dark" ? 0.14 : 0.42}
+          borderGlow={themeMode === "dark" ? 0.52 : 0.65}
+          spotlightSize={220}
+          softness={0.85}
+          proximity={56}
+          className={cn(
+            "group/card h-full rounded-xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%] transition-transform duration-200 ease-out",
+            !isDragging && "hover:-translate-y-0.5 active:scale-[0.988]"
+          )}
+          style={
+            {
+              "--spotlight-card-surface": "var(--glass-card-surface)",
+              "--spotlight-card-border": "var(--glass-card-border)",
+              "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+              "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+              "--spotlight-card-shadow": "var(--glass-card-shadow)",
+            } as React.CSSProperties
+          }
+        >
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            draggable={false}
+            onClick={(e) => {
+              if (shouldBlockLinkClick()) {
+                e.preventDefault()
+              }
+            }}
+            className="flex h-full items-center gap-2.5 px-3 py-3 select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:gap-3.5 sm:px-3.5 sm:py-3.5"
+          >
+            <SiteFavicon
+              url={item.url}
+              title={item.title}
+              icon={item.icon}
+              iconColor={item.iconColor}
+            />
+            <div className="flex h-8 min-w-0 flex-1 flex-col justify-between sm:h-9">
+              <div
+                className={cn(
+                  "flex min-w-0 items-center gap-1",
+                  cardEditMode && "pr-14"
+                )}
+              >
+                <TruncatedText
+                  text={item.title}
+                  side="top"
+                  className="text-[13px] leading-[17px] font-medium text-foreground sm:text-[13.5px] sm:leading-[18px]"
+                />
+                {!cardEditMode && (
+                  <ArrowUpRightIcon className="hidden size-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-150 group-hover/card:translate-x-0.5 group-hover/card:-translate-y-0.5 group-hover/card:opacity-80 sm:block" />
+                )}
+              </div>
+              <TruncatedText
+                text={item.description?.trim() || hostname}
+                side="bottom"
+                className="text-[11.5px] leading-[14px] text-muted-foreground/85 sm:text-xs sm:leading-[16px]"
+              />
+            </div>
+            {activeGroupId === "all" && groupLabel && (
+              <span className="sr-only">{groupLabel}</span>
+            )}
+          </a>
+
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className={cn(
+              "absolute top-2 right-2 z-10 items-center gap-0.5 rounded-lg bg-popover/95 p-0.5 shadow-xs ring-1 ring-border/70 backdrop-blur-md transition-[opacity,visibility] duration-180 ease-out",
+              cardEditMode
+                ? "visible flex opacity-100 delay-0"
+                : "invisible pointer-events-none hidden opacity-0 delay-0 sm:flex sm:group-hover/card:visible sm:group-hover/card:pointer-events-auto sm:group-hover/card:opacity-100 sm:group-hover/card:delay-[480ms] sm:group-focus-within/card:visible sm:group-focus-within/card:pointer-events-auto sm:group-focus-within/card:opacity-100 sm:group-focus-within/card:delay-150"
+            )}
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                onEditBookmark(
+                  item,
+                  e.currentTarget.closest<HTMLElement>("[data-bm-card-id]") ??
+                    e.currentTarget
+                )
+              }}
+              aria-label={`编辑 ${item.title}`}
+              className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+            >
+              <PencilIcon className="size-3" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                onDeleteBookmark(item)
+              }}
+              aria-label={`删除 ${item.title}`}
+              className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+            >
+              <Trash2Icon className="size-3" />
+            </button>
+          </div>
+        </SpotlightCard>
+      </div>
+    </motion.div>
+  )
+}
+
 export function BookmarkSection({
   groups,
   bookmarks,
@@ -305,6 +569,7 @@ export function BookmarkSection({
   onEditGroup,
   onDeleteGroup,
   onReorderGroups,
+  onReorderBookmarks,
   onCreateBookmark,
   onEditBookmark,
   onDeleteBookmark,
@@ -313,6 +578,10 @@ export function BookmarkSection({
   const [manageAnchorEl, setManageAnchorEl] = useState<HTMLElement | null>(null)
   const [cardEditMode, setCardEditMode] = useState(false)
   const [enterBaseDelay, setEnterBaseDelay] = useState(0)
+  const [activeDragBookmarkId, setActiveDragBookmarkId] = useState<
+    string | null
+  >(null)
+  const [suppressCardLayout, setSuppressCardLayout] = useState(false)
   const [tabScrollEdges, setTabScrollEdges] = useState({
     left: false,
     right: false,
@@ -322,6 +591,8 @@ export function BookmarkSection({
   const gridInnerRef = useRef<HTMLDivElement>(null)
   const hasTabScrolledInitRef = useRef(false)
   const lastGridHeightRef = useRef<number>(0)
+  const lastCardDragEndAtRef = useRef<number>(0)
+  const suppressLayoutTimerRef = useRef<number | null>(null)
 
   const dndSensors = useSensors(
     useSensor(PointerSensor, {
@@ -330,6 +601,60 @@ export function BookmarkSection({
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     })
+  )
+
+  const cardDndSensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 6 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  )
+
+  useEffect(() => {
+    return () => {
+      if (suppressLayoutTimerRef.current !== null) {
+        window.clearTimeout(suppressLayoutTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleBookmarkDragStart = useCallback((event: DragStartEvent) => {
+    if (suppressLayoutTimerRef.current !== null) {
+      window.clearTimeout(suppressLayoutTimerRef.current)
+      suppressLayoutTimerRef.current = null
+    }
+    setActiveDragBookmarkId(String(event.active.id))
+    setSuppressCardLayout(true)
+  }, [])
+
+  const finishBookmarkDrag = useCallback(() => {
+    lastCardDragEndAtRef.current = performance.now()
+    setActiveDragBookmarkId(null)
+    if (suppressLayoutTimerRef.current !== null) {
+      window.clearTimeout(suppressLayoutTimerRef.current)
+    }
+    suppressLayoutTimerRef.current = window.setTimeout(() => {
+      setSuppressCardLayout(false)
+      suppressLayoutTimerRef.current = null
+    }, 240)
+  }, [])
+
+  const handleBookmarkDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      const { active, over } = event
+      if (over && active.id !== over.id) {
+        onReorderBookmarks(String(active.id), String(over.id))
+      }
+      finishBookmarkDrag()
+    },
+    [onReorderBookmarks, finishBookmarkDrag]
+  )
+
+  const shouldBlockCardLinkClick = useCallback(
+    () => performance.now() - lastCardDragEndAtRef.current < 180,
+    []
   )
 
   const updateTabScrollEdges = useCallback(() => {
@@ -511,13 +836,11 @@ export function BookmarkSection({
       aria-label="书签分组与快捷卡片"
       className="mx-auto flex w-full max-w-[60rem] flex-col gap-3.5 sm:gap-5"
     >
-      <div
-        data-intro="bm-toolbar"
-        className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
-      >
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <LayoutGroup id="bookmark-group-tabs">
             <SpotlightCard
+              data-intro="bm-toolbar"
               theme={themeMode}
               spotlightColor={spotlightColor}
               intensity={themeMode === "dark" ? 0.12 : 0.36}
@@ -628,6 +951,7 @@ export function BookmarkSection({
           </LayoutGroup>
 
           <SpotlightCard
+            data-intro="bm-toolbar"
             data-morph-anchor="add-group"
             theme={themeMode}
             spotlightColor={spotlightColor}
@@ -663,6 +987,7 @@ export function BookmarkSection({
 
         <div className="flex shrink-0 items-center justify-end gap-2">
           <SpotlightCard
+            data-intro="bm-toolbar"
             theme={themeMode}
             spotlightColor={spotlightColor}
             intensity={themeMode === "dark" ? 0.14 : 0.38}
@@ -874,6 +1199,7 @@ export function BookmarkSection({
           </MorphSurface>
 
           <SpotlightCard
+            data-intro="bm-toolbar"
             data-morph-anchor="add-bookmark"
             theme={themeMode}
             spotlightColor={spotlightColor}
@@ -914,169 +1240,100 @@ export function BookmarkSection({
       <div className="flex flex-col">
       <div ref={gridOuterRef} className="relative">
         <div ref={gridInnerRef} className="relative">
-          <div className="relative grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
-            <AnimatePresence mode="popLayout" initial={false}>
-              {visibleBookmarks.map((item, index) => {
-                const hostname = getHostname(item.url)
-                const groupLabel = groupNameMap.get(item.groupId)
-                const enterDelay =
-                  enterBaseDelay + Math.min(index, 11) * 0.018
-                return (
-                  <motion.div
-                    key={item.id}
-                    layout="position"
-                    initial={{ opacity: 0, scale: 0.84, y: 10 }}
-                    animate={{
-                      opacity: 1,
-                      scale: 1,
-                      y: 0,
-                      transition: {
-                        scale: {
-                          type: "spring",
-                          stiffness: 420,
-                          damping: 20,
-                          mass: 0.78,
-                          delay: enterDelay,
-                        },
-                        y: {
-                          type: "spring",
-                          stiffness: 380,
-                          damping: 22,
-                          mass: 0.82,
-                          delay: enterDelay,
-                        },
-                        opacity: {
-                          duration: 0.18,
-                          ease: [0.22, 1, 0.36, 1],
-                          delay:
-                            enterBaseDelay + Math.min(index, 11) * 0.015,
-                        },
-                      },
-                    }}
-                    exit={{
-                      opacity: 0,
-                      scale: 0.86,
-                      transition: {
-                        duration: 0.13,
-                        ease: [0.32, 0, 0.67, 0],
-                      },
-                    }}
-                    transition={{
-                      layout: {
-                        type: "spring",
-                        stiffness: 330,
-                        damping: 22,
-                        mass: 0.88,
-                      },
-                    }}
-                  >
-                    <div data-intro="bm-card" className="h-full">
+          <DndContext
+            sensors={cardDndSensors}
+            collisionDetection={closestCenter}
+            onDragStart={handleBookmarkDragStart}
+            onDragEnd={handleBookmarkDragEnd}
+            onDragCancel={finishBookmarkDrag}
+          >
+            <SortableContext
+              items={visibleBookmarks.map((b) => b.id)}
+              strategy={rectSortingStrategy}
+            >
+              <div className="relative grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {visibleBookmarks.map((item, index) => (
+                    <SortableBookmarkCard
+                      key={item.id}
+                      item={item}
+                      index={index}
+                      enterBaseDelay={enterBaseDelay}
+                      activeGroupId={activeGroupId}
+                      groupLabel={groupNameMap.get(item.groupId)}
+                      themeMode={themeMode}
+                      spotlightColor={spotlightColor}
+                      cardEditMode={cardEditMode}
+                      disableLayoutAnim={
+                        suppressCardLayout || activeDragBookmarkId !== null
+                      }
+                      shouldBlockLinkClick={shouldBlockCardLinkClick}
+                      onEditBookmark={onEditBookmark}
+                      onDeleteBookmark={onDeleteBookmark}
+                    />
+                  ))}
+                </AnimatePresence>
+              </div>
+            </SortableContext>
+
+            <DragOverlay dropAnimation={BOOKMARK_DROP_ANIMATION}>
+              {activeDragBookmarkId
+                ? (() => {
+                    const activeItem = visibleBookmarks.find(
+                      (b) => b.id === activeDragBookmarkId
+                    )
+                    if (!activeItem) return null
+                    const activeHostname = getHostname(activeItem.url)
+                    return (
                       <SpotlightCard
-                        data-bm-card-id={item.id}
                         theme={themeMode}
                         spotlightColor={spotlightColor}
-                        intensity={themeMode === "dark" ? 0.14 : 0.42}
-                        borderGlow={themeMode === "dark" ? 0.52 : 0.65}
+                        intensity={themeMode === "dark" ? 0.18 : 0.44}
+                        borderGlow={themeMode === "dark" ? 0.6 : 0.7}
                         spotlightSize={220}
                         softness={0.85}
                         proximity={56}
-                        className="group/card h-full rounded-xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%] transition-transform duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.988]"
+                        className="h-full scale-[1.025] cursor-grabbing rounded-xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
                         style={
                           {
                             "--spotlight-card-surface":
-                              "var(--glass-card-surface)",
+                              themeMode === "dark"
+                                ? "rgba(18, 24, 38, 0.88)"
+                                : "rgba(255, 255, 255, 0.92)",
                             "--spotlight-card-border":
-                              "var(--glass-card-border)",
-                            "--spotlight-card-rim":
-                              "var(--glass-rim-diagonal)",
+                              "color-mix(in srgb, var(--ring) 50%, var(--glass-card-border))",
+                            "--spotlight-card-rim": "var(--glass-rim-diagonal)",
                             "--spotlight-card-sheen":
                               "var(--glass-surface-sheen)",
                             "--spotlight-card-shadow":
-                              "var(--glass-card-shadow)",
+                              themeMode === "dark"
+                                ? "0 22px 46px -16px rgba(0, 0, 0, 0.78), 0 0 0 2px color-mix(in srgb, var(--ring) 20%, transparent)"
+                                : "0 20px 40px -14px rgba(15, 23, 42, 0.22), 0 0 0 2px color-mix(in srgb, var(--ring) 20%, transparent)",
                           } as React.CSSProperties
                         }
                       >
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex h-full items-center gap-2.5 px-3 py-3 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:gap-3.5 sm:px-3.5 sm:py-3.5"
-                        >
+                        <div className="flex h-full items-center gap-2.5 px-3 py-3 select-none sm:gap-3.5 sm:px-3.5 sm:py-3.5">
                           <SiteFavicon
-                            url={item.url}
-                            title={item.title}
-                            icon={item.icon}
-                            iconColor={item.iconColor}
+                            url={activeItem.url}
+                            title={activeItem.title}
+                            icon={activeItem.icon}
+                            iconColor={activeItem.iconColor}
                           />
-                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <div
-                              className={cn(
-                                "flex items-center gap-1",
-                                cardEditMode && "pr-14"
-                              )}
-                            >
-                              <span className="truncate text-[13px] font-medium text-foreground sm:text-[13.5px]">
-                                {item.title}
-                              </span>
-                              {!cardEditMode && (
-                                <ArrowUpRightIcon className="hidden size-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-150 group-hover/card:translate-x-0.5 group-hover/card:-translate-y-0.5 group-hover/card:opacity-80 sm:block" />
-                              )}
-                            </div>
-                            <span className="truncate text-[11.5px] text-muted-foreground/85 sm:text-xs">
-                              {item.description?.trim() || hostname}
+                          <div className="flex h-8 min-w-0 flex-1 flex-col justify-between sm:h-9">
+                            <span className="block truncate text-[13px] leading-[17px] font-medium text-foreground sm:text-[13.5px] sm:leading-[18px]">
+                              {activeItem.title}
+                            </span>
+                            <span className="block truncate text-[11.5px] leading-[14px] text-muted-foreground/85 sm:text-xs sm:leading-[16px]">
+                              {activeItem.description?.trim() || activeHostname}
                             </span>
                           </div>
-                          {activeGroupId === "all" && groupLabel && (
-                            <span className="sr-only">{groupLabel}</span>
-                          )}
-                        </a>
-
-                        <div
-                          onPointerDown={(e) => e.stopPropagation()}
-                          className={cn(
-                            "absolute top-2 right-2 z-10 items-center gap-0.5 rounded-lg bg-popover/95 p-0.5 shadow-xs ring-1 ring-border/70 backdrop-blur-md transition-[opacity,visibility] duration-180 ease-out",
-                            cardEditMode
-                              ? "visible flex opacity-100 delay-0"
-                              : "invisible pointer-events-none hidden opacity-0 delay-0 sm:flex sm:group-hover/card:visible sm:group-hover/card:pointer-events-auto sm:group-hover/card:opacity-100 sm:group-hover/card:delay-[480ms] sm:group-focus-within/card:visible sm:group-focus-within/card:pointer-events-auto sm:group-focus-within/card:opacity-100 sm:group-focus-within/card:delay-150"
-                          )}
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault()
-                              e.stopPropagation()
-                              onEditBookmark(
-                                item,
-                                e.currentTarget.closest<HTMLElement>(
-                                  "[data-bm-card-id]"
-                                ) ?? e.currentTarget
-                              )
-                            }}
-                            aria-label={`编辑 ${item.title}`}
-                            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
-                          >
-                            <PencilIcon className="size-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault()
-                              e.stopPropagation()
-                              onDeleteBookmark(item)
-                            }}
-                            aria-label={`删除 ${item.title}`}
-                            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
-                          >
-                            <Trash2Icon className="size-3" />
-                          </button>
                         </div>
                       </SpotlightCard>
-                    </div>
-                  </motion.div>
-                )
-              })}
-            </AnimatePresence>
-          </div>
+                    )
+                  })()
+                : null}
+            </DragOverlay>
+          </DndContext>
 
           <AnimatePresence mode="popLayout" initial={false}>
             {visibleBookmarks.length === 0 && (

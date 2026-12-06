@@ -26,6 +26,13 @@ export type MorphSurfacePlacement =
   | "anchor-start"
   | "anchor-end"
 
+export interface MorphRect {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
 export interface MorphSurfaceProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -53,6 +60,8 @@ export interface MorphSurfaceProps {
   transparentAnchor?: boolean
   /** Isolate the morph layer into its own view-transition layer so closing can run live during root theme transitions without ghosting. */
   isolateViewTransition?: boolean
+  /** Optional override for measuring the collapsed docking rect when the anchor is simultaneously animating to a new size. */
+  resolveCollapsedRect?: (anchor: HTMLElement) => MorphRect
   ariaLabel?: string
   showCloseButton?: boolean
   shellClassName?: string
@@ -167,7 +176,7 @@ function createAnchorSnapshot(anchor: HTMLElement): HTMLElement {
 function applyCollapsedGeometry(
   collapsedEl: HTMLElement,
   anchor: HTMLElement,
-  rect: DOMRect,
+  rect: MorphRect,
   placement: MorphSurfacePlacement
 ) {
   const cs = window.getComputedStyle(anchor)
@@ -236,6 +245,7 @@ export function MorphSurface({
   collapsedClassName,
   transparentAnchor = false,
   isolateViewTransition = false,
+  resolveCollapsedRect,
   ariaLabel,
   showCloseButton,
   shellClassName,
@@ -282,10 +292,15 @@ export function MorphSurface({
     pointerEvents: string
   } | null>(null)
   const onClosedRef = useRef(onClosed)
+  const resolveCollapsedRectRef = useRef(resolveCollapsedRect)
 
   useEffect(() => {
     onClosedRef.current = onClosed
   }, [onClosed])
+
+  useLayoutEffect(() => {
+    resolveCollapsedRectRef.current = resolveCollapsedRect
+  }, [resolveCollapsedRect])
 
   const hideAnchor = useCallback((el: HTMLElement) => {
     activeAnchorRef.current = el
@@ -344,9 +359,13 @@ export function MorphSurface({
 
       const horizontalPad = isPopover ? 32 : vw < 640 ? 24 : 32
       const w = Math.round(Math.min(maxWidth, Math.max(260, vw - horizontalPad)))
-      const innerW = Math.max(1, w - 2)
-      const prevWidth = contentEl.style.width
-      contentEl.style.width = `${innerW}px`
+      const frameEl = frameRef.current
+      const prevFrameWidth = frameEl?.style.width ?? ""
+      const prevContentWidth = contentEl.style.width
+      const prevContentTransform = contentEl.style.transform
+      if (frameEl) frameEl.style.width = `${w}px`
+      contentEl.style.transform = "none"
+      contentEl.style.width = "100%"
       const measuredH = fixedHeight
         ? fixedHeight
         : Math.ceil(
@@ -354,7 +373,9 @@ export function MorphSurface({
               contentEl.scrollHeight ||
               320
           ) + 2
-      contentEl.style.width = prevWidth
+      contentEl.style.width = prevContentWidth
+      contentEl.style.transform = prevContentTransform
+      if (frameEl) frameEl.style.width = prevFrameWidth
 
       if (isPopover && anchor) {
         const rect = anchor.getBoundingClientRect()
@@ -520,7 +541,11 @@ export function MorphSurface({
       const fadeItems = Array.from(
         content.querySelectorAll<HTMLElement>("[data-morph-fade]")
       )
-      const innerWidth = Math.max(1, target.width - 2)
+      gsap.set(frame, { width: target.width, scale: 1 })
+      gsap.set(content, { width: "100%", scale: 1 })
+      const measuredInner = content.getBoundingClientRect().width
+      const innerWidth =
+        measuredInner > 1 ? measuredInner : Math.max(1, target.width - 2)
 
       if (anchor) {
         hideAnchor(anchor)
@@ -607,8 +632,9 @@ export function MorphSurface({
           Math.min(startRect.width, startRect.height) / 2
         )
         const dy = target.top - startRect.top
-        // Stagger top-to-bottom while each item rises gently upward (+12 -> 0)
-        const flowOffsetY = 12
+        // Ride the exact travel direction: downward open (and right-sheet) -> unfurl downward (-14 -> 0), upward open -> unfurl upward (+14 -> 0)
+        const flowOffsetY =
+          placement === "right-sheet" || dy >= 0 ? -14 : 14
 
         const collapsedEl = collapsedRef.current
         const cloneHost = cloneHostRef.current
@@ -665,7 +691,7 @@ export function MorphSurface({
         gsap.set(content, {
           opacity: staggerItems.length > 0 ? 1 : 0,
           scale: isPopover ? 0.88 : 0.91,
-          y: 6,
+          y: placement === "right-sheet" || dy >= 0 ? -10 : 10,
           transformOrigin: contentTransformOrigin,
           width: innerWidth,
         })
@@ -830,8 +856,8 @@ export function MorphSurface({
             {
               opacity: 1,
               y: 0,
-              duration: 0.44,
-              stagger: Math.min(0.024, 0.15 / Math.max(1, staggerItems.length)),
+              duration: 0.46,
+              stagger: 0.026,
               ease: "back.out(1.45)",
               force3D: true,
             },
@@ -952,6 +978,7 @@ export function MorphSurface({
       }
 
       const currentRect = frame.getBoundingClientRect()
+      const currentContentWidth = content.getBoundingClientRect().width
       const staggerItems = Array.from(
         content.querySelectorAll<HTMLElement>("[data-morph-stagger]")
       )
@@ -965,7 +992,12 @@ export function MorphSurface({
         force3D: true,
       })
       gsap.set(shell, { maxHeight: "none", overflow: "clip" })
-      gsap.set(content, { width: Math.max(1, currentRect.width - 2) })
+      gsap.set(content, {
+        width:
+          currentContentWidth > 1
+            ? currentContentWidth
+            : Math.max(1, currentRect.width - 2),
+      })
 
       const tl = gsap.timeline({
         onComplete: () => {
@@ -980,7 +1012,9 @@ export function MorphSurface({
       tlRef.current = tl
 
       if (anchor) {
-        const endRect = anchor.getBoundingClientRect()
+        const endRect = resolveCollapsedRectRef.current
+          ? resolveCollapsedRectRef.current(anchor)
+          : anchor.getBoundingClientRect()
         const computedRadius =
           parseFloat(window.getComputedStyle(anchor).borderRadius) || 18
         const endRadius = Math.min(

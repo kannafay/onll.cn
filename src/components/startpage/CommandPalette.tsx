@@ -30,9 +30,18 @@ import {
   GroupIconGraphic,
 } from "@/components/startpage/IconGraphic"
 import { PRESET_ICON_COLORS } from "@/data/icons"
-import { AURORA_PRESETS, SEARCH_ENGINES } from "@/data/presets"
+import {
+  BACKGROUND_PRESETS_MAP,
+  BACKGROUND_STYLES,
+  SEARCH_ENGINES,
+} from "@/data/presets"
 import { getHostname, looksLikeUrl, normalizeUrl } from "@/lib/url"
-import type { BookmarkGroup, BookmarkItem, ThemeMode } from "@/types/startpage"
+import type {
+  BackgroundType,
+  BookmarkGroup,
+  BookmarkItem,
+  ThemeMode,
+} from "@/types/startpage"
 
 interface CommandPaletteProps {
   open: boolean
@@ -42,10 +51,14 @@ interface CommandPaletteProps {
   groups: BookmarkGroup[]
   activeEngineId: string
   themeMode: ThemeMode
+  backgroundType: BackgroundType
   spotlightColor: string
   onSelectEngine: (engineId: string) => void
   onToggleThemeMode: () => void
-  onSelectAuroraPreset: (presetId: string) => void
+  onSelectBackgroundTheme: (
+    backgroundType: BackgroundType,
+    presetId?: string
+  ) => void
   onOpenNotesDrawer: () => void
   onCreateBookmark: () => void
   onCreateGroup: () => void
@@ -59,10 +72,11 @@ export function CommandPalette({
   groups,
   activeEngineId,
   themeMode,
+  backgroundType,
   spotlightColor,
   onSelectEngine,
   onToggleThemeMode,
-  onSelectAuroraPreset,
+  onSelectBackgroundTheme,
   onOpenNotesDrawer,
   onCreateBookmark,
   onCreateGroup,
@@ -305,25 +319,48 @@ export function CommandPalette({
             heading={
               <span className="inline-flex items-center gap-1.5">
                 <SparklesIcon className="size-3 opacity-80" />
-                <span>极光配色</span>
+                <span>背景与色彩</span>
               </span>
             }
           >
-            {AURORA_PRESETS.map((preset) => (
+            {BACKGROUND_STYLES.map((styleOption) => (
               <CommandItem
-                key={preset.id}
-                value={`极光配色 主题 ${preset.name}`}
+                key={`bg-${styleOption.id}`}
+                value={`背景风格 主题 ${styleOption.name} ${styleOption.subtitle}`}
                 onSelect={() =>
-                  runAndClose(() => onSelectAuroraPreset(preset.id))
+                  runAndClose(() => onSelectBackgroundTheme(styleOption.id))
                 }
               >
-                <span
-                  className="size-3.5 shrink-0 rounded-full shadow-xs"
-                  style={{ background: preset.swatch }}
-                />
-                <span>切换极光：{preset.name}</span>
+                <SparklesIcon className="size-3.5 text-muted-foreground" />
+                <span>
+                  切换背景：{styleOption.name} · {styleOption.subtitle}
+                </span>
+                {styleOption.id === backgroundType && (
+                  <CommandShortcut>当前</CommandShortcut>
+                )}
               </CommandItem>
             ))}
+            {BACKGROUND_STYLES.map((styleOption) =>
+              BACKGROUND_PRESETS_MAP[styleOption.id].map((preset) => (
+                <CommandItem
+                  key={`${styleOption.id}-${preset.id}`}
+                  value={`背景 配色 主题 ${styleOption.name} ${styleOption.subtitle} ${preset.name}`}
+                  onSelect={() =>
+                    runAndClose(() =>
+                      onSelectBackgroundTheme(styleOption.id, preset.id)
+                    )
+                  }
+                >
+                  <span
+                    className="size-3.5 shrink-0 rounded-full shadow-xs"
+                    style={{ background: preset.swatch }}
+                  />
+                  <span>
+                    {styleOption.name} · {preset.name}
+                  </span>
+                </CommandItem>
+              ))
+            )}
           </CommandGroup>
         </CommandList>
         </div>
