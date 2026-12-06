@@ -1363,7 +1363,7 @@ export function App() {
             <div className="flex min-h-svh flex-col overflow-x-clip">
               <nav
                 aria-label="顶部工具栏"
-                className="relative z-30 mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-4 pt-4 sm:px-6 sm:pt-5"
+                className="relative z-30 mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-5 pt-4 sm:px-6 sm:pt-5"
               >
           <WeatherPill
             city={weatherCity}
@@ -1468,7 +1468,7 @@ export function App() {
           </div>
           </nav>
 
-          <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 pt-5 pb-6 sm:gap-11 sm:px-6 sm:pt-[9vh] sm:pb-10">
+          <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-7 px-5 pt-7 pb-8 sm:gap-11 sm:px-6 sm:pt-[9vh] sm:pb-10">
             <div className="flex flex-col items-center gap-5 sm:gap-6">
             <ClockHero
               showSeconds={theme.showSeconds}

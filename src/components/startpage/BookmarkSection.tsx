@@ -493,7 +493,7 @@ function SortableBookmarkCard({
             softness={0.85}
             proximity={56}
             className={cn(
-              "group/card h-full rounded-xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%] transition-transform duration-200 ease-out",
+              "group/card h-full rounded-2xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%] transition-transform duration-200 ease-out sm:rounded-xl",
               cardEditMode
                 ? isDragging
                   ? "cursor-grabbing"
@@ -525,7 +525,7 @@ function SortableBookmarkCard({
                 }
               }}
               className={cn(
-                "flex h-full items-center gap-2.5 px-3 py-3 select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:gap-3.5 sm:px-3.5 sm:py-3.5",
+                "flex h-full flex-col items-center justify-center gap-1.5 px-1.5 py-2.5 text-center select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:flex-row sm:justify-start sm:gap-3.5 sm:px-3.5 sm:py-3.5 sm:text-left",
                 cardEditMode && "cursor-grab active:cursor-grabbing"
               )}
             >
@@ -535,12 +535,12 @@ function SortableBookmarkCard({
                 icon={item.icon}
                 iconColor={item.iconColor}
               />
-              <div className="flex h-8 min-w-0 flex-1 flex-col justify-between sm:h-9">
-                <div className="flex min-w-0 items-center gap-1">
+              <div className="flex w-full min-w-0 flex-col items-center sm:h-9 sm:w-auto sm:flex-1 sm:items-stretch sm:justify-between">
+                <div className="flex max-w-full min-w-0 items-center justify-center gap-1 sm:justify-start">
                   <TruncatedText
                     text={item.title}
                     side="top"
-                    className="text-[13px] leading-[17px] font-medium text-foreground sm:text-[13.5px] sm:leading-[18px]"
+                    className="text-[11px] leading-[15px] font-medium text-foreground sm:text-[13.5px] sm:leading-[18px]"
                   />
                   {!cardEditMode && (
                     <ArrowUpRightIcon className="hidden size-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-150 group-hover/card:translate-x-0.5 group-hover/card:-translate-y-0.5 group-hover/card:opacity-80 sm:block" />
@@ -549,7 +549,7 @@ function SortableBookmarkCard({
                 <TruncatedText
                   text={item.description?.trim() || hostname}
                   side="bottom"
-                  className="text-[11.5px] leading-[14px] text-muted-foreground/85 sm:text-xs sm:leading-[16px]"
+                  className="hidden text-xs leading-[16px] text-muted-foreground/85 sm:block"
                 />
               </div>
               {activeGroupId === "all" && groupLabel && (
@@ -567,7 +567,7 @@ function SortableBookmarkCard({
                 exit={{ opacity: 0, scale: 0.45 }}
                 transition={BADGE_SPRING}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="absolute -top-2 -right-1.5 z-20 flex items-center gap-1"
+                className="absolute -top-1.5 -right-1 z-20 flex items-center gap-0.5 sm:-top-2 sm:-right-1.5 sm:gap-1"
               >
                 <SimpleTooltip content="编辑书签" side="top">
                   <button
@@ -584,13 +584,13 @@ function SortableBookmarkCard({
                     }}
                     aria-label={`编辑 ${item.title}`}
                     className={cn(
-                      "flex size-6 items-center justify-center rounded-full border shadow-md backdrop-blur-xl transition-transform duration-150 hover:scale-110 active:scale-92 focus-visible:outline-2 focus-visible:outline-ring",
+                      "flex size-5 items-center justify-center rounded-full border shadow-md backdrop-blur-xl transition-transform duration-150 hover:scale-110 active:scale-92 focus-visible:outline-2 focus-visible:outline-ring sm:size-6",
                       isDark
                         ? "border-white/18 bg-[rgba(18,24,38,0.92)] text-foreground/90 hover:border-white/30 hover:text-white"
                         : "border-slate-900/12 bg-white/95 text-slate-700 hover:border-slate-900/22 hover:text-slate-950"
                     )}
                   >
-                    <PencilIcon className="size-3" />
+                    <PencilIcon className="size-2.5 sm:size-3" />
                   </button>
                 </SimpleTooltip>
                 <SimpleTooltip content="删除书签" side="top">
@@ -603,13 +603,13 @@ function SortableBookmarkCard({
                     }}
                     aria-label={`删除 ${item.title}`}
                     className={cn(
-                      "flex size-6 items-center justify-center rounded-full border shadow-md backdrop-blur-xl transition-all duration-150 hover:scale-110 active:scale-92 focus-visible:outline-2 focus-visible:outline-ring",
+                      "flex size-5 items-center justify-center rounded-full border shadow-md backdrop-blur-xl transition-all duration-150 hover:scale-110 active:scale-92 focus-visible:outline-2 focus-visible:outline-ring sm:size-6",
                       isDark
                         ? "border-rose-400/32 bg-[rgba(48,16,26,0.92)] text-rose-300 hover:border-rose-400/55 hover:bg-rose-500/85 hover:text-white"
                         : "border-rose-500/24 bg-rose-50/96 text-rose-600 hover:border-rose-500/45 hover:bg-rose-500 hover:text-white"
                     )}
                   >
-                    <Trash2Icon className="size-3" />
+                    <Trash2Icon className="size-2.5 sm:size-3" />
                   </button>
                 </SimpleTooltip>
               </motion.div>
@@ -928,8 +928,8 @@ export function BookmarkSection({
       aria-label="书签分组与快捷卡片"
       className="mx-auto flex w-full max-w-[60rem] flex-col gap-3.5 sm:gap-5"
     >
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex items-center justify-between gap-2 sm:gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial">
           <LayoutGroup id="bookmark-group-tabs">
             <SpotlightCard
               data-intro="bm-toolbar"
@@ -1052,7 +1052,7 @@ export function BookmarkSection({
             spotlightSize={140}
             softness={0.85}
             proximity={44}
-            className="shrink-0 rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
+            className="hidden shrink-0 rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%] sm:block"
             style={
               {
                 "--spotlight-card-surface": "var(--glass-bg)",
@@ -1078,7 +1078,7 @@ export function BookmarkSection({
           </SpotlightCard>
         </div>
 
-        <div className="flex shrink-0 items-center justify-end gap-2">
+        <div className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-2">
           <SpotlightCard
             data-intro="bm-toolbar"
             data-manage-pill
@@ -1108,6 +1108,7 @@ export function BookmarkSection({
                 type="button"
                 data-morph-trigger
                 aria-expanded={manageOpen}
+                aria-label="分组与书签管理"
                 onClick={(e) => {
                   setManageAnchorEl(
                     e.currentTarget.closest<HTMLElement>("[data-manage-pill]") ??
@@ -1118,12 +1119,12 @@ export function BookmarkSection({
                 className={cn(
                   "group relative inline-flex h-8.5 items-center justify-center gap-1.5 text-xs font-medium text-foreground/85 transition-colors duration-200 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
                   cardEditMode
-                    ? "rounded-l-full pr-2.5 pl-3"
-                    : "rounded-full px-3"
+                    ? "rounded-l-full pr-2 pl-2.5 sm:pr-2.5 sm:pl-3"
+                    : "size-8.5 rounded-full sm:w-auto sm:px-3"
                 )}
               >
                 <SlidersHorizontalIcon className="size-3.5 transition-transform duration-150 group-active:scale-90" />
-                <span>管理</span>
+                <span className="hidden sm:inline">管理</span>
               </button>
 
               <AnimatePresence initial={false}>
@@ -1147,7 +1148,7 @@ export function BookmarkSection({
                         setManageOpen(false)
                       }}
                       aria-label="完成书签编辑"
-                      className="group/done inline-flex h-8.5 items-center gap-1 rounded-r-full pr-3 pl-2.5 text-xs font-medium whitespace-nowrap text-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring"
+                      className="group/done inline-flex h-8.5 items-center gap-1 rounded-r-full pr-2.5 pl-2 text-xs font-medium whitespace-nowrap text-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring sm:pr-3 sm:pl-2.5"
                       style={{
                         backgroundColor:
                           themeMode === "dark"
@@ -1188,12 +1189,14 @@ export function BookmarkSection({
               <span className="inline-flex h-8.5 items-center text-xs font-medium whitespace-nowrap text-foreground/85">
                 <span
                   className={cn(
-                    "inline-flex items-center gap-1.5",
-                    cardEditMode ? "pr-2.5 pl-3" : "px-3"
+                    "inline-flex items-center justify-center gap-1.5",
+                    cardEditMode
+                      ? "pr-2 pl-2.5 sm:pr-2.5 sm:pl-3"
+                      : "size-8.5 sm:w-auto sm:px-3"
                   )}
                 >
                   <SlidersHorizontalIcon className="size-3.5" />
-                  <span>管理</span>
+                  <span className="hidden sm:inline">管理</span>
                 </span>
                 {cardEditMode && (
                   <>
@@ -1202,7 +1205,7 @@ export function BookmarkSection({
                       className="h-3.5 w-px shrink-0 bg-foreground/14"
                     />
                     <span
-                      className="inline-flex h-full items-center gap-1 rounded-r-full pr-3 pl-2.5 font-medium text-foreground"
+                      className="inline-flex h-full items-center gap-1 rounded-r-full pr-2.5 pl-2 font-medium text-foreground sm:pr-3 sm:pl-2.5"
                       style={{
                         backgroundColor:
                           themeMode === "dark"
@@ -1412,16 +1415,17 @@ export function BookmarkSection({
             <button
               type="button"
               data-morph-trigger
+              aria-label="添加书签"
               onClick={(e) =>
                 onCreateBookmark(
                   activeGroupId === "all" ? undefined : activeGroupId,
                   e.currentTarget.parentElement
                 )
               }
-              className="group inline-flex h-8.5 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              className="group inline-flex size-8.5 items-center justify-center gap-1.5 rounded-full text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:w-auto sm:px-3.5"
             >
               <PlusIcon className="size-3.5 transition-transform duration-150 group-active:scale-90" />
-              <span>添加书签</span>
+              <span className="hidden sm:inline">添加书签</span>
             </button>
           </SpotlightCard>
         </div>
@@ -1441,7 +1445,7 @@ export function BookmarkSection({
               items={visibleBookmarks.map((b) => b.id)}
               strategy={rectSortingStrategy}
             >
-              <div className="relative grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
+              <div className="relative grid grid-cols-4 gap-x-2.5 gap-y-3 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
                 <AnimatePresence mode="popLayout" initial={false}>
                   {visibleBookmarks.map((item, index) => (
                     <SortableBookmarkCard
@@ -1483,7 +1487,7 @@ export function BookmarkSection({
                         spotlightSize={220}
                         softness={0.85}
                         proximity={56}
-                        className="h-full scale-[1.025] cursor-grabbing rounded-xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
+                        className="h-full scale-[1.03] cursor-grabbing rounded-2xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%] sm:rounded-xl"
                         style={
                           {
                             "--spotlight-card-surface":
@@ -1502,18 +1506,18 @@ export function BookmarkSection({
                           } as React.CSSProperties
                         }
                       >
-                        <div className="flex h-full items-center gap-2.5 px-3 py-3 select-none sm:gap-3.5 sm:px-3.5 sm:py-3.5">
+                        <div className="flex h-full flex-col items-center justify-center gap-1.5 px-1.5 py-2.5 text-center select-none sm:flex-row sm:justify-start sm:gap-3.5 sm:px-3.5 sm:py-3.5 sm:text-left">
                           <SiteFavicon
                             url={activeItem.url}
                             title={activeItem.title}
                             icon={activeItem.icon}
                             iconColor={activeItem.iconColor}
                           />
-                          <div className="flex h-8 min-w-0 flex-1 flex-col justify-between sm:h-9">
-                            <span className="block truncate text-[13px] leading-[17px] font-medium text-foreground sm:text-[13.5px] sm:leading-[18px]">
+                          <div className="flex w-full min-w-0 flex-col items-center sm:h-9 sm:w-auto sm:flex-1 sm:items-stretch sm:justify-between">
+                            <span className="block max-w-full truncate text-[11px] leading-[15px] font-medium text-foreground sm:text-[13.5px] sm:leading-[18px]">
                               {activeItem.title}
                             </span>
-                            <span className="block truncate text-[11.5px] leading-[14px] text-muted-foreground/85 sm:text-xs sm:leading-[16px]">
+                            <span className="hidden truncate text-xs leading-[16px] text-muted-foreground/85 sm:block">
                               {activeItem.description?.trim() || activeHostname}
                             </span>
                           </div>
