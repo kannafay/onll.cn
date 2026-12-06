@@ -87,15 +87,11 @@
               "ascii-arctic-lime": "#4ADE80",
               "ascii-champagne-mist": "#E2C290",
             }
-            var bgType = parsed.backgroundType || "color-bends"
             var activePresetId =
-              bgType === "aurora"
-                ? parsed.auroraPresetId || "boreal"
-                : bgType === "dot-grid"
-                  ? parsed.dotGridPresetId || "dot-cyber-cyan"
-                  : bgType === "gradient-ascii"
-                    ? parsed.gradientAsciiPresetId || "ascii-cobalt-glow"
-                    : parsed.colorBendsPresetId || "prism-bloom"
+              parsed.colorPresetId ||
+              parsed.colorBendsPresetId ||
+              parsed.auroraPresetId ||
+              "prism-bloom"
             if (activePresetId && rings[activePresetId]) {
               document.documentElement.style.setProperty(
                 "--ring",

@@ -713,6 +713,7 @@ export function ThemeModePopover({
         <button
           type="button"
           data-intro="nav"
+          data-morph-trigger
           onClick={(e) => {
             setAnchorEl(e.currentTarget)
             setOpen(true)
@@ -746,7 +747,6 @@ export function ThemeModePopover({
         targetRadius={18}
         backdrop={false}
         showCloseButton={false}
-        isolateViewTransition
         themeMode={resolvedMode}
         collapsedContent={
           <PreferenceIcon

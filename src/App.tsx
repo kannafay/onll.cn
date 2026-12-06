@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { flushSync } from "react-dom"
 import { AnimatePresence, MotionConfig, motion } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
 import {
@@ -18,6 +17,7 @@ import GradientASCII from "@/components/GradientASCII"
 import { gsap, useGSAP } from "@/lib/gsap"
 import {
   BookmarkDialog,
+  GlassDialogButton,
   GroupDialog,
 } from "@/components/startpage/BookmarkDialogs"
 import { BookmarkSection } from "@/components/startpage/BookmarkSection"
@@ -32,18 +32,14 @@ import { MorphSurface } from "@/components/ui/morph-surface"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import {
-  AURORA_PRESETS,
-  BACKGROUND_PRESETS_MAP,
+  BACKGROUND_COLOR_PRESETS,
   BACKGROUND_STYLES,
-  COLOR_BENDS_PRESETS,
   DEFAULT_BOOKMARKS,
   DEFAULT_GROUPS,
   DEFAULT_NOTES,
   DEFAULT_THEME,
   DEFAULT_TODOS,
   DEFAULT_WEATHER_CITY,
-  DOT_GRID_PRESETS,
-  GRADIENT_ASCII_PRESETS,
   SEARCH_ENGINES,
   STORAGE_KEYS,
   getActiveBackgroundPreset,
@@ -51,6 +47,15 @@ import {
   patchBackgroundPreset,
 } from "@/data/presets"
 import { useLocalStorage } from "@/hooks/useLocalStorage"
+import {
+  DEFAULT_CUSTOM_BACKGROUND,
+  formatBytes,
+  getCustomBackgroundLayerStyle,
+  loadCustomBackgroundImage,
+  normalizeCustomBackground,
+  processCustomBackgroundFile,
+  saveCustomBackgroundImage,
+} from "@/lib/customBackground"
 import {
   getSystemPrefersDark,
   getThemePreference,
@@ -226,6 +231,10 @@ export function App() {
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
   const [resetConfirmAnchor, setResetConfirmAnchor] =
     useState<HTMLElement | null>(null)
+  const [customBgImage, setCustomBgImage] = useState<string | null>(() =>
+    loadCustomBackgroundImage()
+  )
+  const [customBgUploading, setCustomBgUploading] = useState(false)
   const commandBtnRef = useRef<HTMLButtonElement>(null)
   const notesBtnRef = useRef<HTMLButtonElement>(null)
   const [playOpeningIntro] = useState<boolean>(() => {
@@ -236,7 +245,7 @@ export function App() {
   })
   const appRootRef = useRef<HTMLDivElement>(null)
   const themeRef = useRef<ThemeSettings>(theme)
-  const themeSwitchTokenRef = useRef(0)
+  const themeSwitchTimerRef = useRef<number | null>(null)
   const auroraClockRef = useRef<number>(theme.pausedTime?.aurora ?? 0)
   const colorBendsClockRef = useRef<number>(
     theme.pausedTime?.["color-bends"] ?? 6
@@ -262,14 +271,9 @@ export function App() {
   )
   const pointerFactor = pointerStrength / 55
   const pointerEnabled = pointerStrength > 0
+  const customBgSettings = normalizeCustomBackground(theme.customBackground)
   const activeStops =
     theme.mode === "dark" ? activePreset.darkStops : activePreset.lightStops
-  const allBackgroundPresets = [
-    ...COLOR_BENDS_PRESETS,
-    ...AURORA_PRESETS,
-    ...DOT_GRID_PRESETS,
-    ...GRADIENT_ASCII_PRESETS,
-  ]
 
   useLayoutEffect(() => {
     themeRef.current = theme
@@ -317,43 +321,42 @@ export function App() {
       }
 
       const root = document.documentElement
-      const token = (themeSwitchTokenRef.current += 1)
       const reduceMotion =
         window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
 
-      const applySync = () => {
-        themeRef.current = next
-        root.classList.remove("light", "dark")
-        root.classList.add(next.mode)
-        flushSync(() => {
-          setTheme(next)
-          onSyncCommit?.()
-        })
+      if (themeSwitchTimerRef.current !== null) {
+        window.clearTimeout(themeSwitchTimerRef.current)
+        themeSwitchTimerRef.current = null
       }
 
-      const cleanup = () => {
-        if (themeSwitchTokenRef.current === token) {
+      if (!reduceMotion) {
+        root.classList.add("theme-switching")
+      }
+
+      themeRef.current = next
+      root.classList.remove("light", "dark")
+      root.classList.add(next.mode)
+      setTheme(next)
+      onSyncCommit?.()
+
+      if (!reduceMotion) {
+        themeSwitchTimerRef.current = window.setTimeout(() => {
+          themeSwitchTimerRef.current = null
           root.classList.remove("theme-switching")
-        }
-      }
-
-      root.classList.add("theme-switching")
-
-      if (
-        !reduceMotion &&
-        typeof document.startViewTransition === "function"
-      ) {
-        const vt = document.startViewTransition(() => {
-          applySync()
-        })
-        vt.finished.finally(cleanup)
-      } else {
-        applySync()
-        window.requestAnimationFrame(cleanup)
+        }, 280)
       }
     },
     [setTheme]
   )
+
+  useEffect(() => {
+    return () => {
+      if (themeSwitchTimerRef.current !== null) {
+        window.clearTimeout(themeSwitchTimerRef.current)
+      }
+      document.documentElement.classList.remove("theme-switching")
+    }
+  }, [])
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return
@@ -909,8 +912,65 @@ export function App() {
     reader.readAsText(file)
   }
 
+  const handleUploadCustomBg = useCallback(
+    async (file: File) => {
+      setCustomBgUploading(true)
+      try {
+        const processed = await processCustomBackgroundFile(file)
+        const saved = saveCustomBackgroundImage(processed.dataUrl)
+        if (!saved.ok) {
+          toast.error(saved.error)
+          return
+        }
+        setCustomBgImage(processed.dataUrl)
+        setTheme((prev) => ({
+          ...prev,
+          backgroundType: "custom-image",
+          customBackground: normalizeCustomBackground({
+            ...DEFAULT_CUSTOM_BACKGROUND,
+            ...prev.customBackground,
+            fileName: file.name,
+            sizeBytes: processed.sizeBytes,
+            naturalWidth: processed.width,
+            naturalHeight: processed.height,
+          }),
+        }))
+        toast.success(
+          processed.compressed
+            ? `已自动优化并应用自定义壁纸（${formatBytes(processed.sizeBytes)}）`
+            : `已应用自定义壁纸（${formatBytes(processed.sizeBytes)}）`
+        )
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "上传自定义壁纸失败"
+        )
+      } finally {
+        setCustomBgUploading(false)
+      }
+    },
+    [setTheme]
+  )
+
+  const handleRemoveCustomBg = useCallback(() => {
+    saveCustomBackgroundImage(null)
+    setCustomBgImage(null)
+    setTheme((prev) => ({
+      ...prev,
+      customBackground: {
+        ...normalizeCustomBackground(prev.customBackground),
+        fileName: undefined,
+        sizeBytes: undefined,
+        naturalWidth: undefined,
+        naturalHeight: undefined,
+      },
+    }))
+    toast.success("已移除自定义壁纸")
+  }, [setTheme])
+
   const handleResetDefaults = () => {
     setResetConfirmOpen(false)
+    saveCustomBackgroundImage(null)
+    setCustomBgImage(null)
     handleChangeTheme(DEFAULT_THEME)
     setEngineId(SEARCH_ENGINES[0].id)
     setGroups(DEFAULT_GROUPS)
@@ -937,18 +997,16 @@ export function App() {
           >
             <div data-intro="bg-stage" className="absolute inset-0 origin-center">
               <div data-intro="bg-glow" className="absolute inset-0">
-                {allBackgroundPresets.map((preset) => {
+                {BACKGROUND_COLOR_PRESETS.map((preset) => {
                   const stops =
                     theme.mode === "dark" ? preset.darkStops : preset.lightStops
                   const isActive = preset.id === activePreset.id
-                  const cLeft =
-                    stops.length >= 2 && backgroundType === "dot-grid"
-                      ? stops[1]
-                      : stops[0]
+                  const cLeft = stops[0]
                   const cRight = stops[2] ?? stops[1] ?? stops[0]
                   return (
                     <div
                       key={preset.id}
+                      data-theme-fade
                       className="absolute inset-0 transition-opacity duration-1000 ease-out"
                       style={{
                         opacity: isActive
@@ -1046,8 +1104,12 @@ export function App() {
                     <DotGrid
                       dotSize={4.2}
                       gap={24}
-                      baseColor={activeStops[0]}
-                      activeColor={activeStops[1] ?? activePreset.spotlight}
+                      baseColor={
+                        theme.mode === "dark"
+                          ? activePreset.dotDarkBase
+                          : activePreset.dotLightBase
+                      }
+                      activeColor={activePreset.spotlight}
                       proximity={85 + 50 * pointerFactor}
                       strength={0.58 * pointerFactor}
                       bounce={0.52}
@@ -1117,6 +1179,43 @@ export function App() {
                     />
                   </motion.div>
                 )}
+                {backgroundType === "custom-image" && customBgImage && (
+                  <motion.div
+                    key="bg-custom-image"
+                    initial={{ opacity: 0, scale: 1.03 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.985 }}
+                    transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute inset-0 overflow-hidden"
+                  >
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0"
+                      style={getCustomBackgroundLayerStyle(
+                        customBgImage,
+                        customBgSettings
+                      )}
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 transition-colors duration-300"
+                      style={{
+                        backgroundColor:
+                          theme.mode === "dark"
+                            ? `rgba(6, 8, 15, ${customBgSettings.overlay / 100})`
+                            : `rgba(238, 242, 248, ${customBgSettings.overlay / 100})`,
+                        backdropFilter:
+                          customBgSettings.blur > 0
+                            ? `blur(${customBgSettings.blur}px)`
+                            : undefined,
+                        WebkitBackdropFilter:
+                          customBgSettings.blur > 0
+                            ? `blur(${customBgSettings.blur}px)`
+                            : undefined,
+                      }}
+                    />
+                  </motion.div>
+                )}
               </AnimatePresence>
             </div>
             <div
@@ -1128,6 +1227,7 @@ export function App() {
               }}
             />
             <div
+              data-theme-fade
               className="absolute inset-0 transition-opacity duration-1000"
               style={{
                 opacity: theme.mode === "dark" ? 1 : 0,
@@ -1136,6 +1236,7 @@ export function App() {
               }}
             />
             <div
+              data-theme-fade
               className="absolute inset-0 transition-opacity duration-1000"
               style={{
                 opacity: theme.mode === "light" ? 1 : 0,
@@ -1172,6 +1273,7 @@ export function App() {
             <button
               ref={commandBtnRef}
               data-intro="nav"
+              data-morph-trigger
               type="button"
               onClick={(e) => {
                 setCommandAnchor(e.currentTarget)
@@ -1190,6 +1292,7 @@ export function App() {
             <button
               ref={notesBtnRef}
               data-intro="nav"
+              data-morph-trigger
               type="button"
               onClick={(e) => {
                 setNotesAnchor(e.currentTarget)
@@ -1245,7 +1348,11 @@ export function App() {
             <ThemeSettingsPopover
               theme={theme}
               spotlightColor={activePreset.spotlight}
+              customBgImage={customBgImage}
+              customBgUploading={customBgUploading}
               onChangeTheme={handleChangeTheme}
+              onUploadCustomBg={handleUploadCustomBg}
+              onRemoveCustomBg={handleRemoveCustomBg}
               onExport={handleExport}
               onImport={handleImport}
               onRequestReset={(anchor) => {
@@ -1362,6 +1469,7 @@ export function App() {
           activeEngineId={engineId}
           themeMode={theme.mode}
           backgroundType={backgroundType}
+          activePresetId={activePreset.id}
           spotlightColor={activePreset.spotlight}
           onSelectEngine={(id) => {
             setEngineId(id)
@@ -1378,25 +1486,20 @@ export function App() {
               }
             })
           }
-          onSelectBackgroundTheme={(nextBgType, presetId) => {
-            setTheme((prev) => {
-              const base = { ...prev, backgroundType: nextBgType }
-              return presetId
-                ? patchBackgroundPreset(base, nextBgType, presetId)
-                : base
-            })
+          onSelectBackgroundStyle={(nextBgType) => {
+            setTheme((prev) => ({ ...prev, backgroundType: nextBgType }))
             const styleMeta = BACKGROUND_STYLES.find((s) => s.id === nextBgType)
-            if (presetId) {
-              const preset = BACKGROUND_PRESETS_MAP[nextBgType].find(
-                (p) => p.id === presetId
-              )
-              if (preset) {
-                toast.success(
-                  `已切换 ${styleMeta?.name ?? "背景"} · ${preset.name}`
-                )
-              }
-            } else if (styleMeta) {
+            if (styleMeta) {
               toast.success(`已切换背景风格：${styleMeta.name}`)
+            }
+          }}
+          onSelectColorPreset={(presetId) => {
+            setTheme((prev) => patchBackgroundPreset(prev, presetId))
+            const preset = BACKGROUND_COLOR_PRESETS.find(
+              (p) => p.id === presetId
+            )
+            if (preset) {
+              toast.success(`已切换色彩方案：${preset.name}`)
             }
           }}
           onOpenNotesDrawer={() => {
@@ -1428,13 +1531,13 @@ export function App() {
           onOpenChange={setResetConfirmOpen}
           anchorEl={resetConfirmAnchor}
           placement="center"
-          maxWidth={380}
-          targetRadius={22}
+          maxWidth={412}
+          targetRadius={20}
           backdrop
           showCloseButton
           themeMode={theme.mode}
           ariaLabel="确认恢复默认设置"
-          contentClassName="flex flex-col gap-4 p-5"
+          contentClassName="flex flex-col gap-4.5 p-5 text-sm"
         >
           <span
             aria-hidden="true"
@@ -1442,15 +1545,15 @@ export function App() {
             className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-24 opacity-28"
             style={{
               background:
-                "radial-gradient(ellipse 80% 100% at 30% 0%, rgba(244, 63, 94, 0.28) 0%, transparent 72%)",
+                "radial-gradient(ellipse 80% 100% at 28% 0%, rgba(244, 63, 94, 0.28) 0%, transparent 72%)",
             }}
           />
-          <div data-morph-stagger className="flex items-start gap-3 pr-7">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/12 text-rose-500 dark:text-rose-400">
+          <div data-morph-stagger className="flex items-start gap-3 pr-9">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/12 text-rose-500 shadow-[inset_0_1px_0_var(--glass-highlight)] dark:text-rose-400">
               <TriangleAlertIcon className="size-4.5" />
             </span>
             <div className="flex flex-col gap-1">
-              <h2 className="text-[15px] font-semibold text-foreground">
+              <h2 className="text-[15px] leading-snug font-semibold tracking-tight text-foreground">
                 恢复默认设置？
               </h2>
               <p className="text-xs leading-relaxed text-muted-foreground">
@@ -1461,33 +1564,39 @@ export function App() {
 
           <div
             data-morph-stagger
-            className="flex items-center justify-between gap-2 border-t border-border/45 pt-3.5"
+            className="flex items-center justify-between gap-2 border-t border-foreground/[0.07] pt-4"
           >
-            <button
-              type="button"
+            <GlassDialogButton
+              themeMode={theme.mode}
+              spotlightColor={activePreset.spotlight}
+              variant="secondary"
+              className="px-3.5"
               onClick={handleExport}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border/65 bg-foreground/[0.04] px-3 text-xs font-medium text-foreground/85 transition-colors hover:bg-foreground/[0.09] hover:text-foreground"
             >
               <DownloadIcon className="size-3.5" />
               <span>先导出备份</span>
-            </button>
+            </GlassDialogButton>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
+              <GlassDialogButton
+                themeMode={theme.mode}
+                spotlightColor={activePreset.spotlight}
+                variant="secondary"
+                className="px-4"
                 onClick={() => setResetConfirmOpen(false)}
-                className="inline-flex h-8 items-center justify-center rounded-full border border-border/65 bg-foreground/[0.04] px-3.5 text-xs font-medium text-foreground/85 transition-colors hover:bg-foreground/[0.09] hover:text-foreground"
               >
                 取消
-              </button>
-              <button
-                type="button"
+              </GlassDialogButton>
+              <GlassDialogButton
+                themeMode={theme.mode}
+                spotlightColor={activePreset.spotlight}
+                variant="destructive"
+                className="px-4"
                 onClick={handleResetDefaults}
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-rose-500 px-3.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-rose-600 active:scale-[0.97]"
               >
                 <RotateCcwIcon className="size-3.5" />
                 <span>确认重置</span>
-              </button>
+              </GlassDialogButton>
             </div>
           </div>
         </MorphSurface>

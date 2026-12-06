@@ -236,6 +236,7 @@ export function SearchBar({
         >
           <button
             type="button"
+            data-morph-trigger
             aria-expanded={engineMenuOpen}
             aria-haspopup="listbox"
             onClick={(e) => {

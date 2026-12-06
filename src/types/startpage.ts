@@ -6,6 +6,28 @@ export type BackgroundType =
   | "aurora"
   | "dot-grid"
   | "gradient-ascii"
+  | "custom-image"
+
+export type CustomBackgroundFit =
+  | "cover"
+  | "contain"
+  | "fit-width"
+  | "fit-height"
+  | "fill"
+
+export interface CustomBackgroundSettings {
+  fit: CustomBackgroundFit
+  posX: number
+  posY: number
+  scale: number
+  blur: number
+  overlay: number
+  opacity?: number
+  fileName?: string
+  sizeBytes?: number
+  naturalWidth?: number
+  naturalHeight?: number
+}
 
 export interface ThemeSchedule {
   lightStart: string
@@ -17,6 +39,8 @@ export interface BackgroundColorPreset {
   name: string
   darkStops: string[]
   lightStops: string[]
+  dotDarkBase: string
+  dotLightBase: string
   spotlight: string
   swatch: string
 }
@@ -35,12 +59,14 @@ export interface ThemeSettings {
   modePreference?: ThemePreference
   schedule?: ThemeSchedule
   backgroundType?: BackgroundType
+  colorPresetId?: string
   auroraPresetId: string
   colorBendsPresetId?: string
   dotGridPresetId?: string
   gradientAsciiPresetId?: string
   auroraIntensity: AuroraIntensity
   pointerStrength?: number
+  customBackground?: CustomBackgroundSettings
   showSeconds: boolean
   auroraPaused: boolean
   pausedTime?: Partial<Record<BackgroundType, number>>

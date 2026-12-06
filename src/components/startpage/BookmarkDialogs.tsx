@@ -141,47 +141,53 @@ function GlassFieldCard({
   )
 }
 
-function GlassDialogButton({
+export function GlassDialogButton({
   themeMode,
   spotlightColor,
   variant = "secondary",
   type = "button",
+  className,
   onClick,
   children,
 }: {
   themeMode: ThemeMode
   spotlightColor: string
-  variant?: "secondary" | "primary"
+  variant?: "secondary" | "primary" | "destructive"
   type?: "button" | "submit"
+  className?: string
   onClick?: () => void
   children: React.ReactNode
 }) {
   const isDark = themeMode === "dark"
   const isPrimary = variant === "primary"
+  const isDestructive = variant === "destructive"
+  const accentColor = isDestructive ? "#F43F5E" : spotlightColor
+  const isTinted = isPrimary || isDestructive
+
   return (
     <SpotlightCard
       theme={themeMode}
-      spotlightColor={spotlightColor}
-      intensity={isPrimary ? (isDark ? 0.22 : 0.34) : isDark ? 0.1 : 0.28}
-      borderGlow={isPrimary ? (isDark ? 0.65 : 0.7) : isDark ? 0.36 : 0.48}
+      spotlightColor={accentColor}
+      intensity={isTinted ? (isDark ? 0.24 : 0.36) : isDark ? 0.14 : 0.32}
+      borderGlow={isTinted ? (isDark ? 0.68 : 0.72) : isDark ? 0.46 : 0.56}
       spotlightSize={150}
       softness={0.85}
-      proximity={40}
+      proximity={44}
       className="rounded-full p-0 transition-transform duration-150 active:scale-[0.96]"
       style={
-        (isPrimary
+        (isTinted
           ? {
               "--spotlight-card-surface": isDark
-                ? `color-mix(in srgb, ${spotlightColor} 20%, rgba(255, 255, 255, 0.07))`
-                : `color-mix(in srgb, ${spotlightColor} 18%, rgba(255, 255, 255, 0.84))`,
+                ? `color-mix(in srgb, ${accentColor} ${isDestructive ? 22 : 20}%, rgba(255, 255, 255, 0.07))`
+                : `color-mix(in srgb, ${accentColor} ${isDestructive ? 16 : 18}%, rgba(255, 255, 255, 0.86))`,
               "--spotlight-card-border": isDark
-                ? `color-mix(in srgb, ${spotlightColor} 50%, rgba(255, 255, 255, 0.18))`
-                : `color-mix(in srgb, ${spotlightColor} 46%, rgba(15, 23, 42, 0.14))`,
+                ? `color-mix(in srgb, ${accentColor} 52%, rgba(255, 255, 255, 0.18))`
+                : `color-mix(in srgb, ${accentColor} 46%, rgba(15, 23, 42, 0.14))`,
               "--spotlight-card-rim": "var(--glass-rim-diagonal)",
               "--spotlight-card-sheen": "var(--glass-surface-sheen)",
               "--spotlight-card-shadow": isDark
-                ? `0 8px 22px -10px color-mix(in srgb, ${spotlightColor} 48%, transparent)`
-                : `0 8px 20px -10px color-mix(in srgb, ${spotlightColor} 36%, rgba(15, 23, 42, 0.1))`,
+                ? `0 8px 22px -10px color-mix(in srgb, ${accentColor} 48%, transparent)`
+                : `0 8px 20px -10px color-mix(in srgb, ${accentColor} 36%, rgba(15, 23, 42, 0.1))`,
             }
           : GLASS_CARD_STYLE) as React.CSSProperties
       }
@@ -190,10 +196,15 @@ function GlassDialogButton({
         type={type}
         onClick={onClick}
         className={cn(
-          "inline-flex h-9 w-full items-center justify-center rounded-full px-5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-          isPrimary
-            ? "text-foreground"
-            : "text-foreground/78 hover:text-foreground"
+          "relative z-10 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full px-4.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+          isDestructive
+            ? isDark
+              ? "text-rose-200 hover:text-rose-100"
+              : "text-rose-700 hover:text-rose-800"
+            : isPrimary
+              ? "text-foreground"
+              : "text-foreground/78 hover:text-foreground",
+          className
         )}
       >
         {children}

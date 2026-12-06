@@ -1033,6 +1033,7 @@ export function WeatherPill({
           setExpanded(true)
         }}
         data-intro="nav"
+        data-morph-trigger
         aria-expanded={expanded}
         aria-label={`查看 ${city.name} 天气详情`}
         className="glass-pill inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"

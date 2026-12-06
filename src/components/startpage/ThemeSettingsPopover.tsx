@@ -1,38 +1,49 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { Carousel, type CarouselInstance, type CarouselOptions } from "@fancyapps/ui"
+import "@fancyapps/ui/dist/carousel/carousel.css"
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
 import {
   CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CircleOffIcon,
   DownloadIcon,
+  ImageIcon,
+  MousePointerClickIcon,
   PaletteIcon,
   PauseIcon,
   PlayIcon,
   RotateCcwIcon,
+  SparkleIcon,
   SparklesIcon,
   SunDimIcon,
   SunIcon,
   SunMediumIcon,
   UploadIcon,
   XIcon,
+  ZapIcon,
 } from "lucide-react"
 import { cn } from "cn"
-import Aurora from "@/components/Aurora"
-import ColorBends from "@/components/ColorBends"
-import DotGrid from "@/components/DotGrid"
-import GradientASCII from "@/components/GradientASCII"
 import SpotlightCard from "@/components/SpotlightCard"
+import { CustomBackgroundControls } from "@/components/startpage/CustomBackgroundControls"
 import { MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import {
-  BACKGROUND_PRESETS_MAP,
+  BACKGROUND_COLOR_PRESETS,
   BACKGROUND_STYLES,
   getActiveBackgroundPreset,
   getActiveBackgroundType,
-  getBackgroundPresetForType,
   patchBackgroundPreset,
 } from "@/data/presets"
+import {
+  getCustomBackgroundLayerStyle,
+  normalizeCustomBackground,
+} from "@/lib/customBackground"
 import type {
   AuroraIntensity,
+  BackgroundColorPreset,
   BackgroundType,
+  CustomBackgroundSettings,
   ThemeMode,
   ThemeSettings,
 } from "@/types/startpage"
@@ -57,16 +68,81 @@ const PILL_SPRING = {
   mass: 0.78,
 }
 
-const PRESET_CARD_EASE = [0.22, 1, 0.36, 1] as const
+const SECTION_HEIGHT_SPRING = {
+  type: "spring" as const,
+  stiffness: 380,
+  damping: 32,
+  mass: 0.78,
+}
+
+function AnimatedSectionHeight({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  const innerRef = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState<number | "auto">("auto")
+  const [animReady, setAnimReady] = useState(false)
+
+  useEffect(() => {
+    const el = innerRef.current
+    if (!el) return
+    const update = () => {
+      const next = el.offsetHeight
+      if (next > 0) {
+        setHeight((prev) => (prev === next ? prev : next))
+      }
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    const raf = window.requestAnimationFrame(() => {
+      setAnimReady(true)
+    })
+    return () => {
+      window.cancelAnimationFrame(raf)
+      observer.disconnect()
+    }
+  }, [])
+
+  return (
+    <motion.div
+      initial={false}
+      animate={{ height }}
+      transition={animReady ? SECTION_HEIGHT_SPRING : { duration: 0 }}
+      className="overflow-hidden"
+    >
+      <div ref={innerRef}>{children}</div>
+    </motion.div>
+  )
+}
 
 const POINTER_STRENGTH_TABS: {
   value: number
   label: string
+  Icon: typeof SparklesIcon
 }[] = [
-  { value: 0, label: "关闭" },
-  { value: 25, label: "轻微" },
-  { value: 55, label: "适中" },
-  { value: 100, label: "强烈" },
+  { value: 0, label: "关闭", Icon: CircleOffIcon },
+  { value: 25, label: "轻微", Icon: SparkleIcon },
+  { value: 55, label: "适中", Icon: SparklesIcon },
+  { value: 100, label: "强烈", Icon: ZapIcon },
+]
+
+const DOT_GRID_PREVIEW_DOTS = Array.from({ length: 45 }, (_, idx) => {
+  const col = idx % 9
+  const row = Math.floor(idx / 9)
+  const cx = 14 + col * 16.5
+  const cy = 12 + row * 15
+  const dist = Math.hypot((col - 2.6) / 3.4, (row - 1.6) / 2.3)
+  const glow = Math.max(0, 1 - dist * 0.72)
+  return { cx, cy, glow }
+})
+
+const ASCII_PREVIEW_ROWS = [
+  " . : * + # @ S % # + * : . ",
+  ": + # % S @ X 8 S % # * : .",
+  " . * # S 8 X 0 X 8 S # + : ",
+  "  . : + * # % S % # * + :  ",
 ]
 
 function resolvePointerStrengthTab(raw?: number): number {
@@ -80,63 +156,155 @@ function resolvePointerStrengthTab(raw?: number): number {
 interface ThemeSettingsPopoverProps {
   theme: ThemeSettings
   spotlightColor: string
+  customBgImage: string | null
+  customBgUploading?: boolean
   onChangeTheme: (
     updater: ThemeSettings | ((prev: ThemeSettings) => ThemeSettings)
   ) => void
+  onUploadCustomBg: (file: File) => void
+  onRemoveCustomBg: () => void
   onExport: () => void
   onImport: (file: File) => void
   onRequestReset: (anchorEl?: HTMLElement | null) => void
 }
 
-function BackgroundPreviewArt({
+function StaticBackgroundPreview({
   type,
-  stops,
+  preset,
   mode,
-  paused,
+  customBgImage,
+  customBgSettings,
 }: {
   type: BackgroundType
-  stops: string[]
+  preset: BackgroundColorPreset
   mode: ThemeMode
-  paused: boolean
+  customBgImage: string | null
+  customBgSettings: CustomBackgroundSettings
 }) {
   const isDark = mode === "dark"
+  const stops = isDark ? preset.darkStops : preset.lightStops
+  const c0 = stops[0] ?? preset.spotlight
+  const c1 = stops[1] ?? preset.spotlight
+  const c2 = stops[2] ?? c0
+  const c3 = stops[3] ?? c1
+  const baseBg = isDark ? "#070a13" : "#edf2fa"
+
+  if (type === "custom-image") {
+    return (
+      <div
+        className="relative h-full w-full overflow-hidden"
+        style={{ backgroundColor: baseBg }}
+      >
+        {customBgImage ? (
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={getCustomBackgroundLayerStyle(
+                customBgImage,
+                customBgSettings
+              )}
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                backgroundColor: isDark
+                  ? `rgba(6, 8, 15, ${customBgSettings.overlay / 100})`
+                  : `rgba(238, 242, 248, ${customBgSettings.overlay / 100})`,
+                backdropFilter:
+                  customBgSettings.blur > 0
+                    ? `blur(${(customBgSettings.blur * 0.28).toFixed(1)}px)`
+                    : undefined,
+                WebkitBackdropFilter:
+                  customBgSettings.blur > 0
+                    ? `blur(${(customBgSettings.blur * 0.28).toFixed(1)}px)`
+                    : undefined,
+              }}
+            />
+          </>
+        ) : (
+          <div
+            className="flex h-full w-full items-start justify-center pt-3.5"
+            style={{
+              background: isDark
+                ? `radial-gradient(ellipse 85% 75% at 50% 25%, color-mix(in srgb, ${preset.spotlight} 26%, rgba(15, 23, 42, 0.8)) 0%, #070a13 100%)`
+                : `radial-gradient(ellipse 85% 75% at 50% 25%, color-mix(in srgb, ${preset.spotlight} 20%, rgba(255, 255, 255, 0.92)) 0%, #e7eef8 100%)`,
+            }}
+          >
+            <span className="flex size-7 items-center justify-center rounded-full border border-foreground/12 bg-foreground/[0.06] text-muted-foreground/85 backdrop-blur-xs">
+              <ImageIcon className="size-3.5" />
+            </span>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   if (type === "color-bends") {
     return (
       <div
-        className="relative h-[52px] w-full overflow-hidden rounded-[8px]"
-        style={{
-          backgroundColor: isDark ? "#06080f" : "#eef2f8",
-        }}
+        className="relative h-full w-full overflow-hidden"
+        style={{ backgroundColor: baseBg }}
       >
-        <ColorBends
-          colors={stops}
-          rotation={52}
-          autoRotate={1.2}
-          speed={0.22}
-          initialTime={8}
-          scale={0.92}
-          frequency={1.08}
-          warpStrength={1}
-          mouseInfluence={0}
-          parallax={0}
-          noise={0.02}
-          iterations={2}
-          bandWidth={5.2}
-          intensity={isDark ? 1.28 : 1.08}
-          opacity={0.96}
-          lightMode={!isDark}
-          paused={paused}
-          transparent
-          dpr={1}
-        />
-        <div
+        <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
+          className="absolute inset-0"
           style={{
             background: isDark
-              ? "radial-gradient(ellipse 95% 90% at 50% 45%, transparent 32%, rgba(6, 8, 15, 0.42) 100%)"
-              : "radial-gradient(ellipse 95% 90% at 50% 45%, transparent 36%, rgba(238, 242, 248, 0.36) 100%)",
+              ? `radial-gradient(ellipse 80% 55% at 22% 28%, color-mix(in srgb, ${c0} 62%, transparent) 0%, transparent 68%), radial-gradient(ellipse 75% 60% at 78% 68%, color-mix(in srgb, ${c2} 54%, transparent) 0%, transparent 70%), radial-gradient(ellipse 60% 45% at 55% 42%, color-mix(in srgb, ${c1} 48%, transparent) 0%, transparent 72%)`
+              : `radial-gradient(ellipse 82% 58% at 22% 28%, color-mix(in srgb, ${c0} 44%, transparent) 0%, transparent 68%), radial-gradient(ellipse 78% 62% at 78% 68%, color-mix(in srgb, ${c2} 42%, transparent) 0%, transparent 70%), radial-gradient(ellipse 64% 48% at 55% 42%, color-mix(in srgb, ${c1} 36%, transparent) 0%, transparent 72%)`,
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="absolute -inset-x-6 top-[16%] h-6 -rotate-[18deg] blur-[5px]"
+          style={{
+            background: `linear-gradient(90deg, transparent 4%, ${c0} 28%, #ffffff 52%, ${c2} 76%, transparent 96%)`,
+            opacity: isDark ? 0.88 : 0.72,
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="absolute -inset-x-6 top-[22%] h-[2.5px] -rotate-[18deg]"
+          style={{
+            background: `linear-gradient(90deg, transparent 8%, ${c1} 32%, rgba(255,255,255,0.95) 54%, ${c3} 78%, transparent 94%)`,
+            opacity: isDark ? 0.92 : 0.78,
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="absolute -inset-x-6 top-[46%] h-5 rotate-[11deg] blur-[7px]"
+          style={{
+            background: `linear-gradient(90deg, transparent 6%, ${c1} 36%, ${c3} 68%, transparent 94%)`,
+            opacity: isDark ? 0.56 : 0.44,
+          }}
+        />
+      </div>
+    )
+  }
+
+  if (type === "aurora") {
+    return (
+      <div
+        className="relative h-full w-full overflow-hidden"
+        style={{ backgroundColor: baseBg }}
+      >
+        <span
+          aria-hidden="true"
+          className="absolute -inset-x-3 -top-3 h-[74%] blur-[10px]"
+          style={{
+            background: `linear-gradient(108deg, ${c0} 0%, ${c1} 42%, ${c2} 74%, ${c3} 100%)`,
+            opacity: isDark ? 0.78 : 0.58,
+            borderRadius: "0 0 55% 45% / 0 0 38% 52%",
+          }}
+        />
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-0 top-0 h-[56%] blur-[6px]"
+          style={{
+            background: `radial-gradient(ellipse 65% 85% at 28% 12%, ${c2} 0%, transparent 72%), radial-gradient(ellipse 60% 80% at 76% 18%, ${c1} 0%, transparent 70%)`,
+            opacity: isDark ? 0.75 : 0.55,
           }}
         />
       </div>
@@ -146,116 +314,380 @@ function BackgroundPreviewArt({
   if (type === "dot-grid") {
     return (
       <div
-        className="relative h-[52px] w-full overflow-hidden rounded-[8px]"
-        style={{
-          backgroundColor: isDark ? "#06080f" : "#eef2f8",
-        }}
+        className="relative h-full w-full overflow-hidden"
+        style={{ backgroundColor: baseBg }}
       >
-        <DotGrid
-          dotSize={2.8}
-          gap={9}
-          baseColor={stops[0] ?? (isDark ? "#1E293B" : "#CBD5E1")}
-          activeColor={stops[1] ?? "#38BDF8"}
-          glow={0.65}
-          fade={0.18}
-          opacity={isDark ? 0.92 : 0.85}
-          ambientWave={0.72}
-          initialTime={2.4}
-          intro={false}
-          mouseInteraction={false}
-          clickShock={false}
-          paused={paused}
-          dpr={1}
-        />
-        <div
+        <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
+          className="absolute inset-0"
           style={{
-            background: isDark
-              ? "radial-gradient(ellipse 95% 90% at 50% 50%, transparent 38%, rgba(6, 8, 15, 0.46) 100%)"
-              : "radial-gradient(ellipse 95% 90% at 50% 50%, transparent 40%, rgba(238, 242, 248, 0.42) 100%)",
+            background: `radial-gradient(circle 58px at 30% 34%, color-mix(in srgb, ${preset.spotlight} ${isDark ? 30 : 22}%, transparent) 0%, transparent 72%)`,
           }}
         />
-      </div>
-    )
-  }
-
-  if (type === "gradient-ascii") {
-    return (
-      <div
-        className="relative h-[52px] w-full overflow-hidden rounded-[8px]"
-        style={{
-          backgroundColor: isDark ? "#06080f" : "#eef2f8",
-        }}
-      >
-        <GradientASCII
-          colors={stops}
-          shape="horizon"
-          cellSize={9}
-          density={0.85}
-          glyphOpacity={0.92}
-          glow={0.48}
-          gradientOpacity={0.3}
-          depthOfField={0.22}
-          flicker={0.08}
-          softness={0.55}
-          scale={1.1}
-          flow={0.8}
-          speed={0.4}
-          grain={0.02}
-          mouseInteraction={false}
-          clickEffect="none"
-          intro={false}
-          lightMode={!isDark}
-          paused={paused}
-          initialTime={1.5}
-          dpr={1}
-        />
-        <div
+        <svg
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background: isDark
-              ? "radial-gradient(ellipse 95% 90% at 50% 50%, transparent 35%, rgba(6, 8, 15, 0.44) 100%)"
-              : "radial-gradient(ellipse 95% 90% at 50% 50%, transparent 38%, rgba(238, 242, 248, 0.36) 100%)",
-          }}
-        />
+          viewBox="0 0 160 88"
+          preserveAspectRatio="xMidYMid slice"
+          className="h-full w-full"
+        >
+          {DOT_GRID_PREVIEW_DOTS.map((dot, idx) => (
+            <circle
+              key={idx}
+              cx={dot.cx}
+              cy={dot.cy}
+              r={1.7 + dot.glow * 1.45}
+              fill={dot.glow > 0.28 ? preset.spotlight : isDark ? preset.dotDarkBase : preset.dotLightBase}
+              fillOpacity={0.42 + dot.glow * 0.58}
+            />
+          ))}
+        </svg>
       </div>
     )
   }
 
   return (
     <div
-      className="relative h-[52px] w-full overflow-hidden rounded-[8px]"
-      style={{
-        backgroundColor: isDark ? "#06080f" : "#eef2f8",
-      }}
+      className="relative h-full w-full overflow-hidden"
+      style={{ backgroundColor: baseBg }}
     >
-      <Aurora
-        colorStops={stops}
-        amplitude={0.95}
-        blend={0.62}
-        speed={0.45}
-        height={0.56}
-        layers={2}
-        glow={0.55}
-        opacity={0.94}
-        brightness={isDark ? 0.92 : 0.85}
-        lightMode={!isDark}
-        paused={paused}
-        intro={false}
-        mouseInteraction={false}
-        dpr={1}
+      <span
+        aria-hidden="true"
+        className="absolute inset-0"
+        style={{
+          background: isDark
+            ? `radial-gradient(ellipse 95% 65% at 50% 30%, color-mix(in srgb, ${c1} 34%, transparent) 0%, transparent 72%), radial-gradient(ellipse 75% 55% at 75% 40%, color-mix(in srgb, ${c2} 26%, transparent) 0%, transparent 74%)`
+            : `radial-gradient(ellipse 95% 65% at 50% 30%, color-mix(in srgb, ${c1} 26%, transparent) 0%, transparent 72%), radial-gradient(ellipse 75% 55% at 75% 40%, color-mix(in srgb, ${c2} 22%, transparent) 0%, transparent 74%)`,
+        }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none absolute inset-x-0 top-1.5 flex flex-col items-center font-mono text-[8.5px] leading-[11.5px] font-semibold tracking-[0.06em] whitespace-pre select-none"
         style={{
-          background: isDark
-            ? "linear-gradient(180deg, rgba(6, 8, 15, 0.08) 0%, rgba(6, 8, 15, 0.32) 58%, rgba(6, 8, 15, 0.82) 100%)"
-            : "linear-gradient(180deg, rgba(238, 242, 248, 0.06) 0%, rgba(238, 242, 248, 0.3) 62%, rgba(238, 242, 248, 0.78) 100%)",
+          backgroundImage: `linear-gradient(95deg, ${c0} 0%, ${c1} 36%, ${c2} 70%, ${c3} 100%)`,
+          WebkitBackgroundClip: "text",
+          backgroundClip: "text",
+          color: "transparent",
+          opacity: isDark ? 0.92 : 0.78,
         }}
-      />
+      >
+        {ASCII_PREVIEW_ROWS.map((row, idx) => (
+          <span key={idx}>{row}</span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function BackgroundStyleCarousel({
+  backgroundType,
+  activePreset,
+  themeMode,
+  customBgImage,
+  customBgSettings,
+  onSelectStyle,
+}: {
+  backgroundType: BackgroundType
+  activePreset: BackgroundColorPreset
+  themeMode: ThemeMode
+  customBgImage: string | null
+  customBgSettings: CustomBackgroundSettings
+  onSelectStyle: (type: BackgroundType) => void
+}) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const instanceRef = useRef<CarouselInstance | null>(null)
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null)
+  const wheelLockRef = useRef(0)
+  const initialSlideIndex = Math.max(
+    0,
+    BACKGROUND_STYLES.findIndex((s) => s.id === backgroundType)
+  )
+  const initialSlideIndexRef = useRef(initialSlideIndex)
+
+  const [pageIndex, setPageIndex] = useState(0)
+  const [pageCount, setPageCount] = useState(
+    Math.max(1, Math.ceil(BACKGROUND_STYLES.length / 2))
+  )
+  const [canPrev, setCanPrev] = useState(false)
+  const [canNext, setCanNext] = useState(true)
+
+  const isDark = themeMode === "dark"
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+
+    const syncFromApi = (api: CarouselInstance) => {
+      const pages = api.getPages()
+      setPageCount(Math.max(1, pages.length))
+      setPageIndex(Math.max(0, api.getPageIndex()))
+      setCanPrev(api.canGoPrev())
+      setCanNext(api.canGoNext())
+    }
+
+    const baseOptions: Partial<CarouselOptions> = {
+      infinite: false,
+      center: false,
+      fill: true,
+      dragFree: false,
+      slidesPerPage: "auto",
+      style: {
+        "--f-carousel-gap": "8px",
+        "--f-carousel-slide-width": "calc(50% - 4px)",
+      },
+      transition: "tween",
+      tween: {
+        tension: 240,
+        friction: 28,
+        mass: 0.85,
+        clamp: true,
+        restDelta: 0.5,
+        restSpeed: 0.5,
+      },
+      initialSlide: initialSlideIndexRef.current,
+      on: {
+        ready: syncFromApi,
+        refresh: syncFromApi,
+        change: syncFromApi,
+        settle: syncFromApi,
+      },
+    }
+
+    const api = Carousel(container, baseOptions).init()
+    instanceRef.current = api
+    syncFromApi(api)
+
+    // Re-sync once MorphSurface finishes scaling so drag distance matches 1:1 pixels
+    const remeasureTimer = window.setTimeout(() => {
+      const vp = api.getViewport()
+      if (!vp) return
+      const liveW = vp.getBoundingClientRect().width
+      if (liveW > 20 && Math.abs(liveW - api.getViewportDim()) > 1) {
+        const curPage = Math.max(0, api.getPageIndex())
+        api.reInit({
+          ...baseOptions,
+          initialSlide: undefined,
+          initialPage: curPage,
+        })
+        syncFromApi(api)
+      }
+    }, 360)
+
+    return () => {
+      window.clearTimeout(remeasureTimer)
+      api.destroy()
+      if (instanceRef.current === api) {
+        instanceRef.current = null
+      }
+    }
+  }, [])
+
+  const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+    const primaryDelta =
+      Math.abs(event.deltaX) > Math.abs(event.deltaY)
+        ? event.deltaX
+        : event.deltaY
+    if (Math.abs(primaryDelta) < 12) return
+    const now = performance.now()
+    if (now - wheelLockRef.current < 240) return
+    const api = instanceRef.current
+    if (!api) return
+    if (primaryDelta > 0 && api.canGoNext()) {
+      wheelLockRef.current = now
+      api.next()
+    } else if (primaryDelta < 0 && api.canGoPrev()) {
+      wheelLockRef.current = now
+      api.prev()
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div
+        data-morph-stagger
+        className="flex items-center justify-between gap-2"
+      >
+        <span className="text-xs font-medium text-muted-foreground">
+          背景风格
+        </span>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => instanceRef.current?.prev()}
+            disabled={!canPrev}
+            aria-label="上一组背景风格"
+            className="flex size-5.5 items-center justify-center rounded-full border border-foreground/[0.08] bg-foreground/[0.035] text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
+          >
+            <ChevronLeftIcon className="size-3" />
+          </button>
+
+          <div
+            className="flex items-center gap-1 px-0.5"
+            role="tablist"
+            aria-label="背景风格轮播页码"
+          >
+            {Array.from({ length: pageCount }, (_, idx) => {
+              const isCurrent = idx === pageIndex
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  role="tab"
+                  aria-selected={isCurrent}
+                  aria-label={`第 ${idx + 1} 页背景风格`}
+                  onClick={() => instanceRef.current?.goTo(idx)}
+                  className="flex h-3 items-center justify-center py-1"
+                >
+                  <motion.span
+                    animate={{
+                      width: isCurrent ? 14 : 5,
+                      opacity: isCurrent ? 1 : 0.35,
+                    }}
+                    transition={PILL_SPRING}
+                    className="block h-1 rounded-full"
+                    style={{
+                      backgroundColor: isCurrent
+                        ? activePreset.spotlight
+                        : "currentColor",
+                    }}
+                  />
+                </button>
+              )
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => instanceRef.current?.next()}
+            disabled={!canNext}
+            aria-label="下一组背景风格"
+            className="flex size-5.5 items-center justify-center rounded-full border border-foreground/[0.08] bg-foreground/[0.035] text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
+          >
+            <ChevronRightIcon className="size-3" />
+          </button>
+        </div>
+      </div>
+
+      <div data-morph-stagger onWheel={handleWheel}>
+        <div ref={containerRef} className="f-carousel onll-bg-carousel">
+          <div className="f-carousel__viewport">
+            {BACKGROUND_STYLES.map((styleOption) => {
+              const selected = backgroundType === styleOption.id
+              const hasPhotoBackdrop =
+                styleOption.id === "custom-image" && Boolean(customBgImage)
+              const useDarkOverlayText = isDark || hasPhotoBackdrop
+              return (
+                <div key={styleOption.id} className="f-carousel__slide">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      pointerDownPosRef.current = {
+                        x: e.clientX,
+                        y: e.clientY,
+                      }
+                    }}
+                    onClick={(e) => {
+                      const start = pointerDownPosRef.current
+                      pointerDownPosRef.current = null
+                      if (
+                        start &&
+                        Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6
+                      ) {
+                        return
+                      }
+                      onSelectStyle(styleOption.id)
+                    }}
+                    aria-pressed={selected}
+                    className="group/bg relative block h-[88px] w-full overflow-hidden rounded-xl text-left transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-ring active:scale-[0.98]"
+                  >
+                    <div className="absolute inset-0 transition-transform duration-300 ease-out group-hover/bg:scale-[1.04]">
+                      <StaticBackgroundPreview
+                        type={styleOption.id}
+                        preset={activePreset}
+                        mode={themeMode}
+                        customBgImage={customBgImage}
+                        customBgSettings={customBgSettings}
+                      />
+                    </div>
+
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 h-[68%]"
+                      style={{
+                        background: useDarkOverlayText
+                          ? "linear-gradient(180deg, rgba(6, 8, 15, 0) 0%, rgba(6, 8, 15, 0.56) 46%, rgba(6, 8, 15, 0.9) 100%)"
+                          : "linear-gradient(180deg, rgba(244, 247, 252, 0) 0%, rgba(244, 247, 252, 0.66) 42%, rgba(244, 247, 252, 0.95) 100%)",
+                      }}
+                    />
+
+                    <div className="relative z-10 flex h-full w-full items-end justify-between gap-1.5 px-2.5 pb-2">
+                      <div className="flex min-w-0 flex-col">
+                        <span
+                          className={cn(
+                            "truncate text-xs leading-[15px] font-semibold tracking-tight",
+                            useDarkOverlayText
+                              ? "text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]"
+                              : "text-slate-900"
+                          )}
+                        >
+                          {styleOption.name}
+                        </span>
+                        <span
+                          className={cn(
+                            "truncate text-[10px] leading-[14px]",
+                            useDarkOverlayText
+                              ? "text-white/72 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
+                              : "text-slate-600"
+                          )}
+                        >
+                          {styleOption.subtitle}
+                        </span>
+                      </div>
+
+                      <AnimatePresence initial={false}>
+                        {selected && (
+                          <motion.span
+                            key="bg-selected-badge"
+                            initial={{ scale: 0.4, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.4, opacity: 0 }}
+                            transition={PILL_SPRING}
+                            className="mb-0.5 flex size-4 shrink-0 items-center justify-center rounded-full text-white shadow-xs"
+                            style={{
+                              background: activePreset.swatch,
+                            }}
+                          >
+                            <CheckIcon className="size-2.5 stroke-[3]" />
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
+                    </div>
+
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 z-20 rounded-xl border transition-[border-color,box-shadow] duration-250"
+                      style={{
+                        borderColor: selected
+                          ? isDark
+                            ? `color-mix(in srgb, ${activePreset.spotlight} 76%, rgba(255, 255, 255, 0.25))`
+                            : `color-mix(in srgb, ${activePreset.spotlight} 70%, rgba(15, 23, 42, 0.12))`
+                          : isDark
+                            ? "rgba(255, 255, 255, 0.1)"
+                            : "rgba(15, 23, 42, 0.1)",
+                        boxShadow: selected
+                          ? isDark
+                            ? `inset 0 0 0 1px color-mix(in srgb, ${activePreset.spotlight} 42%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.24)`
+                            : `inset 0 0 0 1px color-mix(in srgb, ${activePreset.spotlight} 34%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.9)`
+                          : "none",
+                      }}
+                    />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </div>
     </div>
   )
 }
@@ -263,7 +695,11 @@ function BackgroundPreviewArt({
 export function ThemeSettingsPopover({
   theme,
   spotlightColor,
+  customBgImage,
+  customBgUploading = false,
   onChangeTheme,
+  onUploadCustomBg,
+  onRemoveCustomBg,
   onExport,
   onImport,
   onRequestReset,
@@ -274,12 +710,30 @@ export function ThemeSettingsPopover({
 
   const backgroundType = getActiveBackgroundType(theme)
   const activePreset = getActiveBackgroundPreset(theme)
-  const activeColorPresets = BACKGROUND_PRESETS_MAP[backgroundType]
   const currentIntensity = theme.auroraIntensity ?? "soft"
   const currentPointerTab = resolvePointerStrengthTab(theme.pointerStrength)
+  const customBgSettings = normalizeCustomBackground(theme.customBackground)
+  const isCustomImage = backgroundType === "custom-image"
   const isDark = theme.mode === "dark"
 
+  const handleOpenPanel = (el: HTMLElement) => {
+    setAnchorEl(el)
+    setOpen(true)
+  }
+
   const closePanel = () => setOpen(false)
+
+  const handleUpdateCustomSettings = (
+    patch: Partial<CustomBackgroundSettings>
+  ) => {
+    onChangeTheme((prev) => ({
+      ...prev,
+      customBackground: normalizeCustomBackground({
+        ...prev.customBackground,
+        ...patch,
+      }),
+    }))
+  }
 
   return (
     <>
@@ -287,10 +741,8 @@ export function ThemeSettingsPopover({
         <button
           type="button"
           data-intro="nav"
-          onClick={(e) => {
-            setAnchorEl(e.currentTarget)
-            setOpen(true)
-          }}
+          data-morph-trigger
+          onClick={(e) => handleOpenPanel(e.currentTarget)}
           aria-expanded={open}
           aria-label="背景主题与备份设置"
           className="glass-pill group inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
@@ -335,66 +787,75 @@ export function ThemeSettingsPopover({
             </div>
 
             <div className="flex items-center gap-1.5">
-              <SimpleTooltip
-                content={theme.auroraPaused ? "恢复背景流动" : "暂停背景流动"}
-                side="top"
-              >
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.94 }}
-                  onClick={() =>
-                    onChangeTheme((prev) => ({
-                      ...prev,
-                      auroraPaused: !prev.auroraPaused,
-                    }))
-                  }
-                  className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/65 bg-foreground/[0.04] px-2.5 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-foreground/[0.09] hover:text-foreground"
-                >
-                  <span className="relative flex size-1.5 items-center justify-center">
-                    {!theme.auroraPaused && (
-                      <motion.span
-                        animate={{ scale: [1, 2.3], opacity: [0.55, 0] }}
-                        transition={{
-                          duration: 1.8,
-                          repeat: Infinity,
-                          ease: "easeOut",
-                        }}
-                        className="absolute inset-0 rounded-full bg-emerald-400"
-                      />
-                    )}
-                    <span
-                      className={cn(
-                        "relative size-1.5 rounded-full transition-colors duration-300",
-                        theme.auroraPaused
-                          ? "bg-muted-foreground/45"
-                          : "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]"
-                      )}
-                    />
-                  </span>
-                  <AnimatePresence mode="popLayout" initial={false}>
-                    <motion.span
-                      key={theme.auroraPaused ? "paused" : "running"}
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
+              <AnimatePresence initial={false}>
+                {!isCustomImage && (
+                  <SimpleTooltip
+                    key="flow-toggle-tooltip"
+                    content={theme.auroraPaused ? "恢复背景流动" : "暂停背景流动"}
+                    side="top"
+                  >
+                    <motion.button
+                      type="button"
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.9 }}
+                      whileTap={{ scale: 0.94 }}
                       transition={PILL_SPRING}
-                      className="inline-flex items-center gap-1"
+                      onClick={() =>
+                        onChangeTheme((prev) => ({
+                          ...prev,
+                          auroraPaused: !prev.auroraPaused,
+                        }))
+                      }
+                      className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/65 bg-foreground/[0.04] px-2.5 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-foreground/[0.09] hover:text-foreground"
                     >
-                      {theme.auroraPaused ? (
-                        <>
-                          <PlayIcon className="size-2.5" />
-                          <span>已暂停</span>
-                        </>
-                      ) : (
-                        <>
-                          <PauseIcon className="size-2.5" />
-                          <span>流动中</span>
-                        </>
-                      )}
-                    </motion.span>
-                  </AnimatePresence>
-                </motion.button>
-              </SimpleTooltip>
+                      <span className="relative flex size-1.5 items-center justify-center">
+                        {!theme.auroraPaused && (
+                          <motion.span
+                            animate={{ scale: [1, 2.3], opacity: [0.55, 0] }}
+                            transition={{
+                              duration: 1.8,
+                              repeat: Infinity,
+                              ease: "easeOut",
+                            }}
+                            className="absolute inset-0 rounded-full bg-emerald-400"
+                          />
+                        )}
+                        <span
+                          className={cn(
+                            "relative size-1.5 rounded-full transition-colors duration-300",
+                            theme.auroraPaused
+                              ? "bg-muted-foreground/45"
+                              : "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]"
+                          )}
+                        />
+                      </span>
+                      <AnimatePresence mode="popLayout" initial={false}>
+                        <motion.span
+                          key={theme.auroraPaused ? "paused" : "running"}
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={PILL_SPRING}
+                          className="inline-flex items-center gap-1"
+                        >
+                          {theme.auroraPaused ? (
+                            <>
+                              <PlayIcon className="size-2.5" />
+                              <span>已暂停</span>
+                            </>
+                          ) : (
+                            <>
+                              <PauseIcon className="size-2.5" />
+                              <span>流动中</span>
+                            </>
+                          )}
+                        </motion.span>
+                      </AnimatePresence>
+                    </motion.button>
+                  </SimpleTooltip>
+                )}
+              </AnimatePresence>
 
               <SimpleTooltip content="收起" side="top">
                 <button
@@ -409,64 +870,65 @@ export function ThemeSettingsPopover({
             </div>
           </div>
 
+          <BackgroundStyleCarousel
+            backgroundType={backgroundType}
+            activePreset={activePreset}
+            themeMode={theme.mode}
+            customBgImage={customBgImage}
+            customBgSettings={customBgSettings}
+            onSelectStyle={(nextStyle) =>
+              onChangeTheme((prev) => ({
+                ...prev,
+                backgroundType: nextStyle,
+              }))
+            }
+          />
+
           <div className="flex flex-col gap-2">
-            <div
-              data-morph-stagger
-              className="flex items-center justify-between gap-2"
-            >
+            <div data-morph-stagger className="flex items-center">
               <span className="text-xs font-medium text-muted-foreground">
-                背景风格
-              </span>
-              <span className="text-[11px] text-muted-foreground/70">
-                React Bits
+                色彩方案
               </span>
             </div>
 
-            <div data-morph-stagger className="grid grid-cols-2 gap-2">
-              {BACKGROUND_STYLES.map((styleOption) => {
-                const selected = backgroundType === styleOption.id
-                const previewPreset = getBackgroundPresetForType(
-                  theme,
-                  styleOption.id
-                )
-                const previewStops = isDark
-                  ? previewPreset.darkStops
-                  : previewPreset.lightStops
+            <div data-morph-stagger className="grid grid-cols-3 gap-1.5">
+              {BACKGROUND_COLOR_PRESETS.map((preset) => {
+                const selected = preset.id === activePreset.id
                 return (
-                  <div key={styleOption.id} className="relative min-w-0">
+                  <div key={preset.id} className="relative min-w-0">
                     {selected && (
                       <motion.span
-                        layoutId="settings-bg-style-ring"
+                        layoutId="settings-color-preset-ring"
                         transition={PILL_SPRING}
-                        className="pointer-events-none absolute inset-0 z-20 rounded-xl border transition-[border-color,box-shadow] duration-300"
+                        className="pointer-events-none absolute inset-0 z-20 rounded-lg border transition-[border-color,box-shadow] duration-300"
                         style={{
                           borderColor: isDark
-                            ? `color-mix(in srgb, ${previewPreset.spotlight} 58%, transparent)`
-                            : `color-mix(in srgb, ${previewPreset.spotlight} 50%, transparent)`,
+                            ? `color-mix(in srgb, ${preset.spotlight} 56%, transparent)`
+                            : `color-mix(in srgb, ${preset.spotlight} 48%, transparent)`,
                           boxShadow: isDark
-                            ? `inset 0 1px 0 color-mix(in srgb, ${previewPreset.spotlight} 42%, rgba(255, 255, 255, 0.22)), 0 0 18px -5px color-mix(in srgb, ${previewPreset.spotlight} 52%, transparent)`
-                            : `inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 4px 16px -6px color-mix(in srgb, ${previewPreset.spotlight} 36%, transparent)`,
+                            ? `inset 0 1px 0 color-mix(in srgb, ${preset.spotlight} 38%, rgba(255, 255, 255, 0.16)), 0 0 14px -5px color-mix(in srgb, ${preset.spotlight} 50%, transparent)`
+                            : `inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 3px 12px -5px color-mix(in srgb, ${preset.spotlight} 34%, transparent)`,
                         }}
                       />
                     )}
                     <SpotlightCard
                       theme={theme.mode}
-                      spotlightColor={previewPreset.spotlight}
-                      intensity={isDark ? 0.14 : 0.32}
-                      borderGlow={isDark ? 0.48 : 0.56}
-                      spotlightSize={180}
+                      spotlightColor={preset.spotlight}
+                      intensity={isDark ? 0.12 : 0.3}
+                      borderGlow={isDark ? 0.42 : 0.52}
+                      spotlightSize={150}
                       softness={0.85}
-                      proximity={44}
-                      className="rounded-xl p-0 transition-colors duration-300"
+                      proximity={40}
+                      className="rounded-lg p-0 transition-colors duration-250"
                       style={
                         {
                           "--spotlight-card-surface": selected
                             ? isDark
-                              ? `color-mix(in srgb, ${previewPreset.spotlight} 13%, rgba(255, 255, 255, 0.04))`
-                              : `color-mix(in srgb, ${previewPreset.spotlight} 10%, rgba(255, 255, 255, 0.9))`
+                              ? `color-mix(in srgb, ${preset.spotlight} 15%, rgba(255, 255, 255, 0.04))`
+                              : `color-mix(in srgb, ${preset.spotlight} 11%, rgba(255, 255, 255, 0.9))`
                             : isDark
-                              ? "rgba(255, 255, 255, 0.032)"
-                              : "rgba(255, 255, 255, 0.54)",
+                              ? "rgba(255, 255, 255, 0.035)"
+                              : "rgba(255, 255, 255, 0.55)",
                           "--spotlight-card-border": selected
                             ? "transparent"
                             : "var(--glass-card-border)",
@@ -476,60 +938,54 @@ export function ThemeSettingsPopover({
                     >
                       <motion.button
                         type="button"
-                        whileTap={{ scale: 0.97 }}
+                        whileTap={{ scale: 0.96 }}
                         transition={PILL_SPRING}
                         onClick={() =>
-                          onChangeTheme((prev) => ({
-                            ...prev,
-                            backgroundType: styleOption.id,
-                          }))
+                          onChangeTheme((prev) =>
+                            patchBackgroundPreset(prev, preset.id)
+                          )
                         }
-                        aria-pressed={selected}
-                        className="relative z-10 flex w-full flex-col gap-1.5 rounded-xl p-1.5 text-left"
+                        className={cn(
+                          "relative z-10 flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors duration-200",
+                          selected
+                            ? "font-medium text-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
                       >
-                        <div className="relative w-full">
-                          <BackgroundPreviewArt
-                            type={styleOption.id}
-                            stops={previewStops}
-                            mode={theme.mode}
-                            paused={theme.auroraPaused}
-                          />
-                        </div>
-
-                        <div className="flex items-center justify-between gap-1.5 px-1 pb-0.5">
-                          <div className="flex min-w-0 flex-col">
-                            <span
-                              className={cn(
-                                "truncate text-xs leading-[16px] font-medium transition-colors",
-                                selected
-                                  ? "text-foreground"
-                                  : "text-foreground/85"
-                              )}
-                            >
-                              {styleOption.name}
-                            </span>
-                            <span className="truncate text-[10.5px] leading-[15px] text-muted-foreground/80">
-                              {styleOption.subtitle}
-                            </span>
-                          </div>
+                        <motion.span
+                          animate={{ scale: selected ? 1.06 : 1 }}
+                          transition={PILL_SPRING}
+                          className="flex size-4 shrink-0 items-center justify-center rounded-full shadow-xs"
+                          style={{ background: preset.swatch }}
+                        >
                           <AnimatePresence initial={false}>
                             {selected && (
                               <motion.span
-                                key="bg-selected-badge"
-                                initial={{ scale: 0.4, opacity: 0 }}
-                                animate={{ scale: 1, opacity: 1 }}
-                                exit={{ scale: 0.4, opacity: 0 }}
-                                transition={PILL_SPRING}
-                                className="flex size-4 shrink-0 items-center justify-center rounded-full text-white shadow-xs"
-                                style={{
-                                  background: previewPreset.swatch,
+                                key="check"
+                                initial={{
+                                  scale: 0.35,
+                                  opacity: 0,
+                                  rotate: -30,
                                 }}
+                                animate={{
+                                  scale: 1,
+                                  opacity: 1,
+                                  rotate: 0,
+                                }}
+                                exit={{
+                                  scale: 0.35,
+                                  opacity: 0,
+                                  rotate: 30,
+                                }}
+                                transition={PILL_SPRING}
+                                className="flex items-center justify-center"
                               >
-                                <CheckIcon className="size-2.5 stroke-[3]" />
+                                <CheckIcon className="size-2.5 text-white stroke-[2.8]" />
                               </motion.span>
                             )}
                           </AnimatePresence>
-                        </div>
+                        </motion.span>
+                        <span className="truncate">{preset.name}</span>
                       </motion.button>
                     </SpotlightCard>
                   </div>
@@ -538,317 +994,197 @@ export function ThemeSettingsPopover({
             </div>
           </div>
 
-          <div className="flex flex-col gap-2.5">
-            <div
-              data-morph-stagger
-              className="flex items-center justify-between gap-2"
-            >
-              <span className="text-xs font-medium text-muted-foreground">
-                色彩方案
-              </span>
-              <div className="relative flex h-4.5 items-center overflow-hidden">
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
-                    key={`${backgroundType}-${activePreset.id}`}
+          <div data-morph-stagger>
+            <AnimatedSectionHeight>
+              <AnimatePresence mode="wait" initial={false}>
+                {isCustomImage ? (
+                  <motion.div
+                    key="section-custom-image"
                     initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.18, ease: PRESET_CARD_EASE }}
-                    className="inline-block text-[11px] leading-[18px] font-medium text-foreground/80"
-                    style={
-                      isDark ? { color: activePreset.spotlight } : undefined
-                    }
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                    className="flex flex-col gap-2"
                   >
-                    {activePreset.name}
-                  </motion.span>
-                </AnimatePresence>
-              </div>
-            </div>
-
-            <div data-morph-stagger className="grid grid-cols-3 gap-1.5">
-              <AnimatePresence mode="popLayout" initial={false}>
-                {activeColorPresets.map((preset, index) => {
-                  const selected = preset.id === activePreset.id
-                  return (
-                    <motion.div
-                      key={`${backgroundType}-${preset.id}`}
-                      layout="position"
-                      initial={{ opacity: 0, scale: 0.94, y: 5 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.94, y: -4 }}
-                      transition={{
-                        duration: 0.2,
-                        delay: index * 0.018,
-                        ease: PRESET_CARD_EASE,
-                      }}
-                      className="relative min-w-0"
-                    >
-                      {selected && (
-                        <motion.span
-                          layoutId={`settings-color-preset-ring-${backgroundType}`}
-                          transition={PILL_SPRING}
-                          className="pointer-events-none absolute inset-0 z-20 rounded-lg border transition-[border-color,box-shadow] duration-300"
-                          style={{
-                            borderColor: isDark
-                              ? `color-mix(in srgb, ${preset.spotlight} 56%, transparent)`
-                              : `color-mix(in srgb, ${preset.spotlight} 48%, transparent)`,
-                            boxShadow: isDark
-                              ? `inset 0 1px 0 color-mix(in srgb, ${preset.spotlight} 38%, rgba(255, 255, 255, 0.16)), 0 0 14px -5px color-mix(in srgb, ${preset.spotlight} 50%, transparent)`
-                              : `inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 3px 12px -5px color-mix(in srgb, ${preset.spotlight} 34%, transparent)`,
-                          }}
-                        />
+                    <span className="text-xs font-medium text-muted-foreground">
+                      自定义壁纸
+                    </span>
+                    <CustomBackgroundControls
+                      imageDataUrl={customBgImage}
+                      settings={customBgSettings}
+                      themeMode={theme.mode}
+                      accentColor={activePreset.spotlight}
+                      accentSwatch={activePreset.swatch}
+                      uploading={customBgUploading}
+                      onUploadFile={onUploadCustomBg}
+                      onRemoveImage={onRemoveCustomBg}
+                      onChangeSettings={handleUpdateCustomSettings}
+                    />
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="section-shader-effects"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                    className="flex flex-col gap-2"
+                  >
+                    <span className="text-xs font-medium text-muted-foreground">
+                      光效与交互
+                    </span>
+                    <div
+                      className={cn(
+                        "flex flex-col gap-2.5 rounded-xl border p-2.5",
+                        isDark
+                          ? "border-white/[0.08] bg-white/[0.025]"
+                          : "border-slate-900/[0.08] bg-white/[0.48]"
                       )}
-                      <SpotlightCard
-                        theme={theme.mode}
-                        spotlightColor={preset.spotlight}
-                        intensity={isDark ? 0.12 : 0.3}
-                        borderGlow={isDark ? 0.42 : 0.52}
-                        spotlightSize={150}
-                        softness={0.85}
-                        proximity={40}
-                        className="rounded-lg p-0 transition-colors duration-250"
-                        style={
-                          {
-                            "--spotlight-card-surface": selected
-                              ? isDark
-                                ? `color-mix(in srgb, ${preset.spotlight} 15%, rgba(255, 255, 255, 0.04))`
-                                : `color-mix(in srgb, ${preset.spotlight} 11%, rgba(255, 255, 255, 0.9))`
-                              : isDark
-                                ? "rgba(255, 255, 255, 0.035)"
-                                : "rgba(255, 255, 255, 0.55)",
-                            "--spotlight-card-border": selected
-                              ? "transparent"
-                              : "var(--glass-card-border)",
-                            "--spotlight-card-shadow": "none",
-                          } as React.CSSProperties
-                        }
-                      >
-                        <motion.button
-                          type="button"
-                          whileTap={{ scale: 0.96 }}
-                          transition={PILL_SPRING}
-                          onClick={() =>
-                            onChangeTheme((prev) =>
-                              patchBackgroundPreset(
-                                prev,
-                                backgroundType,
-                                preset.id
-                              )
-                            )
+                    >
+                      <div className="flex flex-col gap-1.5">
+                        <span className="inline-flex items-center gap-1 px-1 text-[11px] font-medium text-muted-foreground/85">
+                          <SunMediumIcon className="size-3 opacity-70" />
+                          <span>背景亮度</span>
+                        </span>
+                        <SpotlightCard
+                          theme={theme.mode}
+                          spotlightColor={spotlightColor}
+                          intensity={isDark ? 0.13 : 0.36}
+                          borderGlow={isDark ? 0.52 : 0.65}
+                          spotlightSize={200}
+                          softness={0.85}
+                          proximity={44}
+                          className="grid grid-cols-3 gap-0.5 rounded-full p-1"
+                          style={
+                            {
+                              "--spotlight-card-surface": "var(--glass-bg)",
+                              "--spotlight-card-border":
+                                "var(--glass-border-outer)",
+                              "--spotlight-card-rim":
+                                "var(--glass-rim-diagonal)",
+                              "--spotlight-card-sheen":
+                                "var(--glass-surface-sheen)",
+                              "--spotlight-card-shadow": "none",
+                            } as React.CSSProperties
                           }
-                          className={cn(
-                            "relative z-10 flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors duration-200",
-                            selected
-                              ? "font-medium text-foreground"
-                              : "text-muted-foreground hover:text-foreground"
-                          )}
                         >
-                          <motion.span
-                            animate={{ scale: selected ? 1.06 : 1 }}
-                            transition={PILL_SPRING}
-                            className="flex size-4 shrink-0 items-center justify-center rounded-full shadow-xs"
-                            style={{ background: preset.swatch }}
-                          >
-                            <AnimatePresence initial={false}>
-                              {selected && (
-                                <motion.span
-                                  key="check"
-                                  initial={{
-                                    scale: 0.35,
-                                    opacity: 0,
-                                    rotate: -30,
-                                  }}
-                                  animate={{
-                                    scale: 1,
-                                    opacity: 1,
-                                    rotate: 0,
-                                  }}
-                                  exit={{
-                                    scale: 0.35,
-                                    opacity: 0,
-                                    rotate: 30,
-                                  }}
-                                  transition={PILL_SPRING}
-                                  className="flex items-center justify-center"
+                          {INTENSITY_OPTIONS.map(({ value, label, Icon }) => {
+                            const selected = currentIntensity === value
+                            return (
+                              <motion.button
+                                key={value}
+                                type="button"
+                                role="tab"
+                                aria-selected={selected}
+                                whileTap={{ scale: 0.96 }}
+                                onClick={() =>
+                                  onChangeTheme((prev) => ({
+                                    ...prev,
+                                    auroraIntensity: value,
+                                  }))
+                                }
+                                className={cn(
+                                  "relative z-10 flex h-7 items-center justify-center gap-1 rounded-full px-2 text-xs font-medium transition-colors duration-200",
+                                  selected
+                                    ? "text-foreground"
+                                    : "text-muted-foreground hover:text-foreground"
+                                )}
+                              >
+                                {selected && (
+                                  <motion.span
+                                    layoutId="settings-intensity-pill"
+                                    transition={PILL_SPRING}
+                                    className="glass-active-pill absolute inset-0 -z-10 rounded-full"
+                                  />
+                                )}
+                                <Icon
+                                  className={cn(
+                                    "size-3.5 shrink-0 transition-opacity",
+                                    selected ? "opacity-95" : "opacity-65"
+                                  )}
+                                />
+                                <span>{label}</span>
+                              </motion.button>
+                            )
+                          })}
+                        </SpotlightCard>
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <span className="inline-flex items-center gap-1 px-1 text-[11px] font-medium text-muted-foreground/85">
+                          <MousePointerClickIcon className="size-3 opacity-70" />
+                          <span>光标动效</span>
+                        </span>
+                        <SpotlightCard
+                          theme={theme.mode}
+                          spotlightColor={spotlightColor}
+                          intensity={isDark ? 0.13 : 0.36}
+                          borderGlow={isDark ? 0.52 : 0.65}
+                          spotlightSize={200}
+                          softness={0.85}
+                          proximity={44}
+                          className="grid grid-cols-4 gap-0.5 rounded-full p-1"
+                          style={
+                            {
+                              "--spotlight-card-surface": "var(--glass-bg)",
+                              "--spotlight-card-border":
+                                "var(--glass-border-outer)",
+                              "--spotlight-card-rim":
+                                "var(--glass-rim-diagonal)",
+                              "--spotlight-card-sheen":
+                                "var(--glass-surface-sheen)",
+                              "--spotlight-card-shadow": "none",
+                            } as React.CSSProperties
+                          }
+                        >
+                          {POINTER_STRENGTH_TABS.map(
+                            ({ value, label, Icon }) => {
+                              const selected = currentPointerTab === value
+                              return (
+                                <motion.button
+                                  key={value}
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={selected}
+                                  whileTap={{ scale: 0.96 }}
+                                  onClick={() =>
+                                    onChangeTheme((prev) => ({
+                                      ...prev,
+                                      pointerStrength: value,
+                                    }))
+                                  }
+                                  className={cn(
+                                    "relative z-10 flex h-7 items-center justify-center gap-1 rounded-full px-1.5 text-[11.5px] font-medium transition-colors duration-200",
+                                    selected
+                                      ? "text-foreground"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  )}
                                 >
-                                  <CheckIcon className="size-2.5 text-white stroke-[2.8]" />
-                                </motion.span>
-                              )}
-                            </AnimatePresence>
-                          </motion.span>
-                          <span className="truncate">{preset.name}</span>
-                        </motion.button>
-                      </SpotlightCard>
-                    </motion.div>
-                  )
-                })}
-              </AnimatePresence>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <div
-              data-morph-stagger
-              className="flex items-center justify-between gap-2"
-            >
-              <span className="text-xs font-medium text-muted-foreground">
-                光效与交互
-              </span>
-              <span className="text-[11px] text-muted-foreground/70">
-                亮度 · 光标动效
-              </span>
-            </div>
-
-            <div
-              data-morph-stagger
-              className={cn(
-                "flex flex-col gap-2.5 rounded-xl border p-2.5",
-                isDark
-                  ? "border-white/[0.08] bg-white/[0.025]"
-                  : "border-slate-900/[0.08] bg-white/[0.48]"
-              )}
-            >
-              <div className="flex flex-col gap-1.5">
-                <span className="px-1 text-[11px] font-medium text-muted-foreground/85">
-                  背景亮度
-                </span>
-                <SpotlightCard
-                  theme={theme.mode}
-                  spotlightColor={spotlightColor}
-                  intensity={isDark ? 0.13 : 0.36}
-                  borderGlow={isDark ? 0.52 : 0.65}
-                  spotlightSize={200}
-                  softness={0.85}
-                  proximity={44}
-                  className="grid grid-cols-3 gap-0.5 rounded-full p-1"
-                  style={
-                    {
-                      "--spotlight-card-surface": "var(--glass-bg)",
-                      "--spotlight-card-border": "var(--glass-border-outer)",
-                      "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                      "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-                      "--spotlight-card-shadow": "none",
-                    } as React.CSSProperties
-                  }
-                >
-                  {INTENSITY_OPTIONS.map(({ value, label, Icon }) => {
-                    const selected = currentIntensity === value
-                    return (
-                      <motion.button
-                        key={value}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        whileTap={{ scale: 0.96 }}
-                        onClick={() =>
-                          onChangeTheme((prev) => ({
-                            ...prev,
-                            auroraIntensity: value,
-                          }))
-                        }
-                        className={cn(
-                          "relative z-10 flex h-7 items-center justify-center gap-1 rounded-full px-2 text-xs font-medium transition-colors duration-200",
-                          selected
-                            ? "text-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {selected && (
-                          <motion.span
-                            layoutId="settings-intensity-pill"
-                            transition={PILL_SPRING}
-                            className="glass-active-pill absolute inset-0 -z-10 rounded-full"
-                          />
-                        )}
-                        <Icon
-                          className={cn(
-                            "size-3.5 shrink-0 transition-opacity",
-                            selected ? "opacity-95" : "opacity-65"
+                                  {selected && (
+                                    <motion.span
+                                      layoutId="settings-pointer-pill"
+                                      transition={PILL_SPRING}
+                                      className="glass-active-pill absolute inset-0 -z-10 rounded-full"
+                                    />
+                                  )}
+                                  <Icon
+                                    className={cn(
+                                      "size-3 shrink-0 transition-opacity",
+                                      selected ? "opacity-95" : "opacity-65"
+                                    )}
+                                  />
+                                  <span>{label}</span>
+                                </motion.button>
+                              )
+                            }
                           )}
-                        />
-                        <span>{label}</span>
-                      </motion.button>
-                    )
-                  })}
-                </SpotlightCard>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between px-1">
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground/85">
-                    <SparklesIcon className="size-3 opacity-70" />
-                    <span>光标动效</span>
-                  </span>
-                  <span
-                    className="text-[10.5px] font-medium text-muted-foreground/75"
-                    style={
-                      currentPointerTab > 0 && isDark
-                        ? { color: activePreset.spotlight }
-                        : undefined
-                    }
-                  >
-                    {
-                      POINTER_STRENGTH_TABS.find(
-                        (t) => t.value === currentPointerTab
-                      )?.label
-                    }
-                  </span>
-                </div>
-                <SpotlightCard
-                  theme={theme.mode}
-                  spotlightColor={spotlightColor}
-                  intensity={isDark ? 0.13 : 0.36}
-                  borderGlow={isDark ? 0.52 : 0.65}
-                  spotlightSize={200}
-                  softness={0.85}
-                  proximity={44}
-                  className="grid grid-cols-4 gap-0.5 rounded-full p-1"
-                  style={
-                    {
-                      "--spotlight-card-surface": "var(--glass-bg)",
-                      "--spotlight-card-border": "var(--glass-border-outer)",
-                      "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                      "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-                      "--spotlight-card-shadow": "none",
-                    } as React.CSSProperties
-                  }
-                >
-                  {POINTER_STRENGTH_TABS.map(({ value, label }) => {
-                    const selected = currentPointerTab === value
-                    return (
-                      <motion.button
-                        key={value}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        whileTap={{ scale: 0.96 }}
-                        onClick={() =>
-                          onChangeTheme((prev) => ({
-                            ...prev,
-                            pointerStrength: value,
-                          }))
-                        }
-                        className={cn(
-                          "relative z-10 flex h-7 items-center justify-center rounded-full px-1.5 text-[11.5px] font-medium transition-colors duration-200",
-                          selected
-                            ? "text-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {selected && (
-                          <motion.span
-                            layoutId="settings-pointer-pill"
-                            transition={PILL_SPRING}
-                            className="glass-active-pill absolute inset-0 -z-10 rounded-full"
-                          />
-                        )}
-                        <span>{label}</span>
-                      </motion.button>
-                    )
-                  })}
-                </SpotlightCard>
-              </div>
-            </div>
+                        </SpotlightCard>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </AnimatedSectionHeight>
           </div>
 
           <div

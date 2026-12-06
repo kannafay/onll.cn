@@ -975,6 +975,7 @@ export function BookmarkSection({
             <SimpleTooltip content="新建分组" side="top">
               <button
                 type="button"
+                data-morph-trigger
                 onClick={(e) => onCreateGroup(e.currentTarget.parentElement)}
                 aria-label="新建分组"
                 className="group inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
@@ -1009,6 +1010,7 @@ export function BookmarkSection({
           >
             <button
               type="button"
+              data-morph-trigger
               aria-expanded={manageOpen}
               onClick={(e) => {
                 setManageAnchorEl(e.currentTarget.parentElement)
@@ -1222,6 +1224,7 @@ export function BookmarkSection({
           >
             <button
               type="button"
+              data-morph-trigger
               onClick={(e) =>
                 onCreateBookmark(
                   activeGroupId === "all" ? undefined : activeGroupId,
@@ -1400,6 +1403,7 @@ export function BookmarkSection({
                 >
                   <button
                     type="button"
+                    data-morph-trigger
                     onClick={(e) =>
                       onCreateBookmark(
                         activeGroupId === "all" ? undefined : activeGroupId,

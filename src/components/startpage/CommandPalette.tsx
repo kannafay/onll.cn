@@ -31,7 +31,7 @@ import {
 } from "@/components/startpage/IconGraphic"
 import { PRESET_ICON_COLORS } from "@/data/icons"
 import {
-  BACKGROUND_PRESETS_MAP,
+  BACKGROUND_COLOR_PRESETS,
   BACKGROUND_STYLES,
   SEARCH_ENGINES,
 } from "@/data/presets"
@@ -52,13 +52,12 @@ interface CommandPaletteProps {
   activeEngineId: string
   themeMode: ThemeMode
   backgroundType: BackgroundType
+  activePresetId: string
   spotlightColor: string
   onSelectEngine: (engineId: string) => void
   onToggleThemeMode: () => void
-  onSelectBackgroundTheme: (
-    backgroundType: BackgroundType,
-    presetId?: string
-  ) => void
+  onSelectBackgroundStyle: (backgroundType: BackgroundType) => void
+  onSelectColorPreset: (presetId: string) => void
   onOpenNotesDrawer: () => void
   onCreateBookmark: () => void
   onCreateGroup: () => void
@@ -73,10 +72,12 @@ export function CommandPalette({
   activeEngineId,
   themeMode,
   backgroundType,
+  activePresetId,
   spotlightColor,
   onSelectEngine,
   onToggleThemeMode,
-  onSelectBackgroundTheme,
+  onSelectBackgroundStyle,
+  onSelectColorPreset,
   onOpenNotesDrawer,
   onCreateBookmark,
   onCreateGroup,
@@ -328,7 +329,7 @@ export function CommandPalette({
                 key={`bg-${styleOption.id}`}
                 value={`背景风格 主题 ${styleOption.name} ${styleOption.subtitle}`}
                 onSelect={() =>
-                  runAndClose(() => onSelectBackgroundTheme(styleOption.id))
+                  runAndClose(() => onSelectBackgroundStyle(styleOption.id))
                 }
               >
                 <SparklesIcon className="size-3.5 text-muted-foreground" />
@@ -340,27 +341,24 @@ export function CommandPalette({
                 )}
               </CommandItem>
             ))}
-            {BACKGROUND_STYLES.map((styleOption) =>
-              BACKGROUND_PRESETS_MAP[styleOption.id].map((preset) => (
-                <CommandItem
-                  key={`${styleOption.id}-${preset.id}`}
-                  value={`背景 配色 主题 ${styleOption.name} ${styleOption.subtitle} ${preset.name}`}
-                  onSelect={() =>
-                    runAndClose(() =>
-                      onSelectBackgroundTheme(styleOption.id, preset.id)
-                    )
-                  }
-                >
-                  <span
-                    className="size-3.5 shrink-0 rounded-full shadow-xs"
-                    style={{ background: preset.swatch }}
-                  />
-                  <span>
-                    {styleOption.name} · {preset.name}
-                  </span>
-                </CommandItem>
-              ))
-            )}
+            {BACKGROUND_COLOR_PRESETS.map((preset) => (
+              <CommandItem
+                key={`color-${preset.id}`}
+                value={`色彩 配色 主题 ${preset.name}`}
+                onSelect={() =>
+                  runAndClose(() => onSelectColorPreset(preset.id))
+                }
+              >
+                <span
+                  className="size-3.5 shrink-0 rounded-full shadow-xs"
+                  style={{ background: preset.swatch }}
+                />
+                <span>切换配色：{preset.name}</span>
+                {preset.id === activePresetId && (
+                  <CommandShortcut>当前</CommandShortcut>
+                )}
+              </CommandItem>
+            ))}
           </CommandGroup>
         </CommandList>
         </div>

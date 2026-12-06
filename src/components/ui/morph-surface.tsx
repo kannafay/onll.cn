@@ -58,8 +58,6 @@ export interface MorphSurfaceProps {
   collapsedClassName?: string
   /** Set true when the trigger button sits embedded inside a parent glass bar (transparent resting background/border). */
   transparentAnchor?: boolean
-  /** Isolate the morph layer into its own view-transition layer so closing can run live during root theme transitions without ghosting. */
-  isolateViewTransition?: boolean
   /** Optional override for measuring the collapsed docking rect when the anchor is simultaneously animating to a new size. */
   resolveCollapsedRect?: (anchor: HTMLElement) => MorphRect
   ariaLabel?: string
@@ -69,6 +67,14 @@ export interface MorphSurfaceProps {
   onClosed?: () => void
   children: ReactNode
 }
+
+type ActiveMorphController = {
+  id: number
+  handoffClose: () => void
+}
+
+let morphIdSeed = 0
+const activeMorphControllers = new Set<ActiveMorphController>()
 
 function getShellVisuals(isDark: boolean, isPopover: boolean) {
   const collapsedBg = isDark
@@ -244,7 +250,6 @@ export function MorphSurface({
   collapsedContent,
   collapsedClassName,
   transparentAnchor = false,
-  isolateViewTransition = false,
   resolveCollapsedRect,
   ariaLabel,
   showCloseButton,
@@ -274,6 +279,7 @@ export function MorphSurface({
     setRendered(true)
   }
 
+  const rootRef = useRef<HTMLDivElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const shadowCollapsedRef = useRef<HTMLDivElement>(null)
@@ -285,6 +291,9 @@ export function MorphSurface({
   const contentRef = useRef<HTMLDivElement>(null)
   const tlRef = useRef<gsap.core.Timeline | null>(null)
   const prevOpenRef = useRef(false)
+  const isClosingRef = useRef(false)
+  const morphIdRef = useRef<number | null>(null)
+  const onOpenChangeRef = useRef(onOpenChange)
   const lastOpenedDarkRef = useRef<boolean | null>(null)
   const activeAnchorRef = useRef<HTMLElement | null>(null)
   const anchorOriginalStyleRef = useRef<{
@@ -297,6 +306,10 @@ export function MorphSurface({
   useEffect(() => {
     onClosedRef.current = onClosed
   }, [onClosed])
+
+  useEffect(() => {
+    onOpenChangeRef.current = onOpenChange
+  }, [onOpenChange])
 
   useLayoutEffect(() => {
     resolveCollapsedRectRef.current = resolveCollapsedRect
@@ -427,31 +440,37 @@ export function MorphSurface({
       if (document.querySelector('[data-slot="select-content"]')) return
       event.preventDefault()
       event.stopPropagation()
-      onOpenChange(false)
+      onOpenChangeRef.current(false)
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [open, onOpenChange])
+  }, [open])
 
   useEffect(() => {
     if (!open || hasBackdrop) return
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null
       if (!target) return
+      if (
+        target === document.documentElement &&
+        document.documentElement.classList.contains("theme-switching")
+      ) {
+        return
+      }
       if (frameRef.current?.contains(target)) return
       if (
         target instanceof Element &&
-        target.closest("[data-morph-ignore-outside]")
+        target.closest("[data-morph-ignore-outside], [data-morph-trigger]")
       ) {
         return
       }
       const selectPopup = document.querySelector('[data-slot="select-content"]')
       if (selectPopup?.contains(target)) return
-      onOpenChange(false)
+      onOpenChangeRef.current(false)
     }
     document.addEventListener("pointerdown", onPointerDown)
     return () => document.removeEventListener("pointerdown", onPointerDown)
-  }, [open, hasBackdrop, onOpenChange])
+  }, [open, hasBackdrop])
 
   useEffect(() => {
     const shell = shellRef.current
@@ -507,6 +526,29 @@ export function MorphSurface({
 
   useLayoutEffect(() => {
     if (!rendered) return
+    if (morphIdRef.current === null) {
+      morphIdRef.current = ++morphIdSeed
+    }
+    const id = morphIdRef.current
+    const controller: ActiveMorphController = {
+      id,
+      handoffClose: () => {
+        const rootEl = rootRef.current
+        if (rootEl) {
+          rootEl.style.zIndex = "45"
+          rootEl.style.pointerEvents = "none"
+        }
+        onOpenChangeRef.current(false)
+      },
+    }
+    activeMorphControllers.add(controller)
+    return () => {
+      activeMorphControllers.delete(controller)
+    }
+  }, [rendered])
+
+  useLayoutEffect(() => {
+    if (!rendered) return
     const backdropEl = backdropRef.current
     const frame = frameRef.current
     const shadowCollapsed = shadowCollapsedRef.current
@@ -531,6 +573,31 @@ export function MorphSurface({
     tlRef.current?.kill()
 
     if (open) {
+      const wasInterrupted = isClosingRef.current
+      const liveRect = wasInterrupted ? frame.getBoundingClientRect() : null
+      const liveComputed = wasInterrupted ? window.getComputedStyle(frame) : null
+      const liveOpacity = liveComputed
+        ? parseFloat(liveComputed.opacity) || 1
+        : 1
+      const liveRadius = liveComputed
+        ? parseFloat(liveComputed.borderRadius) || resolvedRadius
+        : resolvedRadius
+
+      isClosingRef.current = false
+      if (morphIdRef.current === null) {
+        morphIdRef.current = ++morphIdSeed
+      }
+      const myId = morphIdRef.current
+      activeMorphControllers.forEach((ctrl) => {
+        if (ctrl.id !== myId) {
+          ctrl.handoffClose()
+        }
+      })
+      if (rootRef.current) {
+        rootRef.current.style.zIndex = ""
+        rootRef.current.style.pointerEvents = ""
+      }
+      frame.style.pointerEvents = ""
       lastOpenedDarkRef.current = isDark
       restoreAnchor(true)
       const anchor = isUsableAnchor(anchorEl) ? anchorEl : null
@@ -624,13 +691,29 @@ export function MorphSurface({
       tlRef.current = tl
 
       if (anchor) {
-        const startRect = anchor.getBoundingClientRect()
+        const useInterruptedRect =
+          wasInterrupted &&
+          liveRect !== null &&
+          liveRect.width > 12 &&
+          liveRect.height > 12 &&
+          liveOpacity > 0.08
+        const startRect = useInterruptedRect
+          ? {
+              left: liveRect.left,
+              top: liveRect.top,
+              width: liveRect.width,
+              height: liveRect.height,
+            }
+          : anchor.getBoundingClientRect()
         const computedRadius =
           parseFloat(window.getComputedStyle(anchor).borderRadius) || 18
-        const startRadius = Math.min(
-          computedRadius,
-          Math.min(startRect.width, startRect.height) / 2
-        )
+        const startRadius = useInterruptedRect
+          ? liveRadius
+          : Math.min(
+              computedRadius,
+              Math.min(startRect.width, startRect.height) / 2
+            )
+        const startOpacity = useInterruptedRect ? liveOpacity : 1
         const dy = target.top - startRect.top
         // Ride the exact travel direction: downward open (and right-sheet) -> unfurl downward (-14 -> 0), upward open -> unfurl upward (+14 -> 0)
         const flowOffsetY =
@@ -644,7 +727,9 @@ export function MorphSurface({
 
         if (backdropEl) gsap.set(backdropEl, { opacity: 0 })
         if (shadowCollapsed) {
-          gsap.set(shadowCollapsed, { opacity: isTransparentAnchor ? 0 : 1 })
+          gsap.set(shadowCollapsed, {
+            opacity: isTransparentAnchor || useInterruptedRect ? 0 : 1,
+          })
         }
         if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 0 })
         if (glassSurface) gsap.set(glassSurface, { opacity: 0 })
@@ -656,36 +741,46 @@ export function MorphSurface({
           height: startRect.height,
           maxHeight: "none",
           borderRadius: startRadius,
-          opacity: 1,
+          opacity: startOpacity,
           scale: 1,
           force3D: true,
         })
         gsap.set(shell, {
           maxHeight: "none",
           overflow: "clip",
-          ...(isTransparentAnchor ? {} : { backgroundColor: visuals.collapsedBg }),
+          ...(isTransparentAnchor || useInterruptedRect
+            ? {}
+            : { backgroundColor: visuals.collapsedBg }),
         })
 
         if (collapsedEl) {
-          applyCollapsedGeometry(collapsedEl, anchor, startRect, placement)
-          gsap.set(collapsedEl, {
-            opacity: 1,
-            scale: 1,
-            x: 0,
-            y: 0,
-          })
-          tl.to(
-            collapsedEl,
-            {
-              opacity: 0,
-              scale: 0.93,
-              y: dy >= 0 ? -4 : 4,
-              duration: 0.13,
-              ease: "power2.out",
-              force3D: true,
-            },
-            0
-          )
+          if (useInterruptedRect) {
+            tl.to(
+              collapsedEl,
+              { opacity: 0, duration: 0.1, ease: "power2.out" },
+              0
+            )
+          } else {
+            applyCollapsedGeometry(collapsedEl, anchor, startRect, placement)
+            gsap.set(collapsedEl, {
+              opacity: 1,
+              scale: 1,
+              x: 0,
+              y: 0,
+            })
+            tl.to(
+              collapsedEl,
+              {
+                opacity: 0,
+                scale: 0.93,
+                y: dy >= 0 ? -4 : 4,
+                duration: 0.13,
+                ease: "power2.out",
+                force3D: true,
+              },
+              0
+            )
+          }
         }
 
         gsap.set(content, {
@@ -696,6 +791,13 @@ export function MorphSurface({
           width: innerWidth,
         })
 
+        if (startOpacity < 1) {
+          tl.to(
+            frame,
+            { opacity: 1, duration: 0.16, ease: "power2.out" },
+            0
+          )
+        }
         if (backdropEl) {
           tl.to(
             backdropEl,
@@ -938,7 +1040,12 @@ export function MorphSurface({
         )
       }
     } else {
+      isClosingRef.current = true
       const prevAnchor = activeAnchorRef.current
+      if (prevAnchor && prevAnchor.isConnected) {
+        const saved = anchorOriginalStyleRef.current
+        prevAnchor.style.pointerEvents = saved?.pointerEvents || ""
+      }
       const retargeted = Boolean(anchorEl && anchorEl !== prevAnchor)
       if (retargeted) {
         const oldAnchor = prevAnchor
@@ -1001,6 +1108,7 @@ export function MorphSurface({
 
       const tl = gsap.timeline({
         onComplete: () => {
+          isClosingRef.current = false
           restoreAnchor(true)
           if (retargeted && anchor) {
             gsap.set(anchor, { clearProps: "transform" })
@@ -1351,11 +1459,11 @@ export function MorphSurface({
 
   return createPortal(
     <div
+      ref={rootRef}
       data-slot="morph-surface-root"
       className={cn(
         "fixed inset-0 z-50",
-        (!open || !hasBackdrop) && "pointer-events-none",
-        isolateViewTransition && "morph-vt-isolate"
+        (!open || !hasBackdrop) && "pointer-events-none"
       )}
       role="presentation"
     >

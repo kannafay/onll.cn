@@ -327,25 +327,19 @@
   scrollbar-width: none;
 }
 
+html.theme-switching,
 html.theme-switching *,
 html.theme-switching *::before,
 html.theme-switching *::after {
-  transition-duration: 0ms !important;
+  transition-property: color, background-color, border-color, box-shadow, fill, stroke;
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 240ms;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-html.theme-switching .morph-vt-isolate {
-  view-transition-name: morph-surface-layer;
-}
-
-::view-transition-group(morph-surface-layer),
-::view-transition-new(morph-surface-layer) {
-  animation: none;
+html.theme-switching [data-theme-fade] {
+  transition-property: opacity;
+  transition-duration: 360ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 ::view-transition-old(morph-surface-layer) {
@@ -598,4 +592,20 @@ html.theme-switching .morph-vt-isolate {
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
+}
+
+.f-carousel.onll-bg-carousel {
+  --f-carousel-gap: 8px;
+  --f-carousel-slide-width: calc(50% - 4px);
+  --f-carousel-slide-padding: 0px;
+}
+
+.f-carousel.onll-bg-carousel .f-carousel__viewport {
+  margin: 0;
+  padding: 0;
+}
+
+.f-carousel.onll-bg-carousel .f-carousel__slide {
+  user-select: none;
+  -webkit-user-select: none;
 }
