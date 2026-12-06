@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
 import {
@@ -374,6 +381,19 @@ const CARD_EXIT_VARIANT = {
   },
 }
 
+type CardExitMode =
+  | { kind: "tab" }
+  | { kind: "fold"; cols: number; exitingRows: number }
+
+type CardEnterMode =
+  | { kind: "tab"; baseDelay: number }
+  | { kind: "unfold"; cols: number; unfoldingRows: number }
+
+function getBookmarkGridCols() {
+  if (typeof window === "undefined") return 4
+  return window.innerWidth >= 1024 || window.innerWidth < 640 ? 4 : 3
+}
+
 const CARD_LAYOUT_TRANSITION = {
   layout: {
     type: "spring" as const,
@@ -387,8 +407,7 @@ function SortableBookmarkCard({
   ref,
   item,
   index,
-  enterBaseDelay,
-  enterStartIndex,
+  enterMode,
   activeGroupId,
   groupLabel,
   themeMode,
@@ -403,8 +422,7 @@ function SortableBookmarkCard({
   ref?: React.Ref<HTMLDivElement>
   item: BookmarkItem
   index: number
-  enterBaseDelay: number
-  enterStartIndex: number
+  enterMode: CardEnterMode
   activeGroupId: string
   groupLabel?: string
   themeMode: ThemeMode
@@ -428,13 +446,58 @@ function SortableBookmarkCard({
   const isDark = themeMode === "dark"
   const hostname = getHostname(item.url)
   const [mountMotion] = useState(() => {
-    const relativeIndex = Math.max(0, index - enterStartIndex)
+    if (enterMode.kind === "unfold" && index >= COLLAPSED_BOOKMARK_LIMIT) {
+      const rel = index - COLLAPSED_BOOKMARK_LIMIT
+      const row = Math.floor(rel / enterMode.cols)
+      const col = rel % enterMode.cols
+      const rowStep = Math.min(
+        0.036,
+        0.24 / Math.max(1, enterMode.unfoldingRows - 1)
+      )
+      const delay = row * rowStep + col * 0.008
+      return {
+        mountedDuringIntro: !cardMotionArmed,
+        enterDelay: delay,
+        opacityDelay: delay,
+      }
+    }
+    const baseDelay = enterMode.kind === "tab" ? enterMode.baseDelay : 0
     return {
       mountedDuringIntro: !cardMotionArmed,
-      enterDelay: enterBaseDelay + Math.min(relativeIndex, 15) * 0.019,
-      opacityDelay: enterBaseDelay + Math.min(relativeIndex, 15) * 0.015,
+      enterDelay: baseDelay + Math.min(index, 11) * 0.018,
+      opacityDelay: baseDelay + Math.min(index, 11) * 0.015,
     }
   })
+  const exitVariants = useMemo(
+    () => ({
+      exit: (mode?: CardExitMode) => {
+        if (mode?.kind === "fold" && index >= COLLAPSED_BOOKMARK_LIMIT) {
+          const rel = index - COLLAPSED_BOOKMARK_LIMIT
+          const rowFromTop = Math.floor(rel / mode.cols)
+          const col = rel % mode.cols
+          const rowFromBottom = Math.max(0, mode.exitingRows - 1 - rowFromTop)
+          const rowStep = Math.min(
+            0.036,
+            0.24 / Math.max(1, mode.exitingRows - 1)
+          )
+          const delay =
+            rowFromBottom * rowStep + (mode.cols - 1 - col) * 0.008
+          return {
+            opacity: 0,
+            scale: 0.9,
+            y: -8,
+            transition: {
+              duration: 0.16,
+              delay,
+              ease: [0.32, 0, 0.67, 0] as const,
+            },
+          }
+        }
+        return CARD_EXIT_VARIANT
+      },
+    }),
+    [index]
+  )
   const skipEnterDelay =
     mountMotion.mountedDuringIntro || isDragging || disableLayoutAnim
   const jiggleClass =
@@ -449,6 +512,8 @@ function SortableBookmarkCard({
     <motion.div
       ref={ref}
       layout={disableLayoutAnim ? false : "position"}
+      variants={exitVariants}
+      exit="exit"
       transition={CARD_LAYOUT_TRANSITION}
     >
       <div
@@ -534,7 +599,6 @@ function SortableBookmarkCard({
                     }
                   : undefined
               }
-              exit={CARD_EXIT_VARIANT}
               className={cn(
                 "group/card h-full rounded-2xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%] sm:rounded-xl",
                 cardEditMode && (isDragging ? "cursor-grabbing" : "cursor-grab")
@@ -689,8 +753,13 @@ export function BookmarkSection({
   const [isExpanded, setIsExpanded] = useState(false)
   const [userInteracted, setUserInteracted] = useState(false)
   const [initialBookmarks] = useState(bookmarks)
-  const [enterBaseDelay, setEnterBaseDelay] = useState(0)
-  const [enterStartIndex, setEnterStartIndex] = useState(0)
+  const [cardEnterMode, setCardEnterMode] = useState<CardEnterMode>({
+    kind: "tab",
+    baseDelay: 0,
+  })
+  const [cardExitMode, setCardExitMode] = useState<CardExitMode>({
+    kind: "tab",
+  })
   const cardMotionArmed =
     userInteracted || cardEditMode || bookmarks !== initialBookmarks
   const [activeDragBookmarkId, setActiveDragBookmarkId] = useState<
@@ -707,6 +776,7 @@ export function BookmarkSection({
   const hasTabScrolledInitRef = useRef(false)
   const lastGridHeightRef = useRef<number>(0)
   const gridHeightLockRef = useRef<number | null>(null)
+  const gridTransitionKindRef = useRef<"tab" | "fold">("tab")
   const gridTransitionTimerRef = useRef<number | null>(null)
   const gridTransitionTweenRef = useRef<gsap.core.Tween | null>(null)
   const gridScrollCleanupRef = useRef<(() => void) | null>(null)
@@ -956,6 +1026,7 @@ export function BookmarkSection({
 
   const handleTabSelect = (nextId: string) => {
     if (nextId === activeGroupId) return
+    gridTransitionKindRef.current = "tab"
     lockGridHeightBeforeChange()
     setUserInteracted(true)
     const currentIds = new Set(visibleBookmarks.map((b) => b.id))
@@ -969,23 +1040,37 @@ export function BookmarkSection({
         : nextFiltered
     const hasOverlap = nextVisible.some((item) => currentIds.has(item.id))
     setIsExpanded(false)
-    setEnterStartIndex(0)
-    setEnterBaseDelay(hasOverlap ? 0 : 0.145)
+    setCardExitMode({ kind: "tab" })
+    setCardEnterMode({ kind: "tab", baseDelay: hasOverlap ? 0 : 0.145 })
     onSelectGroup(nextId)
   }
 
   const handleToggleExpand = () => {
     onIntroInterrupt?.()
+    gridTransitionKindRef.current = "fold"
     lockGridHeightBeforeChange()
     setUserInteracted(true)
-    setEnterBaseDelay(0)
-    setEnterStartIndex(effectiveExpanded ? 0 : COLLAPSED_BOOKMARK_LIMIT)
+    const cols = getBookmarkGridCols()
+    const extraCount = Math.max(
+      0,
+      filteredBookmarks.length - COLLAPSED_BOOKMARK_LIMIT
+    )
+    const extraRows = Math.max(1, Math.ceil(extraCount / cols))
+    if (effectiveExpanded) {
+      setCardExitMode({ kind: "fold", cols, exitingRows: extraRows })
+      setCardEnterMode({ kind: "tab", baseDelay: 0 })
+    } else {
+      setCardExitMode({ kind: "tab" })
+      setCardEnterMode({ kind: "unfold", cols, unfoldingRows: extraRows })
+    }
     setIsExpanded((prev) => !prev)
   }
 
   const handleDeleteBookmarkCard = useCallback(
     (bookmark: BookmarkItem) => {
+      gridTransitionKindRef.current = "tab"
       lockGridHeightBeforeChange()
+      setCardExitMode({ kind: "tab" })
       onDeleteBookmark(bookmark)
     },
     [lockGridHeightBeforeChange, onDeleteBookmark]
@@ -1005,11 +1090,15 @@ export function BookmarkSection({
   // Keep baseline grid height synchronized on responsive viewport resizes
   // whenever no tab/bookmark height transition is actively running.
   useLayoutEffect(() => {
+    const outer = gridOuterRef.current
     const inner = gridInnerRef.current
-    if (!inner) return
+    if (!outer || !inner) return
     const syncBaseline = () => {
       if (gridHeightLockRef.current !== null) return
-      const nextHeight = Math.ceil(inner.getBoundingClientRect().height)
+      const cs = window.getComputedStyle(outer)
+      const padY =
+        (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+      const nextHeight = Math.ceil(inner.getBoundingClientRect().height + padY)
       if (nextHeight > 0) {
         lastGridHeightRef.current = nextHeight
       }
@@ -1028,7 +1117,10 @@ export function BookmarkSection({
     const inner = gridInnerRef.current
     if (!outer || !inner) return
 
-    const nextHeight = Math.ceil(inner.getBoundingClientRect().height)
+    const cs = window.getComputedStyle(outer)
+    const padY =
+      (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+    const nextHeight = Math.ceil(inner.getBoundingClientRect().height + padY)
     const prevLockedHeight = gridHeightLockRef.current
     const prevHeight = prevLockedHeight ?? lastGridHeightRef.current
 
@@ -1042,6 +1134,7 @@ export function BookmarkSection({
     const heightChanged = Math.abs(nextHeight - prevHeight) > 1
     if (!hadLock && !heightChanged) return
 
+    const isFoldTransition = gridTransitionKindRef.current === "fold"
     cancelGridHeightTransition()
     lastGridHeightRef.current = nextHeight
 
@@ -1051,7 +1144,9 @@ export function BookmarkSection({
 
     const finishLayout = () => {
       gridHeightLockRef.current = null
+      gridTransitionKindRef.current = "tab"
       outer.style.height = ""
+      outer.style.overflow = ""
       if (scrollEl) {
         const clampScroll = () => {
           const maxScroll = Math.max(
@@ -1145,8 +1240,8 @@ export function BookmarkSection({
       const state = { p: 0 }
       gridTransitionTweenRef.current = gsap.to(state, {
         p: 1,
-        duration: isShrinking ? 0.44 : 0.42,
-        ease: "power3.out",
+        duration: isFoldTransition ? 0.5 : isShrinking ? 0.44 : 0.42,
+        ease: isFoldTransition ? "power2.out" : "power3.out",
         onUpdate: () => {
           const p = state.p
           const h = fromHeight + (toHeight - fromHeight) * p
@@ -1175,14 +1270,22 @@ export function BookmarkSection({
     outer.style.height = `${prevHeight}px`
     gridHeightLockRef.current = prevHeight
 
-    if (isShrinking) {
+    if (isFoldTransition) {
+      // Clip cleanly at the bottom edge while leaving 20px side & 12px top
+      // shadow/badge bleed so rows peel layer-by-layer right above the gliding
+      // toggle button immediately at t=0 with zero hold delay.
+      outer.style.overflow = "clip"
+      animateHeightAndScroll()
+    } else if (isShrinking) {
       // Wait for CARD_EXIT_VARIANT (130ms) to finish unmounting popped absolute
       // cards before collapsing outer height & gliding scrollTop upward.
+      outer.style.overflow = ""
       gridTransitionTimerRef.current = window.setTimeout(() => {
         gridTransitionTimerRef.current = null
         animateHeightAndScroll()
       }, CARD_EXIT_HOLD_MS)
     } else {
+      outer.style.overflow = ""
       animateHeightAndScroll()
     }
   }, [activeGroupId, visibleBookmarks.length, canCollapse, cancelGridHeightTransition])
@@ -1687,7 +1790,7 @@ export function BookmarkSection({
       </div>
 
       <div className="flex flex-col">
-      <div ref={gridOuterRef} className="relative">
+      <div ref={gridOuterRef} className="relative -mx-5 -mt-3 px-5 pt-3">
         <div ref={gridInnerRef} className="relative">
           <DndContext
             sensors={cardEditMode ? editCardDndSensors : idleCardDndSensors}
@@ -1701,14 +1804,17 @@ export function BookmarkSection({
               strategy={rectSortingStrategy}
             >
               <div className="relative grid grid-cols-4 gap-x-2.5 gap-y-3 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
-                <AnimatePresence mode="popLayout" initial={false}>
+                <AnimatePresence
+                  mode="popLayout"
+                  initial={false}
+                  custom={cardExitMode}
+                >
                   {visibleBookmarks.map((item, index) => (
                     <SortableBookmarkCard
                       key={item.id}
                       item={item}
                       index={index}
-                      enterBaseDelay={enterBaseDelay}
-                      enterStartIndex={enterStartIndex}
+                      enterMode={cardEnterMode}
                       activeGroupId={activeGroupId}
                       groupLabel={groupNameMap.get(item.groupId)}
                       themeMode={themeMode}
