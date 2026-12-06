@@ -912,7 +912,7 @@ export function BookmarkSection({
                       aria-selected={active}
                       onClick={() => handleTabSelect(tab.id)}
                       className={cn(
-                        "relative z-10 inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors duration-200",
+                        "relative z-10 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors duration-200",
                         active
                           ? "text-foreground"
                           : "text-foreground/65 hover:text-foreground"
@@ -1028,7 +1028,7 @@ export function BookmarkSection({
               } as React.CSSProperties
             }
           >
-            <div className="inline-flex h-8.5 items-center">
+            <div className="inline-flex h-9 items-center">
               <button
                 type="button"
                 data-morph-trigger
@@ -1042,10 +1042,10 @@ export function BookmarkSection({
                   setManageOpen(true)
                 }}
                 className={cn(
-                  "group relative inline-flex h-8.5 items-center justify-center gap-1.5 text-xs font-medium text-foreground/85 transition-colors duration-200 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+                  "group relative inline-flex h-9 items-center justify-center gap-1.5 text-xs font-medium text-foreground/85 transition-colors duration-200 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
                   cardEditMode
-                    ? "rounded-l-full pr-2 pl-2.5 sm:pr-2.5 sm:pl-3"
-                    : "size-8.5 rounded-full sm:w-auto sm:px-3"
+                    ? "rounded-l-full pr-2.5 pl-3"
+                    : "size-9 rounded-full sm:w-auto sm:px-3"
                 )}
               >
                 <SlidersHorizontalIcon className="size-3.5 transition-transform duration-150 group-active:scale-90" />
@@ -1060,12 +1060,8 @@ export function BookmarkSection({
                     animate={{ width: "auto", opacity: 1 }}
                     exit={{ width: 0, opacity: 0 }}
                     transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                    className="inline-flex h-8.5 items-center overflow-hidden"
+                    className="inline-flex h-9 items-center overflow-hidden"
                   >
-                    <span
-                      aria-hidden="true"
-                      className="h-3.5 w-px shrink-0 bg-foreground/14"
-                    />
                     <button
                       type="button"
                       onClick={() => {
@@ -1073,7 +1069,7 @@ export function BookmarkSection({
                         setManageOpen(false)
                       }}
                       aria-label="完成书签编辑"
-                      className="group/done inline-flex h-8.5 items-center gap-1 rounded-r-full pr-2.5 pl-2 text-xs font-medium whitespace-nowrap text-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring sm:pr-3 sm:pl-2.5"
+                      className="group/done inline-flex h-9 items-center gap-1 rounded-r-full pr-3 pl-2.5 text-xs font-medium whitespace-nowrap text-foreground transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-ring"
                       style={{
                         backgroundColor:
                           themeMode === "dark"
@@ -1104,53 +1100,47 @@ export function BookmarkSection({
             onOpenChange={setManageOpen}
             anchorEl={manageAnchorEl}
             placement="anchor-end"
-            offsetY={42}
+            offsetY={44}
             maxWidth={316}
             targetRadius={18}
             backdrop={false}
             showCloseButton={false}
             themeMode={themeMode}
             collapsedContent={
-              <span className="inline-flex h-8.5 items-center text-xs font-medium whitespace-nowrap text-foreground/85">
+              <span className="inline-flex h-9 items-center text-xs font-medium whitespace-nowrap text-foreground/85">
                 <span
                   className={cn(
                     "inline-flex items-center justify-center gap-1.5",
                     cardEditMode
-                      ? "pr-2 pl-2.5 sm:pr-2.5 sm:pl-3"
-                      : "size-8.5 sm:w-auto sm:px-3"
+                      ? "pr-2.5 pl-3"
+                      : "size-9 sm:w-auto sm:px-3"
                   )}
                 >
                   <SlidersHorizontalIcon className="size-3.5" />
                   <span className="hidden sm:inline">管理</span>
                 </span>
                 {cardEditMode && (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="h-3.5 w-px shrink-0 bg-foreground/14"
+                  <span
+                    className="inline-flex h-full items-center gap-1 rounded-r-full pr-3 pl-2.5 font-medium text-foreground"
+                    style={{
+                      backgroundColor:
+                        themeMode === "dark"
+                          ? "color-mix(in srgb, var(--ring) 16%, transparent)"
+                          : "color-mix(in srgb, var(--ring) 12%, transparent)",
+                      color:
+                        themeMode === "dark" ? spotlightColor : undefined,
+                    }}
+                  >
+                    <CheckIcon
+                      className="size-3.5 shrink-0 stroke-[2.4]"
+                      style={
+                        themeMode === "light"
+                          ? { color: spotlightColor }
+                          : undefined
+                      }
                     />
-                    <span
-                      className="inline-flex h-full items-center gap-1 rounded-r-full pr-2.5 pl-2 font-medium text-foreground sm:pr-3 sm:pl-2.5"
-                      style={{
-                        backgroundColor:
-                          themeMode === "dark"
-                            ? "color-mix(in srgb, var(--ring) 16%, transparent)"
-                            : "color-mix(in srgb, var(--ring) 12%, transparent)",
-                        color:
-                          themeMode === "dark" ? spotlightColor : undefined,
-                      }}
-                    >
-                      <CheckIcon
-                        className="size-3.5 shrink-0 stroke-[2.4]"
-                        style={
-                          themeMode === "light"
-                            ? { color: spotlightColor }
-                            : undefined
-                        }
-                      />
-                      <span>完成</span>
-                    </span>
-                  </>
+                    <span>完成</span>
+                  </span>
                 )}
               </span>
             }
@@ -1347,7 +1337,7 @@ export function BookmarkSection({
                   e.currentTarget.parentElement
                 )
               }
-              className="group inline-flex size-8.5 items-center justify-center gap-1.5 rounded-full text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:w-auto sm:px-3.5"
+              className="group inline-flex size-9 items-center justify-center gap-1.5 rounded-full text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:w-auto sm:px-3.5"
             >
               <PlusIcon className="size-3.5 transition-transform duration-150 group-active:scale-90" />
               <span className="hidden sm:inline">添加书签</span>

@@ -1199,14 +1199,14 @@ export function NotesTodoSheet({
                   transition={{ duration: 0.19, ease: [0.22, 1, 0.36, 1] }}
                   className="mt-4 flex min-h-0 flex-1 flex-col gap-3"
                 >
-                  <div className="flex items-center gap-1.5 pb-0.5">
+                  <div className="flex items-center pb-0.5">
                     <SimpleTooltip content="新建便签" side="top">
                       <motion.button
                         type="button"
                         whileTap={{ scale: 0.92 }}
                         onClick={handleCreateNote}
                         aria-label="新建便签"
-                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-dashed border-foreground/20 bg-foreground/[0.02] px-2.5 text-xs text-muted-foreground transition-colors hover:border-foreground/35 hover:bg-foreground/[0.06] hover:text-foreground"
+                        className="relative z-10 inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-dashed border-foreground/20 bg-foreground/[0.02] px-2.5 text-xs text-muted-foreground transition-colors hover:border-foreground/35 hover:bg-foreground/[0.06] hover:text-foreground"
                       >
                         <PlusIcon className="size-3.5" />
                         <span>新建</span>
@@ -1230,7 +1230,7 @@ export function NotesTodoSheet({
                         isDraggingNoteChips && "cursor-grabbing"
                       )}
                     >
-                      <div className="flex w-max shrink-0 items-center gap-1.5 py-0.5">
+                      <div className="flex w-max shrink-0 items-center gap-1.5 py-0.5 pl-1.5">
                       <AnimatePresence mode="popLayout" initial={false}>
                         {notes.map((note) => {
                           const active = currentNote?.id === note.id
@@ -1240,29 +1240,27 @@ export function NotesTodoSheet({
                               data-note-tab-id={note.id}
                               layout="position"
                               type="button"
-                              initial={{ opacity: 0, scale: 0.86, y: 4 }}
-                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              initial={{ opacity: 0, scale: 0.9, x: -8 }}
+                              animate={{ opacity: 1, scale: 1, x: 0 }}
                               exit={{ opacity: 0, scale: 0.86 }}
                               transition={{
                                 layout: {
                                   type: "spring",
-                                  stiffness: 560,
-                                  damping: 38,
-                                  mass: 0.6,
+                                  stiffness: 520,
+                                  damping: 36,
+                                  mass: 0.65,
                                 },
                                 scale: {
                                   type: "spring",
-                                  stiffness: 500,
-                                  damping: 30,
-                                  delay: 0.04,
+                                  stiffness: 460,
+                                  damping: 28,
                                 },
-                                y: {
+                                x: {
                                   type: "spring",
-                                  stiffness: 500,
-                                  damping: 32,
-                                  delay: 0.04,
+                                  stiffness: 460,
+                                  damping: 30,
                                 },
-                                opacity: { duration: 0.16, delay: 0.04 },
+                                opacity: { duration: 0.16 },
                               }}
                               whileTap={{ scale: 0.96 }}
                               onClick={() => handleSelectNote(note.id)}

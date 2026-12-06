@@ -176,6 +176,18 @@ function createAnchorSnapshot(anchor: HTMLElement): HTMLElement {
       overlay.remove()
     })
 
+  const origBadges = anchor.querySelectorAll<HTMLElement>(
+    "[data-morph-floating-badge]"
+  )
+  const cloneBadges = clone.querySelectorAll<HTMLElement>(
+    "[data-morph-floating-badge]"
+  )
+  origBadges.forEach((origEl, index) => {
+    if (window.getComputedStyle(origEl).position === "absolute") {
+      cloneBadges[index]?.remove()
+    }
+  })
+
   return clone
 }
 
