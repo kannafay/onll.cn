@@ -317,7 +317,7 @@ const SpotlightCard = ({
 
     const observer = new IntersectionObserver(entries => {
       state.visible = entries.some(entry => entry.isIntersecting);
-      if (state.visible) wake();
+      if (state.visible && settingsRef.current.ambient) wake();
     });
     observer.observe(root);
     window.addEventListener('pointermove', onMove);
@@ -328,7 +328,7 @@ const SpotlightCard = ({
     root.addEventListener('pointerdown', onDown);
     root.addEventListener('focusin', onFocusIn);
     root.addEventListener('focusout', onFocusOut);
-    wake();
+    if (settingsRef.current.ambient) wake();
 
     return () => {
       alive = false;
