@@ -154,6 +154,7 @@
   html {
     @apply h-full overflow-hidden bg-background font-sans antialiased;
     color-scheme: light;
+    touch-action: manipulation;
   }
   html.dark {
     color-scheme: dark;
@@ -655,6 +656,21 @@ html.theme-switching *::after {
 .onll-card-jiggle-b {
   animation: onll-card-jiggle-b 0.3s ease-in-out infinite;
   will-change: transform;
+}
+
+/* Prevent iOS Safari & mobile Chrome from auto-zooming on form field focus */
+@media (pointer: coarse), (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
+  textarea,
+  select,
+  [contenteditable="true"] {
+    font-size: 16px !important;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    font-size: 14px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
