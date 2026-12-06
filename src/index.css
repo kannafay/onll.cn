@@ -306,15 +306,26 @@
 [data-intro-phase="pending"] [data-intro] {
   opacity: 0;
   transition: none !important;
+  will-change: transform, opacity;
+}
+
+[data-intro-phase="pending"] [data-intro-stage] {
+  will-change: transform;
 }
 
 [data-intro-phase="pending"] [data-intro-wake] {
   opacity: 1;
+  will-change: opacity;
 }
 
 @media (prefers-reduced-motion: reduce) {
   [data-intro-phase="pending"] [data-intro] {
     opacity: 1;
+    will-change: auto;
+  }
+  [data-intro-phase="pending"] [data-intro-stage],
+  [data-intro-phase="pending"] [data-intro-wake] {
+    will-change: auto;
   }
   [data-intro-phase="pending"] [data-intro-wake] {
     opacity: 0;

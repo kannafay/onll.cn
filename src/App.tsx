@@ -15,7 +15,6 @@ import Aurora from "@/components/Aurora"
 import ColorBends from "@/components/ColorBends"
 import DotGrid from "@/components/DotGrid"
 import GradientASCII from "@/components/GradientASCII"
-import { EASE_AURORA_EXPO, gsap, useGSAP } from "@/lib/gsap"
 import {
   BookmarkDialog,
   GlassDialogButton,
@@ -244,8 +243,7 @@ export function App() {
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
     )
   })
-  const [introDone, setIntroDone] = useState<boolean>(() => !playOpeningIntro)
-  const introTlRef = useRef<gsap.core.Timeline | null>(null)
+  const introFinishRef = useRef<(() => void) | null>(null)
   const appRootRef = useRef<HTMLDivElement>(null)
   const themeRef = useRef<ThemeSettings>(theme)
   const themeSwitchTokenRef = useRef(0)
@@ -520,245 +518,217 @@ export function App() {
     handleChangeTheme,
   ])
 
-  useGSAP(
-    () => {
-      const root = appRootRef.current
-      if (!root) return
-      const reduceMotion =
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-      if (!playOpeningIntro || reduceMotion) {
-        root.setAttribute("data-intro-phase", "done")
-        gsap.set("[data-intro], [data-intro-stage]", {
-          clearProps: "opacity,transform,clipPath",
-        })
-        gsap.set("[data-intro-wake]", { clearProps: "opacity" })
-        return
+  useEffect(() => {
+    const root = appRootRef.current
+    if (!root) return
+
+    const reduceMotion =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+    if (!playOpeningIntro || reduceMotion) {
+      root.setAttribute("data-intro-phase", "done")
+      return
+    }
+
+    let cancelled = false
+    let raf1 = 0
+    let raf2 = 0
+    let fontTimer: number | null = null
+    const animations: Animation[] = []
+
+    const finishIntro = () => {
+      if (cancelled) return
+      cancelled = true
+      introFinishRef.current = null
+      if (raf1) window.cancelAnimationFrame(raf1)
+      if (raf2) window.cancelAnimationFrame(raf2)
+      if (fontTimer !== null) window.clearTimeout(fontTimer)
+      // Flip data-intro-phase BEFORE cancelling WAAPI fill:"both" animations so
+      // elements transition from WAAPI opacity:1 -> CSS opacity:1 in the same frame
+      // with zero blank frame, zero style rewrite, and zero React re-render.
+      root.setAttribute("data-intro-phase", "done")
+      for (const anim of animations) {
+        anim.cancel()
       }
+      animations.length = 0
+    }
 
-      const tl = gsap.timeline({
-        defaults: { ease: EASE_AURORA_EXPO, force3D: false },
-        onComplete: () => {
-          introTlRef.current = null
-          root.setAttribute("data-intro-phase", "done")
-          gsap.set("[data-intro], [data-intro-stage]", {
-            clearProps: "opacity,transform,clipPath",
-          })
-          gsap.set("[data-intro-wake]", { clearProps: "opacity" })
-          gsap.set("[data-intro-sheen]", { clearProps: "transform", opacity: 0 })
-          setIntroDone(true)
-        },
-      })
-      introTlRef.current = tl
+    introFinishRef.current = finishIntro
 
+    const APPLE_MOTION_EASE = "cubic-bezier(0.16, 1, 0.3, 1)"
+    const APPLE_FADE_EASE = "cubic-bezier(0.22, 1, 0.36, 1)"
+
+    const pushAnim = (
+      el: Element | null,
+      keyframes: Keyframe[],
+      options: KeyframeAnimationOptions
+    ) => {
+      if (!el || typeof el.animate !== "function") return
+      const anim = el.animate(keyframes, { fill: "both", ...options })
+      animations.push(anim)
+    }
+
+    const startIntro = () => {
+      if (cancelled) return
       const isVisible = (el: HTMLElement) => el.offsetParent !== null
 
-      // Stage veil lifts cleanly while background breathes into focus without
-      // animating opacity on bg-stage (preserves custom wallpaper backdrop-filter blur)
-      tl.fromTo(
-        "[data-intro-wake]",
-        { opacity: 1 },
-        {
-          opacity: 0,
-          duration: 0.78,
-          ease: EASE_AURORA_EXPO,
-        },
-        0
+      // 1. Velvet veil lift + calm stage depth breath (stage stays opacity:1 so
+      // custom wallpaper backdrop-filter blur is never interrupted)
+      pushAnim(
+        root.querySelector("[data-intro-wake]"),
+        [{ opacity: 1 }, { opacity: 0 }],
+        { delay: 0, duration: 680, easing: APPLE_FADE_EASE }
       )
-        .fromTo(
-          "[data-intro-stage]",
-          { scale: 1.032 },
-          {
-            scale: 1,
-            duration: 1.04,
-            ease: EASE_AURORA_EXPO,
-            force3D: true,
-            clearProps: "transform",
-          },
-          0
-        )
-        .fromTo(
-          '[data-intro="bg-glow"]',
-          { opacity: 0 },
-          {
-            opacity: 1,
-            duration: 0.86,
-            ease: "power2.out",
-          },
-          0.06
-        )
+      pushAnim(
+        root.querySelector("[data-intro-stage]"),
+        [
+          { transform: "scale3d(1.024, 1.024, 1)" },
+          { transform: "scale3d(1, 1, 1)" },
+        ],
+        { delay: 0, duration: 920, easing: APPLE_MOTION_EASE }
+      )
+      pushAnim(
+        root.querySelector('[data-intro="bg-glow"]'),
+        [{ opacity: 0 }, { opacity: 1 }],
+        { delay: 40, duration: 780, easing: APPLE_FADE_EASE }
+      )
 
+      // 2. Top glass nav pills — gentle left-to-right compositor glide
       const navEls = Array.from(
         root.querySelectorAll<HTMLElement>('[data-intro="nav"]')
       ).filter(isVisible)
-      if (navEls.length > 0) {
-        tl.fromTo(
-          navEls,
-          { opacity: 0 },
+      navEls.forEach((el, index) => {
+        const delay = 40 + index * 28
+        pushAnim(el, [{ opacity: 0 }, { opacity: 1 }], {
+          delay,
+          duration: 420,
+          easing: APPLE_FADE_EASE,
+        })
+        pushAnim(
+          el,
+          [
+            { transform: "translate3d(0, -6px, 0)" },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+          { delay, duration: 580, easing: APPLE_MOTION_EASE }
+        )
+      })
+
+      // 3. Clock hero — pure GPU opacity + translate3d (zero clip-path flicker)
+      const clockDigits = root.querySelector('[data-intro="clock-digits"]')
+      pushAnim(clockDigits, [{ opacity: 0 }, { opacity: 1 }], {
+        delay: 70,
+        duration: 420,
+        easing: APPLE_FADE_EASE,
+      })
+      pushAnim(
+        clockDigits,
+        [
+          { transform: "translate3d(0, 14px, 0)" },
+          { transform: "translate3d(0, 0, 0)" },
+        ],
+        { delay: 70, duration: 660, easing: APPLE_MOTION_EASE }
+      )
+
+      const clockMeta = root.querySelector('[data-intro="clock-meta"]')
+      pushAnim(clockMeta, [{ opacity: 0 }, { opacity: 1 }], {
+        delay: 140,
+        duration: 400,
+        easing: APPLE_FADE_EASE,
+      })
+      pushAnim(
+        clockMeta,
+        [
+          { transform: "translate3d(0, 8px, 0)" },
+          { transform: "translate3d(0, 0, 0)" },
+        ],
+        { delay: 140, duration: 560, easing: APPLE_MOTION_EASE }
+      )
+
+      // 4. Hero search bar + prism sheen sweep
+      const searchBar = root.querySelector('[data-intro="search-bar"]')
+      pushAnim(searchBar, [{ opacity: 0 }, { opacity: 1 }], {
+        delay: 170,
+        duration: 420,
+        easing: APPLE_FADE_EASE,
+      })
+      pushAnim(
+        searchBar,
+        [
+          { transform: "translate3d(0, 10px, 0)" },
+          { transform: "translate3d(0, 0, 0)" },
+        ],
+        { delay: 170, duration: 620, easing: APPLE_MOTION_EASE }
+      )
+
+      pushAnim(
+        root.querySelector("[data-intro-sheen]"),
+        [
+          { transform: "translate3d(-130%, 0, 0) skewX(-22deg)", opacity: 0 },
           {
-            opacity: 1,
-            duration: 0.36,
-            ease: "power2.out",
-            stagger: 0.032,
+            transform: "translate3d(30%, 0, 0) skewX(-22deg)",
+            opacity: 0.84,
+            offset: 0.28,
           },
-          0.06
-        ).fromTo(
-          navEls,
-          { y: -8, scale: 0.96 },
           {
-            y: 0,
-            scale: 1,
-            duration: 0.54,
-            stagger: 0.032,
-            clearProps: "transform",
+            transform: "translate3d(260%, 0, 0) skewX(-22deg)",
+            opacity: 0.44,
+            offset: 0.68,
           },
-          0.06
+          { transform: "translate3d(430%, 0, 0) skewX(-22deg)", opacity: 0 },
+        ],
+        {
+          delay: 300,
+          duration: 720,
+          easing: "cubic-bezier(0.37, 0, 0.63, 1)",
+        }
+      )
+
+      const searchHints = root.querySelector<HTMLElement>(
+        '[data-intro="search-hints"]'
+      )
+      if (searchHints && isVisible(searchHints)) {
+        pushAnim(searchHints, [{ opacity: 0 }, { opacity: 1 }], {
+          delay: 250,
+          duration: 380,
+          easing: APPLE_FADE_EASE,
+        })
+        pushAnim(
+          searchHints,
+          [
+            { transform: "translate3d(0, 6px, 0)" },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+          { delay: 250, duration: 500, easing: APPLE_MOTION_EASE }
         )
       }
 
-      tl.fromTo(
-        '[data-intro="clock-digits"]',
-        { opacity: 0 },
-        {
-          opacity: 1,
-          duration: 0.32,
-          ease: "power2.out",
-        },
-        0.1
-      )
-        .fromTo(
-          '[data-intro="clock-digits"]',
-          {
-            y: 18,
-            clipPath: "inset(0% -40% 100% -40%)",
-          },
-          {
-            y: 0,
-            clipPath: "inset(-24% -40% -24% -40%)",
-            duration: 0.64,
-            clearProps: "clipPath,transform",
-          },
-          0.1
-        )
-        .fromTo(
-          '[data-intro="clock-meta"]',
-          { opacity: 0 },
-          {
-            opacity: 1,
-            duration: 0.34,
-            ease: "power2.out",
-          },
-          0.21
-        )
-        .fromTo(
-          '[data-intro="clock-meta"]',
-          { y: 7 },
-          {
-            y: 0,
-            duration: 0.48,
-            clearProps: "transform",
-          },
-          0.21
-        )
-        .fromTo(
-          '[data-intro="search-bar"]',
-          { opacity: 0 },
-          {
-            opacity: 1,
-            duration: 0.34,
-            ease: "power2.out",
-          },
-          0.24
-        )
-        .fromTo(
-          '[data-intro="search-bar"]',
-          { y: 12, scale: 0.982 },
-          {
-            y: 0,
-            scale: 1,
-            duration: 0.56,
-            clearProps: "transform",
-          },
-          0.24
-        )
-        .fromTo(
-          '[data-intro="search-hints"]',
-          { opacity: 0 },
-          {
-            opacity: 1,
-            duration: 0.3,
-            ease: "power2.out",
-          },
-          0.34
-        )
-        .fromTo(
-          '[data-intro="search-hints"]',
-          { y: 5 },
-          {
-            y: 0,
-            duration: 0.42,
-            clearProps: "transform",
-          },
-          0.34
-        )
-
+      // 5. Bookmark toolbar — visible-only left-to-right glide
       const toolbarEls = Array.from(
         root.querySelectorAll<HTMLElement>('[data-intro="bm-toolbar"]')
       ).filter(isVisible)
-      if (toolbarEls.length > 0) {
-        tl.fromTo(
-          toolbarEls,
-          { opacity: 0 },
-          {
-            opacity: 1,
-            duration: 0.34,
-            ease: "power2.out",
-            stagger: 0.034,
-          },
-          0.34
-        ).fromTo(
-          toolbarEls,
-          { y: 10, scale: 0.975 },
-          {
-            y: 0,
-            scale: 1,
-            duration: 0.52,
-            stagger: 0.034,
-            clearProps: "transform",
-          },
-          0.34
+      toolbarEls.forEach((el, index) => {
+        const delay = 230 + index * 28
+        pushAnim(el, [{ opacity: 0 }, { opacity: 1 }], {
+          delay,
+          duration: 400,
+          easing: APPLE_FADE_EASE,
+        })
+        pushAnim(
+          el,
+          [
+            { transform: "translate3d(0, 8px, 0)" },
+            { transform: "translate3d(0, 0, 0)" },
+          ],
+          { delay, duration: 580, easing: APPLE_MOTION_EASE }
         )
-      }
+      })
 
-      const sheenEl = root.querySelector("[data-intro-sheen]")
-      if (sheenEl) {
-        tl.fromTo(
-          sheenEl,
-          { xPercent: -130, opacity: 0 },
-          {
-            xPercent: 430,
-            duration: 0.68,
-            ease: "power2.inOut",
-            force3D: true,
-            clearProps: "transform",
-          },
-          0.36
-        ).to(
-          sheenEl,
-          {
-            keyframes: [
-              { opacity: 0.88, duration: 0.16, ease: "power1.out" },
-              { opacity: 0.52, duration: 0.28, ease: "none" },
-              { opacity: 0, duration: 0.24, ease: "power1.in" },
-            ],
-          },
-          0.36
-        )
-      }
-
+      // 6. Bookmark grid — calm diagonal frosted glass wave (translate3d + opacity
+      // only, zero scale so backdrop-filter blur and text never re-rasterize/flicker)
       const cards = Array.from(
         root.querySelectorAll<HTMLElement>('[data-intro="bm-card"]')
       )
-      let lastCardStart = 0.44
+      let lastCardDelay = 300
       if (cards.length > 0) {
         const cols =
           window.innerWidth >= 1024 || window.innerWidth < 640 ? 4 : 3
@@ -766,55 +736,94 @@ export function App() {
           const row = Math.floor(index / cols)
           const col = index % cols
           const rowOffset =
-            row <= 5 ? row * 0.052 : 5 * 0.052 + (row - 5) * 0.018
-          const startAt = 0.4 + rowOffset + col * 0.018
-          if (startAt > lastCardStart) lastCardStart = startAt
-          tl.fromTo(
+            row <= 5 ? row * 44 : 5 * 44 + (row - 5) * 16
+          const delay = 280 + rowOffset + col * 14
+          if (delay > lastCardDelay) lastCardDelay = delay
+          pushAnim(card, [{ opacity: 0 }, { opacity: 1 }], {
+            delay,
+            duration: 400,
+            easing: APPLE_FADE_EASE,
+          })
+          pushAnim(
             card,
-            { opacity: 0 },
-            {
-              opacity: 1,
-              duration: 0.34,
-              ease: "power2.out",
-            },
-            startAt
-          ).fromTo(
-            card,
-            { y: 13, scale: 0.968 },
-            {
-              y: 0,
-              scale: 1,
-              duration: 0.54,
-              clearProps: "transform",
-            },
-            startAt
+            [
+              { transform: "translate3d(0, 11px, 0)" },
+              { transform: "translate3d(0, 0, 0)" },
+            ],
+            { delay, duration: 600, easing: APPLE_MOTION_EASE }
           )
         })
       }
 
-      const footerStart = Math.min(0.72, lastCardStart + 0.08)
-      tl.fromTo(
-        '[data-intro="footer"]',
-        { opacity: 0 },
-        {
-          opacity: 1,
-          duration: 0.38,
-          ease: "power2.out",
-        },
-        footerStart
-      ).fromTo(
-        '[data-intro="footer"]',
-        { y: 5 },
-        {
-          y: 0,
-          duration: 0.44,
-          clearProps: "transform",
-        },
-        footerStart
+      // 7. Footer whisper right after the card wave settles
+      const footer = root.querySelector('[data-intro="footer"]')
+      const footerDelay = Math.min(540, lastCardDelay + 60)
+      pushAnim(footer, [{ opacity: 0 }, { opacity: 1 }], {
+        delay: footerDelay,
+        duration: 420,
+        easing: APPLE_FADE_EASE,
+      })
+      pushAnim(
+        footer,
+        [
+          { transform: "translate3d(0, 6px, 0)" },
+          { transform: "translate3d(0, 0, 0)" },
+        ],
+        { delay: footerDelay, duration: 520, easing: APPLE_MOTION_EASE }
       )
-    },
-    { scope: appRootRef }
-  )
+
+      if (animations.length === 0) {
+        finishIntro()
+        return
+      }
+
+      void Promise.allSettled(animations.map((anim) => anim.finished)).then(
+        () => {
+          finishIntro()
+        }
+      )
+    }
+
+    // Wait 2 painted frames (so OverlayScrollbars, WebGL frame 1, and initial layout
+    // finish cleanly behind the opaque wake veil) + brief font settle cap (<=90ms),
+    // so the intro starts cleanly from progress 0.000 at native 60/120Hz.
+    let started = false
+    const launchOnce = () => {
+      if (cancelled || started) return
+      started = true
+      if (fontTimer !== null) {
+        window.clearTimeout(fontTimer)
+        fontTimer = null
+      }
+      startIntro()
+    }
+
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        if (cancelled) return
+        if (document.fonts && document.fonts.status !== "loaded") {
+          fontTimer = window.setTimeout(launchOnce, 90)
+          void document.fonts.ready.then(launchOnce)
+        } else {
+          launchOnce()
+        }
+      })
+    })
+
+    return () => {
+      cancelled = true
+      if (introFinishRef.current === finishIntro) {
+        introFinishRef.current = null
+      }
+      if (raf1) window.cancelAnimationFrame(raf1)
+      if (raf2) window.cancelAnimationFrame(raf2)
+      if (fontTimer !== null) window.clearTimeout(fontTimer)
+      for (const anim of animations) {
+        anim.cancel()
+      }
+      animations.length = 0
+    }
+  }, [playOpeningIntro])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -835,20 +844,13 @@ export function App() {
   const pendingTodoCount = todos.filter((item) => !item.done).length
 
   const finishOpeningIntro = useCallback(() => {
-    const tl = introTlRef.current
-    if (tl) {
-      introTlRef.current = null
-      tl.progress(1)
+    if (introFinishRef.current) {
+      introFinishRef.current()
       return
     }
     const root = appRootRef.current
     if (root && root.getAttribute("data-intro-phase") !== "done") {
       root.setAttribute("data-intro-phase", "done")
-      gsap.set("[data-intro], [data-intro-stage]", {
-        clearProps: "opacity,transform,clipPath",
-      })
-      gsap.set("[data-intro-wake]", { clearProps: "opacity" })
-      setIntroDone(true)
     }
   }, [])
 
@@ -1471,7 +1473,6 @@ export function App() {
           </div>
 
           <OverlayScrollbarsComponent
-            defer
             options={SCROLLBAR_OPTIONS}
             className="relative z-10 h-svh w-full"
           >
@@ -1613,7 +1614,7 @@ export function App() {
             activeGroupId={activeGroupId}
             themeMode={theme.mode}
             spotlightColor={activePreset.spotlight}
-            introDone={introDone}
+            onIntroInterrupt={finishOpeningIntro}
             onSelectGroup={handleSelectGroup}
             onCreateGroup={handleOpenCreateGroup}
             onEditGroup={handleOpenEditGroup}

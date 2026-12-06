@@ -86,7 +86,7 @@ interface BookmarkSectionProps {
   activeGroupId: string
   themeMode: ThemeMode
   spotlightColor: string
-  introDone?: boolean
+  onIntroInterrupt?: () => void
   onSelectGroup: (groupId: string) => void
   onCreateGroup: (anchorEl?: HTMLElement | null) => void
   onEditGroup: (group: BookmarkGroup, anchorEl?: HTMLElement | null) => void
@@ -664,7 +664,7 @@ export function BookmarkSection({
   activeGroupId,
   themeMode,
   spotlightColor,
-  introDone = true,
+  onIntroInterrupt,
   onSelectGroup,
   onCreateGroup,
   onEditGroup,
@@ -679,8 +679,10 @@ export function BookmarkSection({
   const [manageAnchorEl, setManageAnchorEl] = useState<HTMLElement | null>(null)
   const [cardEditMode, setCardEditMode] = useState(false)
   const [userInteracted, setUserInteracted] = useState(false)
+  const [initialBookmarks] = useState(bookmarks)
   const [enterBaseDelay, setEnterBaseDelay] = useState(0)
-  const cardMotionArmed = introDone || userInteracted
+  const cardMotionArmed =
+    userInteracted || cardEditMode || bookmarks !== initialBookmarks
   const [activeDragBookmarkId, setActiveDragBookmarkId] = useState<
     string | null
   >(null)
@@ -753,12 +755,13 @@ export function BookmarkSection({
       window.clearTimeout(suppressLayoutTimerRef.current)
       suppressLayoutTimerRef.current = null
     }
+    onIntroInterrupt?.()
     setUserInteracted(true)
     lastLongPressEnterAtRef.current = performance.now()
     setCardEditMode(true)
     setActiveDragBookmarkId(String(event.active.id))
     setSuppressCardLayout(true)
-  }, [])
+  }, [onIntroInterrupt])
 
   const finishBookmarkDrag = useCallback(() => {
     lastCardDragEndAtRef.current = performance.now()
@@ -1492,9 +1495,7 @@ export function BookmarkSection({
                       cardEditMode={cardEditMode}
                       cardMotionArmed={cardMotionArmed}
                       disableLayoutAnim={
-                        !cardMotionArmed ||
-                        suppressCardLayout ||
-                        activeDragBookmarkId !== null
+                        suppressCardLayout || activeDragBookmarkId !== null
                       }
                       shouldBlockLinkClick={shouldBlockCardLinkClick}
                       onEditBookmark={onEditBookmark}
