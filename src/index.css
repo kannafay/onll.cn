@@ -608,3 +608,40 @@ html.theme-switching *::after {
   user-select: none;
   -webkit-user-select: none;
 }
+
+@keyframes onll-card-jiggle-a {
+  0%,
+  100% {
+    transform: rotate(-0.72deg) translate3d(-0.4px, 0.35px, 0);
+  }
+  50% {
+    transform: rotate(0.72deg) translate3d(0.4px, -0.35px, 0);
+  }
+}
+
+@keyframes onll-card-jiggle-b {
+  0%,
+  100% {
+    transform: rotate(0.68deg) translate3d(0.35px, 0.35px, 0);
+  }
+  50% {
+    transform: rotate(-0.68deg) translate3d(-0.35px, -0.35px, 0);
+  }
+}
+
+.onll-card-jiggle-a {
+  animation: onll-card-jiggle-a 0.27s ease-in-out infinite;
+  will-change: transform;
+}
+
+.onll-card-jiggle-b {
+  animation: onll-card-jiggle-b 0.3s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onll-card-jiggle-a,
+  .onll-card-jiggle-b {
+    animation: none;
+  }
+}
