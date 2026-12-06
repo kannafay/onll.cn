@@ -78,26 +78,84 @@ function AnimatedSectionHeight({
   const outerRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
   const lastHeightRef = useRef<number | null>(null)
+  const lastWidthRef = useRef<number | null>(null)
+  const isAnimatingRef = useRef(false)
+  const timerRef = useRef<number | null>(null)
 
-  const syncHeight = (animate: boolean) => {
+  const syncHeight = (allowAnimate: boolean) => {
     const outer = outerRef.current
     const inner = innerRef.current
     if (!outer || !inner) return
-    const next = Math.ceil(inner.offsetHeight)
-    if (next <= 0 || next === lastHeightRef.current) return
+
+    const nextWidth = Math.round(inner.offsetWidth)
+    const nextHeight = Math.ceil(inner.offsetHeight)
+    if (nextWidth <= 0 || nextHeight <= 0) return
+
+    // Never lock or animate height on initial mount or when container width changes
+    // (e.g. while MorphSurface constrains the shell to maxWidth during open measurement)
+    if (
+      lastHeightRef.current === null ||
+      lastWidthRef.current === null ||
+      Math.abs(lastWidthRef.current - nextWidth) > 1
+    ) {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+      isAnimatingRef.current = false
+      outer.style.transition = "none"
+      outer.style.height = ""
+      lastWidthRef.current = nextWidth
+      lastHeightRef.current = nextHeight
+      return
+    }
+
+    if (nextHeight === lastHeightRef.current) return
 
     const reduceMotion =
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-    const shouldAnimate =
-      animate && !reduceMotion && lastHeightRef.current !== null
 
-    outer.style.transition = shouldAnimate ? SECTION_HEIGHT_TRANSITION : "none"
-    outer.style.height = `${next}px`
-    lastHeightRef.current = next
+    const fromHeight = isAnimatingRef.current
+      ? outer.offsetHeight
+      : lastHeightRef.current
+
+    lastHeightRef.current = nextHeight
+
+    if (!allowAnimate || reduceMotion || Math.abs(fromHeight - nextHeight) <= 1) {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+      isAnimatingRef.current = false
+      outer.style.transition = "none"
+      outer.style.height = ""
+      return
+    }
+
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+
+    isAnimatingRef.current = true
+    outer.style.transition = "none"
+    outer.style.height = `${fromHeight}px`
+    void outer.offsetHeight
+    outer.style.transition = SECTION_HEIGHT_TRANSITION
+    outer.style.height = `${nextHeight}px`
+
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      isAnimatingRef.current = false
+      if (outerRef.current) {
+        outerRef.current.style.transition = "none"
+        outerRef.current.style.height = ""
+      }
+    }, 310)
   }
 
   useLayoutEffect(() => {
-    syncHeight(lastHeightRef.current !== null)
+    syncHeight(true)
   }, [sectionKey])
 
   useEffect(() => {
@@ -107,7 +165,13 @@ function AnimatedSectionHeight({
       syncHeight(true)
     })
     observer.observe(inner)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+    }
   }, [])
 
   return (
