@@ -191,6 +191,79 @@ function createAnchorSnapshot(anchor: HTMLElement): HTMLElement {
   return clone
 }
 
+function mountFloatingBadges(
+  anchor: HTMLElement,
+  host: HTMLElement,
+  referenceRect?: MorphRect
+): HTMLElement[] {
+  host.replaceChildren()
+  const origBadges = anchor.querySelectorAll<HTMLElement>(
+    "[data-morph-floating-badge]"
+  )
+  if (origBadges.length === 0) return []
+
+  const anchorRect = referenceRect ?? anchor.getBoundingClientRect()
+  const anchorRight = anchorRect.left + anchorRect.width
+  const anchorBottom = anchorRect.top + anchorRect.height
+  const anchorCenterX = anchorRect.left + anchorRect.width / 2
+  const anchorCenterY = anchorRect.top + anchorRect.height / 2
+  const mounted: HTMLElement[] = []
+
+  origBadges.forEach((origEl) => {
+    if (window.getComputedStyle(origEl).position !== "absolute") return
+    const badgeRect = origEl.getBoundingClientRect()
+    if (badgeRect.width <= 0 || badgeRect.height <= 0) return
+
+    const badgeClone = origEl.cloneNode(true) as HTMLElement
+    badgeClone.removeAttribute("id")
+    badgeClone.querySelectorAll<HTMLElement>("[id]").forEach((el) => {
+      el.removeAttribute("id")
+    })
+    badgeClone
+      .querySelectorAll<HTMLElement>("[data-motion-pop-id]")
+      .forEach((el) => {
+        el.remove()
+      })
+    badgeClone.style.opacity = ""
+    badgeClone.style.transform = ""
+    badgeClone.querySelectorAll<HTMLElement>("*").forEach((el) => {
+      el.style.opacity = ""
+      el.style.transform = ""
+    })
+
+    const badgeCenterX = badgeRect.left + badgeRect.width / 2
+    const badgeCenterY = badgeRect.top + badgeRect.height / 2
+    const attachRight = badgeCenterX >= anchorCenterX
+    const attachTop = badgeCenterY <= anchorCenterY
+
+    badgeClone.style.position = "absolute"
+    badgeClone.style.margin = "0"
+    badgeClone.style.pointerEvents = "none"
+    badgeClone.style.width = `${badgeRect.width}px`
+    badgeClone.style.height = `${badgeRect.height}px`
+    badgeClone.style.transformOrigin = "center center"
+    if (attachRight) {
+      badgeClone.style.right = `${anchorRight - badgeRect.right}px`
+      badgeClone.style.left = "auto"
+    } else {
+      badgeClone.style.left = `${badgeRect.left - anchorRect.left}px`
+      badgeClone.style.right = "auto"
+    }
+    if (attachTop) {
+      badgeClone.style.top = `${badgeRect.top - anchorRect.top}px`
+      badgeClone.style.bottom = "auto"
+    } else {
+      badgeClone.style.bottom = `${anchorBottom - badgeRect.bottom}px`
+      badgeClone.style.top = "auto"
+    }
+
+    host.appendChild(badgeClone)
+    mounted.push(badgeClone)
+  })
+
+  return mounted
+}
+
 function applyCollapsedGeometry(
   collapsedEl: HTMLElement,
   anchor: HTMLElement,
@@ -300,6 +373,7 @@ export function MorphSurface({
   const shellRef = useRef<HTMLDivElement>(null)
   const collapsedRef = useRef<HTMLDivElement>(null)
   const cloneHostRef = useRef<HTMLDivElement>(null)
+  const floatingBadgeHostRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const tlRef = useRef<gsap.core.Timeline | null>(null)
   const prevOpenRef = useRef(false)
@@ -312,6 +386,7 @@ export function MorphSurface({
     opacity: string
     pointerEvents: string
   } | null>(null)
+  const suppressAnchorClickCleanupRef = useRef<(() => void) | null>(null)
   const onClosedRef = useRef(onClosed)
   const resolveCollapsedRectRef = useRef(resolveCollapsedRect)
 
@@ -358,9 +433,49 @@ export function MorphSurface({
     anchorOriginalStyleRef.current = null
   }, [])
 
+  const suppressNextClickOnAnchor = useCallback((anchor: HTMLElement | null) => {
+    suppressAnchorClickCleanupRef.current?.()
+    suppressAnchorClickCleanupRef.current = null
+    if (!anchor) return
+
+    let cleaned = false
+    let timer = 0
+    const cleanup = () => {
+      if (cleaned) return
+      cleaned = true
+      window.clearTimeout(timer)
+      document.removeEventListener("click", onClickCapture, true)
+      document.removeEventListener("pointerdown", onNextPointerDownCapture, true)
+      if (suppressAnchorClickCleanupRef.current === cleanup) {
+        suppressAnchorClickCleanupRef.current = null
+      }
+    }
+    const onClickCapture = (event: MouseEvent) => {
+      const target = event.target as Node | null
+      if (target && anchor.contains(target)) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+      }
+      cleanup()
+    }
+    const onNextPointerDownCapture = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (target && anchor.contains(target)) {
+        cleanup()
+      }
+    }
+
+    document.addEventListener("click", onClickCapture, true)
+    document.addEventListener("pointerdown", onNextPointerDownCapture, true)
+    timer = window.setTimeout(cleanup, 450)
+    suppressAnchorClickCleanupRef.current = cleanup
+  }, [])
+
   useEffect(() => {
     return () => {
       tlRef.current?.kill()
+      suppressAnchorClickCleanupRef.current?.()
+      suppressAnchorClickCleanupRef.current = null
       restoreAnchor(true)
     }
   }, [restoreAnchor])
@@ -478,11 +593,12 @@ export function MorphSurface({
       }
       const selectPopup = document.querySelector('[data-slot="select-content"]')
       if (selectPopup?.contains(target)) return
+      suppressNextClickOnAnchor(activeAnchorRef.current)
       onOpenChangeRef.current(false)
     }
     document.addEventListener("pointerdown", onPointerDown)
     return () => document.removeEventListener("pointerdown", onPointerDown)
-  }, [open, hasBackdrop])
+  }, [open, hasBackdrop, suppressNextClickOnAnchor])
 
   useEffect(() => {
     const shell = shellRef.current
@@ -631,6 +747,7 @@ export function MorphSurface({
       }
 
       if (reduceMotion) {
+        floatingBadgeHostRef.current?.replaceChildren()
         if (backdropEl) gsap.set(backdropEl, { opacity: 1 })
         if (collapsedRef.current) gsap.set(collapsedRef.current, { opacity: 0 })
         if (shadowCollapsed) gsap.set(shadowCollapsed, { opacity: 0 })
@@ -698,6 +815,7 @@ export function MorphSurface({
             })
           }
           gsap.set(content, { width: "100%" })
+          floatingBadgeHostRef.current?.replaceChildren()
         },
       })
       tlRef.current = tl
@@ -733,9 +851,15 @@ export function MorphSurface({
 
         const collapsedEl = collapsedRef.current
         const cloneHost = cloneHostRef.current
+        const badgeHost = floatingBadgeHostRef.current
         if (!hasCustomCollapsed && cloneHost) {
           cloneHost.replaceChildren(createAnchorSnapshot(anchor))
         }
+        const floatingBadges = badgeHost
+          ? useInterruptedRect
+            ? Array.from(badgeHost.children) as HTMLElement[]
+            : mountFloatingBadges(anchor, badgeHost, startRect)
+          : []
 
         if (backdropEl) gsap.set(backdropEl, { opacity: 0 })
         if (shadowCollapsed) {
@@ -787,6 +911,42 @@ export function MorphSurface({
                 scale: 0.93,
                 y: dy >= 0 ? -4 : 4,
                 duration: 0.13,
+                ease: "power2.out",
+                force3D: true,
+              },
+              0
+            )
+          }
+        }
+
+        if (floatingBadges.length > 0) {
+          if (useInterruptedRect) {
+            tl.to(
+              floatingBadges,
+              {
+                opacity: 0,
+                scale: 0.42,
+                duration: 0.11,
+                ease: "power2.out",
+                force3D: true,
+              },
+              0
+            )
+          } else {
+            gsap.set(floatingBadges, {
+              opacity: 1,
+              scale: 1,
+              x: 0,
+              y: 0,
+              force3D: true,
+            })
+            tl.to(
+              floatingBadges,
+              {
+                opacity: 0,
+                scale: 0.42,
+                y: dy >= 0 ? -3 : 3,
+                duration: 0.16,
                 ease: "power2.out",
                 force3D: true,
               },
@@ -999,6 +1159,7 @@ export function MorphSurface({
           )
         }
       } else {
+        floatingBadgeHostRef.current?.replaceChildren()
         if (backdropEl) gsap.set(backdropEl, { opacity: 0 })
         if (shadowCollapsed) gsap.set(shadowCollapsed, { opacity: 0 })
         if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 0 })
@@ -1054,10 +1215,6 @@ export function MorphSurface({
     } else {
       isClosingRef.current = true
       const prevAnchor = activeAnchorRef.current
-      if (prevAnchor && prevAnchor.isConnected) {
-        const saved = anchorOriginalStyleRef.current
-        prevAnchor.style.pointerEvents = saved?.pointerEvents || ""
-      }
       const retargeted = Boolean(anchorEl && anchorEl !== prevAnchor)
       if (retargeted) {
         const oldAnchor = prevAnchor
@@ -1085,6 +1242,7 @@ export function MorphSurface({
       const anchor = isUsableAnchor(candidate) ? candidate : null
 
       if (reduceMotion) {
+        floatingBadgeHostRef.current?.replaceChildren()
         restoreAnchor(true)
         tlRef.current = gsap.timeline({
           onComplete: () => {
@@ -1121,6 +1279,7 @@ export function MorphSurface({
       const tl = gsap.timeline({
         onComplete: () => {
           isClosingRef.current = false
+          floatingBadgeHostRef.current?.replaceChildren()
           restoreAnchor(true)
           if (retargeted && anchor) {
             gsap.set(anchor, { clearProps: "transform" })
@@ -1213,6 +1372,10 @@ export function MorphSurface({
           if (!hasCustomCollapsed && cloneHostRef.current) {
             cloneHostRef.current.replaceChildren(createAnchorSnapshot(anchor))
           }
+          const badgeHost = floatingBadgeHostRef.current
+          const floatingBadges = badgeHost
+            ? mountFloatingBadges(anchor, badgeHost, endRect)
+            : []
           tl.to(
             frame,
             {
@@ -1289,7 +1452,24 @@ export function MorphSurface({
               0.12
             )
           }
+
+          if (floatingBadges.length > 0) {
+            tl.fromTo(
+              floatingBadges,
+              { opacity: 0, scale: 0.35, y: 4 },
+              {
+                opacity: 1,
+                scale: 1,
+                y: 0,
+                duration: 0.3,
+                ease: "back.out(2.0)",
+                force3D: true,
+              },
+              0.24
+            )
+          }
         } else if (retargeted) {
+          floatingBadgeHostRef.current?.replaceChildren()
           if (cloneHostRef.current) {
             cloneHostRef.current.replaceChildren()
           }
@@ -1336,6 +1516,10 @@ export function MorphSurface({
           if (!hasCustomCollapsed && cloneHostRef.current) {
             cloneHostRef.current.replaceChildren(createAnchorSnapshot(anchor))
           }
+          const badgeHost = floatingBadgeHostRef.current
+          const floatingBadges = badgeHost
+            ? mountFloatingBadges(anchor, badgeHost, endRect)
+            : []
           const dx = endRect.left - currentRect.left
           const dist = Math.hypot(dx, dy)
           const overshootPx = Math.min(11, Math.max(8, dist * 0.03))
@@ -1411,8 +1595,26 @@ export function MorphSurface({
               0.12
             )
           }
+
+          if (floatingBadges.length > 0) {
+            tl.fromTo(
+              floatingBadges,
+              { opacity: 0, scale: 0.35, x: -ux * 3, y: -uy * 3 },
+              {
+                opacity: 1,
+                scale: 1,
+                x: 0,
+                y: 0,
+                duration: 0.3,
+                ease: "back.out(2.0)",
+                force3D: true,
+              },
+              0.24
+            )
+          }
         }
       } else {
+        floatingBadgeHostRef.current?.replaceChildren()
         tl.to(
           content,
           {
@@ -1485,6 +1687,7 @@ export function MorphSurface({
           data-slot="morph-surface-backdrop"
           onPointerDown={(e) => {
             if (e.target === e.currentTarget) {
+              suppressNextClickOnAnchor(activeAnchorRef.current)
               onOpenChange(false)
             }
           }}
@@ -1579,6 +1782,11 @@ export function MorphSurface({
             className="glass-rim-overlay pointer-events-none absolute inset-0 z-20 rounded-[inherit]"
           />
         )}
+        <div
+          ref={floatingBadgeHostRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-30"
+        />
       </div>
     </div>,
     document.body
