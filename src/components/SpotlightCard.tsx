@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useInsertionEffect, useRef } from 'react';
 import { cn } from 'cn';
 
 export type SpotlightShape = 'circle' | 'beam';
@@ -346,14 +346,20 @@ const SpotlightCard = ({
     };
   }, []);
 
-  const assignRootRef = (node: HTMLDivElement | null) => {
+  const forwardedRef = useRef(ref);
+  useInsertionEffect(() => {
+    forwardedRef.current = ref;
+  });
+
+  const assignRootRef = useCallback((node: HTMLDivElement | null) => {
     rootRef.current = node;
-    if (typeof ref === 'function') {
-      ref(node);
-    } else if (ref && typeof ref === 'object') {
-      ref.current = node;
+    const target = forwardedRef.current;
+    if (typeof target === 'function') {
+      target(node);
+    } else if (target && typeof target === 'object') {
+      target.current = node;
     }
-  };
+  }, []);
 
   return (
     <div

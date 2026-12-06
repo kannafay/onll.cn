@@ -363,7 +363,26 @@ const SWITCH_SPRING = {
   mass: 0.72,
 }
 
+const CARD_EXIT_VARIANT = {
+  opacity: 0,
+  scale: 0.86,
+  transition: {
+    duration: 0.13,
+    ease: [0.32, 0, 0.67, 0] as const,
+  },
+}
+
+const CARD_LAYOUT_TRANSITION = {
+  layout: {
+    type: "spring" as const,
+    stiffness: 330,
+    damping: 22,
+    mass: 0.88,
+  },
+}
+
 function SortableBookmarkCard({
+  ref,
   item,
   index,
   enterBaseDelay,
@@ -378,6 +397,7 @@ function SortableBookmarkCard({
   onEditBookmark,
   onDeleteBookmark,
 }: {
+  ref?: React.Ref<HTMLDivElement>
   item: BookmarkItem
   index: number
   enterBaseDelay: number
@@ -403,7 +423,13 @@ function SortableBookmarkCard({
 
   const isDark = themeMode === "dark"
   const hostname = getHostname(item.url)
-  const enterDelay = enterBaseDelay + Math.min(index, 11) * 0.018
+  const [mountMotion] = useState(() => ({
+    mountedDuringIntro: !cardMotionArmed,
+    enterDelay: enterBaseDelay + Math.min(index, 11) * 0.018,
+    opacityDelay: enterBaseDelay + Math.min(index, 11) * 0.015,
+  }))
+  const skipEnterDelay =
+    mountMotion.mountedDuringIntro || isDragging || disableLayoutAnim
   const jiggleClass =
     cardEditMode && !isDragging
       ? index % 2 === 0
@@ -414,15 +440,9 @@ function SortableBookmarkCard({
 
   return (
     <motion.div
+      ref={ref}
       layout={disableLayoutAnim ? false : "position"}
-      transition={{
-        layout: {
-          type: "spring",
-          stiffness: 330,
-          damping: 22,
-          mass: 0.88,
-        },
-      }}
+      transition={CARD_LAYOUT_TRANSITION}
     >
       <div
         ref={setNodeRef}
@@ -446,133 +466,130 @@ function SortableBookmarkCard({
               : undefined
           }
         >
-          <MotionSpotlightCard
-            data-intro="bm-card"
-            data-bm-card-id={item.id}
-            data-editing={cardEditMode ? "true" : undefined}
-            theme={themeMode}
-            spotlightColor={spotlightColor}
-            intensity={isDark ? 0.14 : 0.42}
-            borderGlow={isDark ? 0.52 : 0.65}
-            spotlightSize={220}
-            softness={0.85}
-            proximity={56}
-            initial={cardMotionArmed ? { opacity: 0, scale: 0.84, y: 10 } : false}
-            animate={
-              cardMotionArmed
-                ? {
-                    opacity: isDragging ? 0.3 : 1,
-                    scale: 1,
-                    y: 0,
-                    transition: {
-                      scale: {
-                        type: "spring",
-                        stiffness: 420,
-                        damping: 20,
-                        mass: 0.78,
-                        delay: enterDelay,
-                      },
-                      y: {
-                        type: "spring",
-                        stiffness: 380,
-                        damping: 22,
-                        mass: 0.82,
-                        delay: enterDelay,
-                      },
-                      opacity: {
-                        duration: isDragging ? 0.12 : 0.18,
-                        ease: [0.22, 1, 0.36, 1],
-                        delay: isDragging
-                          ? 0
-                          : enterBaseDelay + Math.min(index, 11) * 0.015,
-                      },
-                    },
-                  }
-                : undefined
-            }
-            exit={
-              cardMotionArmed
-                ? {
-                    opacity: 0,
-                    scale: 0.86,
-                    transition: {
-                      duration: 0.13,
-                      ease: [0.32, 0, 0.67, 0],
-                    },
-                  }
-                : undefined
-            }
-            whileHover={
-              cardMotionArmed && !cardEditMode && !isDragging
-                ? { y: -2, transition: { duration: 0.18, ease: "easeOut" } }
-                : undefined
-            }
-            whileTap={
-              cardMotionArmed && !cardEditMode && !isDragging
-                ? { scale: 0.988, transition: { duration: 0.12 } }
-                : undefined
-            }
+          <div
             className={cn(
-              "group/card h-full rounded-2xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%] sm:rounded-xl",
-              cardEditMode && (isDragging ? "cursor-grabbing" : "cursor-grab")
+              "h-full transition-transform duration-200 ease-out",
+              !cardEditMode &&
+                !isDragging &&
+                "hover:-translate-y-0.5 active:scale-[0.988]"
             )}
-            style={
-              {
-                "--spotlight-card-surface": "var(--glass-card-surface)",
-                "--spotlight-card-border": cardEditMode
-                  ? isDark
-                    ? "color-mix(in srgb, var(--ring) 32%, var(--glass-card-border))"
-                    : "color-mix(in srgb, var(--ring) 28%, var(--glass-card-border))"
-                  : "var(--glass-card-border)",
-                "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-                "--spotlight-card-shadow": "var(--glass-card-shadow)",
-              } as React.CSSProperties
-            }
           >
-            <a
-              href={item.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              draggable={false}
-              onClick={(e) => {
-                if (cardEditMode || shouldBlockLinkClick()) {
-                  e.preventDefault()
-                }
-              }}
+            <MotionSpotlightCard
+              data-intro="bm-card"
+              data-bm-card-id={item.id}
+              data-editing={cardEditMode ? "true" : undefined}
+              theme={themeMode}
+              spotlightColor={spotlightColor}
+              intensity={isDark ? 0.14 : 0.42}
+              borderGlow={isDark ? 0.52 : 0.65}
+              spotlightSize={220}
+              softness={0.85}
+              proximity={56}
+              initial={
+                cardMotionArmed ? { opacity: 0, scale: 0.84, y: 10 } : false
+              }
+              animate={
+                cardMotionArmed
+                  ? {
+                      opacity: isDragging ? 0.3 : 1,
+                      scale: 1,
+                      y: 0,
+                      transition: skipEnterDelay
+                        ? {
+                            scale: { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
+                            y: { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
+                            opacity: {
+                              duration: isDragging ? 0.12 : 0.14,
+                              ease: [0.22, 1, 0.36, 1],
+                            },
+                          }
+                        : {
+                            scale: {
+                              type: "spring",
+                              stiffness: 420,
+                              damping: 20,
+                              mass: 0.78,
+                              delay: mountMotion.enterDelay,
+                            },
+                            y: {
+                              type: "spring",
+                              stiffness: 380,
+                              damping: 22,
+                              mass: 0.82,
+                              delay: mountMotion.enterDelay,
+                            },
+                            opacity: {
+                              duration: 0.18,
+                              ease: [0.22, 1, 0.36, 1],
+                              delay: mountMotion.opacityDelay,
+                            },
+                          },
+                    }
+                  : undefined
+              }
+              exit={CARD_EXIT_VARIANT}
               className={cn(
-                "flex h-full flex-col items-center justify-center gap-1.5 px-1.5 py-2.5 text-center select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:flex-row sm:justify-start sm:gap-3.5 sm:px-3.5 sm:py-3.5 sm:text-left",
-                cardEditMode && "cursor-grab active:cursor-grabbing"
+                "group/card h-full rounded-2xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%] sm:rounded-xl",
+                cardEditMode && (isDragging ? "cursor-grabbing" : "cursor-grab")
               )}
+              style={
+                {
+                  "--spotlight-card-surface": "var(--glass-card-surface)",
+                  "--spotlight-card-border": cardEditMode
+                    ? isDark
+                      ? "color-mix(in srgb, var(--ring) 32%, var(--glass-card-border))"
+                      : "color-mix(in srgb, var(--ring) 28%, var(--glass-card-border))"
+                    : "var(--glass-card-border)",
+                  "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+                  "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+                  "--spotlight-card-shadow": "var(--glass-card-shadow)",
+                } as React.CSSProperties
+              }
             >
-              <SiteFavicon
-                url={item.url}
-                title={item.title}
-                icon={item.icon}
-                iconColor={item.iconColor}
-              />
-              <div className="flex w-full min-w-0 flex-col items-center sm:h-9 sm:w-auto sm:flex-1 sm:items-stretch sm:justify-between">
-                <div className="flex max-w-full min-w-0 items-center justify-center gap-1 sm:justify-start">
-                  <TruncatedText
-                    text={item.title}
-                    side="top"
-                    className="text-[11px] leading-[15px] font-medium text-foreground sm:text-[13.5px] sm:leading-[18px]"
-                  />
-                  {!cardEditMode && (
-                    <ArrowUpRightIcon className="hidden size-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-150 group-hover/card:translate-x-0.5 group-hover/card:-translate-y-0.5 group-hover/card:opacity-80 sm:block" />
-                  )}
-                </div>
-                <TruncatedText
-                  text={item.description?.trim() || hostname}
-                  side="bottom"
-                  className="hidden text-xs leading-[16px] text-muted-foreground/85 sm:block"
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                draggable={false}
+                onClick={(e) => {
+                  if (cardEditMode || shouldBlockLinkClick()) {
+                    e.preventDefault()
+                  }
+                }}
+                className={cn(
+                  "flex h-full flex-col items-center justify-center gap-1.5 px-1.5 py-2.5 text-center select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:flex-row sm:justify-start sm:gap-3.5 sm:px-3.5 sm:py-3.5 sm:text-left",
+                  cardEditMode && "cursor-grab active:cursor-grabbing"
+                )}
+              >
+                <SiteFavicon
+                  url={item.url}
+                  title={item.title}
+                  icon={item.icon}
+                  iconColor={item.iconColor}
                 />
-              </div>
-              {activeGroupId === "all" && groupLabel && (
-                <span className="sr-only">{groupLabel}</span>
-              )}
-            </a>
-          </MotionSpotlightCard>
+                <div className="flex w-full min-w-0 flex-col items-center sm:h-9 sm:w-auto sm:flex-1 sm:items-stretch sm:justify-between">
+                  <div className="flex max-w-full min-w-0 items-center justify-center gap-1 sm:justify-start">
+                    <TruncatedText
+                      text={item.title}
+                      side="top"
+                      className="text-[11px] leading-[15px] font-medium text-foreground sm:text-[13.5px] sm:leading-[18px]"
+                    />
+                    {!cardEditMode && (
+                      <ArrowUpRightIcon className="hidden size-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-150 group-hover/card:translate-x-0.5 group-hover/card:-translate-y-0.5 group-hover/card:opacity-80 sm:block" />
+                    )}
+                  </div>
+                  <TruncatedText
+                    text={item.description?.trim() || hostname}
+                    side="bottom"
+                    className="hidden text-xs leading-[16px] text-muted-foreground/85 sm:block"
+                  />
+                </div>
+                {activeGroupId === "all" && groupLabel && (
+                  <span className="sr-only">{groupLabel}</span>
+                )}
+              </a>
+            </MotionSpotlightCard>
+          </div>
 
           <AnimatePresence>
             {cardEditMode && !isDragging && (

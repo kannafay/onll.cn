@@ -245,6 +245,7 @@ export function App() {
     )
   })
   const [introDone, setIntroDone] = useState<boolean>(() => !playOpeningIntro)
+  const introTlRef = useRef<gsap.core.Timeline | null>(null)
   const appRootRef = useRef<HTMLDivElement>(null)
   const themeRef = useRef<ThemeSettings>(theme)
   const themeSwitchTokenRef = useRef(0)
@@ -537,6 +538,7 @@ export function App() {
       const tl = gsap.timeline({
         defaults: { ease: "power3.out", force3D: false },
         onComplete: () => {
+          introTlRef.current = null
           root.setAttribute("data-intro-phase", "done")
           gsap.set("[data-intro]", {
             clearProps: "opacity,transform,clipPath",
@@ -545,6 +547,7 @@ export function App() {
           setIntroDone(true)
         },
       })
+      introTlRef.current = tl
 
       tl.fromTo(
         '[data-intro="bg-stage"]',
@@ -749,6 +752,34 @@ export function App() {
   }, [])
 
   const pendingTodoCount = todos.filter((item) => !item.done).length
+
+  const finishOpeningIntro = useCallback(() => {
+    const tl = introTlRef.current
+    if (tl) {
+      introTlRef.current = null
+      tl.progress(1)
+      return
+    }
+    const root = appRootRef.current
+    if (root && root.getAttribute("data-intro-phase") !== "done") {
+      root.setAttribute("data-intro-phase", "done")
+      gsap.set("[data-intro]", {
+        clearProps: "opacity,transform,clipPath",
+      })
+      gsap.set("[data-intro-wake]", { opacity: 0 })
+      setIntroDone(true)
+    }
+  }, [])
+
+  const handleSelectGroup = useCallback(
+    (nextGroupId: string) => {
+      if (!introDone) {
+        finishOpeningIntro()
+      }
+      setActiveGroupId(nextGroupId)
+    },
+    [introDone, finishOpeningIntro]
+  )
 
   const handleOpenCreateBookmark = useCallback(
     (groupId?: string, anchorEl?: HTMLElement | null) => {
@@ -1501,7 +1532,7 @@ export function App() {
             themeMode={theme.mode}
             spotlightColor={activePreset.spotlight}
             introDone={introDone}
-            onSelectGroup={setActiveGroupId}
+            onSelectGroup={handleSelectGroup}
             onCreateGroup={handleOpenCreateGroup}
             onEditGroup={handleOpenEditGroup}
             onDeleteGroup={handleDeleteGroup}
