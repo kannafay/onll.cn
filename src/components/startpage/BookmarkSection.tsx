@@ -345,6 +345,7 @@ const MotionSpotlightCard = motion.create(SpotlightCard)
 
 const LONG_PRESS_MS = 420
 const LONG_PRESS_MOVE_TOLERANCE = 8
+const CARD_EXIT_HOLD_MS = 150
 
 const BADGE_SPRING = {
   type: "spring" as const,
@@ -694,6 +695,11 @@ export function BookmarkSection({
   const gridInnerRef = useRef<HTMLDivElement>(null)
   const hasTabScrolledInitRef = useRef(false)
   const lastGridHeightRef = useRef<number>(0)
+  const gridHeightLockRef = useRef<number | null>(null)
+  const gridTransitionTimerRef = useRef<number | null>(null)
+  const gridTransitionTweenRef = useRef<gsap.core.Tween | null>(null)
+  const gridScrollCleanupRef = useRef<(() => void) | null>(null)
+  const gridRafClampRef = useRef<number>(0)
   const lastCardDragEndAtRef = useRef<number>(0)
   const lastLongPressEnterAtRef = useRef<number>(0)
   const suppressLayoutTimerRef = useRef<number | null>(null)
@@ -728,13 +734,44 @@ export function BookmarkSection({
     })
   )
 
+  const cancelGridHeightTransition = useCallback(() => {
+    if (gridTransitionTimerRef.current !== null) {
+      window.clearTimeout(gridTransitionTimerRef.current)
+      gridTransitionTimerRef.current = null
+    }
+    if (gridTransitionTweenRef.current) {
+      gridTransitionTweenRef.current.kill()
+      gridTransitionTweenRef.current = null
+    }
+    if (gridScrollCleanupRef.current) {
+      gridScrollCleanupRef.current()
+      gridScrollCleanupRef.current = null
+    }
+    if (gridRafClampRef.current) {
+      window.cancelAnimationFrame(gridRafClampRef.current)
+      gridRafClampRef.current = 0
+    }
+  }, [])
+
+  const lockGridHeightBeforeChange = useCallback(() => {
+    const outer = gridOuterRef.current
+    if (!outer) return
+    cancelGridHeightTransition()
+    const currentHeight = Math.ceil(outer.getBoundingClientRect().height)
+    if (currentHeight > 0) {
+      outer.style.height = `${currentHeight}px`
+      gridHeightLockRef.current = currentHeight
+    }
+  }, [cancelGridHeightTransition])
+
   useEffect(() => {
     return () => {
+      cancelGridHeightTransition()
       if (suppressLayoutTimerRef.current !== null) {
         window.clearTimeout(suppressLayoutTimerRef.current)
       }
     }
-  }, [])
+  }, [cancelGridHeightTransition])
 
   useEffect(() => {
     if (!cardEditMode) return
@@ -881,6 +918,7 @@ export function BookmarkSection({
       : bookmarks.filter((item) => item.groupId === activeGroupId)
 
   const groupNameMap = new Map(groups.map((g) => [g.id, g.name]))
+  const groupOrderKey = groups.map((g) => g.id).join("|")
 
   const tabs = [
     {
@@ -899,6 +937,7 @@ export function BookmarkSection({
 
   const handleTabSelect = (nextId: string) => {
     if (nextId === activeGroupId) return
+    lockGridHeightBeforeChange()
     setUserInteracted(true)
     const currentIds = new Set(visibleBookmarks.map((b) => b.id))
     const nextList =
@@ -909,6 +948,14 @@ export function BookmarkSection({
     setEnterBaseDelay(hasOverlap ? 0 : 0.145)
     onSelectGroup(nextId)
   }
+
+  const handleDeleteBookmarkCard = useCallback(
+    (bookmark: BookmarkItem) => {
+      lockGridHeightBeforeChange()
+      onDeleteBookmark(bookmark)
+    },
+    [lockGridHeightBeforeChange, onDeleteBookmark]
+  )
 
   const handleGroupDragEnd = useCallback(
     ({ active, over }: DragEndEvent) => {
@@ -921,50 +968,200 @@ export function BookmarkSection({
     [groups, onReorderGroups]
   )
 
+  // Keep baseline grid height synchronized on responsive viewport resizes
+  // whenever no tab/bookmark height transition is actively running.
+  useLayoutEffect(() => {
+    const inner = gridInnerRef.current
+    if (!inner) return
+    const syncBaseline = () => {
+      if (gridHeightLockRef.current !== null) return
+      const nextHeight = Math.ceil(inner.getBoundingClientRect().height)
+      if (nextHeight > 0) {
+        lastGridHeightRef.current = nextHeight
+      }
+    }
+    syncBaseline()
+    const observer = new ResizeObserver(syncBaseline)
+    observer.observe(inner)
+    return () => observer.disconnect()
+  }, [])
+
+  // Coordinate grid height & scrollTop smoothly across tab switches and bookmark
+  // list changes so OverlayScrollbars never clamps scrollTop mid-FLIP and popped
+  // exiting cards never collide with the footer or tab bar.
   useLayoutEffect(() => {
     const outer = gridOuterRef.current
     const inner = gridInnerRef.current
     if (!outer || !inner) return
 
-    const syncHeight = () => {
-      const nextHeight = Math.ceil(inner.getBoundingClientRect().height)
-      const prevHeight = lastGridHeightRef.current
-      if (nextHeight <= 0) return
+    const nextHeight = Math.ceil(inner.getBoundingClientRect().height)
+    const prevLockedHeight = gridHeightLockRef.current
+    const prevHeight = prevLockedHeight ?? lastGridHeightRef.current
 
-      if (prevHeight <= 0) {
-        lastGridHeightRef.current = nextHeight
-        return
-      }
-      if (Math.abs(nextHeight - prevHeight) <= 1) return
-
-      const currentVisualHeight = outer.getBoundingClientRect().height
+    if (nextHeight <= 0) return
+    if (prevHeight <= 0) {
       lastGridHeightRef.current = nextHeight
-
-      const reduceMotion =
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-      if (reduceMotion) {
-        gsap.set(outer, { clearProps: "height" })
-        return
-      }
-
-      gsap.killTweensOf(outer, "height")
-      gsap.fromTo(
-        outer,
-        { height: currentVisualHeight },
-        {
-          height: nextHeight,
-          duration: 0.38,
-          ease: "power3.out",
-          clearProps: "height",
-        }
-      )
+      return
     }
 
-    syncHeight()
-    const observer = new ResizeObserver(syncHeight)
-    observer.observe(inner)
-    return () => observer.disconnect()
-  }, [])
+    const hadLock = prevLockedHeight !== null
+    const heightChanged = Math.abs(nextHeight - prevHeight) > 1
+    if (!hadLock && !heightChanged) return
+
+    cancelGridHeightTransition()
+    lastGridHeightRef.current = nextHeight
+
+    const scrollEl = outer.closest<HTMLElement>(
+      "[data-overlayscrollbars-viewport]"
+    )
+
+    const finishLayout = () => {
+      gridHeightLockRef.current = null
+      outer.style.height = ""
+      if (scrollEl) {
+        const clampScroll = () => {
+          const maxScroll = Math.max(
+            0,
+            scrollEl.scrollHeight - scrollEl.clientHeight
+          )
+          if (scrollEl.scrollTop > maxScroll) {
+            scrollEl.scrollTop = maxScroll
+          }
+        }
+        clampScroll()
+        gridRafClampRef.current = window.requestAnimationFrame(() => {
+          gridRafClampRef.current = 0
+          clampScroll()
+        })
+      }
+    }
+
+    const reduceMotion =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+
+    if (reduceMotion) {
+      finishLayout()
+      return
+    }
+
+    const isShrinking = nextHeight < prevHeight - 1
+
+    // Same height (e.g. switching between two 8-card groups): keep height locked
+    // briefly while popped exiting cards fade out, then release cleanly to auto.
+    if (!heightChanged) {
+      outer.style.height = `${prevHeight}px`
+      gridHeightLockRef.current = prevHeight
+      gridTransitionTimerRef.current = window.setTimeout(() => {
+        gridTransitionTimerRef.current = null
+        finishLayout()
+      }, CARD_EXIT_HOLD_MS)
+      return
+    }
+
+    const animateHeightAndScroll = () => {
+      const fromHeight = prevHeight
+      let effectiveToHeight = nextHeight
+      const fromScroll = scrollEl ? scrollEl.scrollTop : 0
+      let toScroll = fromScroll
+      let userInterruptedScroll = false
+
+      if (scrollEl && isShrinking) {
+        const currentScrollHeight = scrollEl.scrollHeight
+        const clientHeight = scrollEl.clientHeight
+        const hasVerticalOverflow = currentScrollHeight > clientHeight + 1
+        if (hasVerticalOverflow) {
+          // Since scrollHeight > clientHeight, min-h-svh is not binding and
+          // nonGridHeight is exact to the pixel.
+          const nonGridHeight = Math.max(0, currentScrollHeight - fromHeight)
+          const minFloorHeight = Math.max(0, clientHeight - nonGridHeight)
+          effectiveToHeight = Math.max(nextHeight, minFloorHeight)
+          const projectedScrollHeight = Math.max(
+            clientHeight,
+            nonGridHeight + effectiveToHeight
+          )
+          const targetMaxScroll = Math.max(
+            0,
+            projectedScrollHeight - clientHeight
+          )
+          toScroll = Math.min(fromScroll, targetMaxScroll)
+        } else {
+          // Page already fits completely inside viewport: no visible footer or
+          // scroll shift occurs when releasing outer height.
+          finishLayout()
+          return
+        }
+
+        if (Math.abs(fromScroll - toScroll) > 0.5) {
+          const onUserScrollIntent = () => {
+            userInterruptedScroll = true
+          }
+          scrollEl.addEventListener("wheel", onUserScrollIntent, {
+            passive: true,
+          })
+          scrollEl.addEventListener("touchstart", onUserScrollIntent, {
+            passive: true,
+          })
+          scrollEl.addEventListener("pointerdown", onUserScrollIntent, {
+            passive: true,
+          })
+          gridScrollCleanupRef.current = () => {
+            scrollEl.removeEventListener("wheel", onUserScrollIntent)
+            scrollEl.removeEventListener("touchstart", onUserScrollIntent)
+            scrollEl.removeEventListener("pointerdown", onUserScrollIntent)
+          }
+        }
+      }
+
+      if (
+        Math.abs(effectiveToHeight - fromHeight) <= 1 &&
+        Math.abs(fromScroll - toScroll) <= 0.5
+      ) {
+        finishLayout()
+        return
+      }
+
+      const state = { p: 0 }
+      gridTransitionTweenRef.current = gsap.to(state, {
+        p: 1,
+        duration: isShrinking ? 0.42 : 0.36,
+        ease: "power3.out",
+        onUpdate: () => {
+          const p = state.p
+          if (scrollEl && !userInterruptedScroll && fromScroll !== toScroll) {
+            scrollEl.scrollTop = fromScroll + (toScroll - fromScroll) * p
+          }
+          const h = fromHeight + (effectiveToHeight - fromHeight) * p
+          outer.style.height = `${h}px`
+          gridHeightLockRef.current = h
+        },
+        onComplete: () => {
+          gridTransitionTweenRef.current = null
+          if (gridScrollCleanupRef.current) {
+            gridScrollCleanupRef.current()
+            gridScrollCleanupRef.current = null
+          }
+          if (scrollEl && !userInterruptedScroll && fromScroll !== toScroll) {
+            scrollEl.scrollTop = toScroll
+          }
+          finishLayout()
+        },
+      })
+    }
+
+    outer.style.height = `${prevHeight}px`
+    gridHeightLockRef.current = prevHeight
+
+    if (isShrinking) {
+      // Wait for CARD_EXIT_VARIANT (130ms) to finish unmounting popped absolute
+      // cards before collapsing outer height & gliding scrollTop upward.
+      gridTransitionTimerRef.current = window.setTimeout(() => {
+        gridTransitionTimerRef.current = null
+        animateHeightAndScroll()
+      }, CARD_EXIT_HOLD_MS)
+    } else {
+      animateHeightAndScroll()
+    }
+  }, [activeGroupId, visibleBookmarks.length, cancelGridHeightTransition])
 
   return (
     <section
@@ -1020,6 +1217,7 @@ export function BookmarkSection({
                   <motion.div
                     key={tab.id}
                     layout="position"
+                    layoutDependency={groupOrderKey}
                     transition={{ type: "spring", stiffness: 460, damping: 36 }}
                     className="relative flex shrink-0 items-center"
                   >
@@ -1497,7 +1695,7 @@ export function BookmarkSection({
                       }
                       shouldBlockLinkClick={shouldBlockCardLinkClick}
                       onEditBookmark={onEditBookmark}
-                      onDeleteBookmark={onDeleteBookmark}
+                      onDeleteBookmark={handleDeleteBookmarkCard}
                     />
                   ))}
                 </AnimatePresence>

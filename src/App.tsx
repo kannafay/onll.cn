@@ -86,6 +86,19 @@ const SCROLLBAR_OPTIONS = {
   },
 }
 
+const SCROLLBAR_EVENTS = {
+  updated(instance: {
+    elements: () => { viewport: HTMLElement }
+    state: () => { hasOverflow: { x: boolean; y: boolean } }
+  }) {
+    const { viewport } = instance.elements()
+    const { hasOverflow } = instance.state()
+    if (!hasOverflow.y && viewport.scrollTop !== 0) {
+      viewport.scrollTop = 0
+    }
+  },
+}
+
 const BACKGROUND_INTENSITY_CONFIG: Record<
   AuroraIntensity,
   {
@@ -1559,6 +1572,7 @@ export function App() {
 
           <OverlayScrollbarsComponent
             options={SCROLLBAR_OPTIONS}
+            events={SCROLLBAR_EVENTS}
             className="relative z-10 h-svh w-full"
           >
             <div className="flex min-h-svh flex-col overflow-x-clip">
@@ -1670,7 +1684,7 @@ export function App() {
           </div>
           </nav>
 
-          <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-7 px-5 pt-[7.5vh] pb-8 sm:gap-11 sm:px-6 sm:pt-[9vh] sm:pb-10">
+          <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-7 px-5 pt-[clamp(76px,11vh,118px)] pb-8 sm:gap-11 sm:px-6 sm:pt-[clamp(96px,14vh,176px)] sm:pb-10">
             <div className="flex flex-col items-center gap-5 sm:gap-6">
             <ClockHero
               showSeconds={theme.showSeconds}
