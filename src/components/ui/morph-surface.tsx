@@ -1487,6 +1487,7 @@ export function MorphSurface({
         data-slot="morph-surface-shell"
         className={cn(
           "pointer-events-auto fixed top-0 left-0 z-10 outline-none",
+          !isTransparentAnchor && "backdrop-blur-[24px] backdrop-saturate-[168%]",
           !open && "pointer-events-none"
         )}
       >
@@ -1520,7 +1521,7 @@ export function MorphSurface({
             "no-scrollbar relative size-full overflow-clip rounded-[inherit] text-popover-foreground",
             isTransparentAnchor
               ? "border border-transparent bg-transparent"
-              : "border border-[var(--glass-border-outer)] bg-[var(--glass-bg-strong)] [background-image:var(--glass-surface-sheen)] backdrop-blur-[24px] backdrop-saturate-[168%]",
+              : "border border-[var(--glass-border-outer)] bg-[var(--glass-bg-strong)] [background-image:var(--glass-surface-sheen)]",
             shellClassName
           )}
         >

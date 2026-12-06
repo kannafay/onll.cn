@@ -1866,19 +1866,16 @@ export function WeatherPill({
                                 opacity: 0,
                                 y: -6,
                                 scale: 0.97,
-                                filter: "blur(4px)",
                               }}
                               animate={{
                                 opacity: 1,
                                 y: 0,
                                 scale: 1,
-                                filter: "blur(0px)",
                               }}
                               exit={{
                                 opacity: 0,
                                 y: -6,
                                 scale: 0.97,
-                                filter: "blur(4px)",
                               }}
                               transition={{
                                 duration: 0.18,
