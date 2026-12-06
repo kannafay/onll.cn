@@ -244,6 +244,7 @@ export function App() {
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
     )
   })
+  const [introDone, setIntroDone] = useState<boolean>(() => !playOpeningIntro)
   const appRootRef = useRef<HTMLDivElement>(null)
   const themeRef = useRef<ThemeSettings>(theme)
   const themeSwitchTokenRef = useRef(0)
@@ -541,6 +542,7 @@ export function App() {
             clearProps: "opacity,transform,clipPath",
           })
           gsap.set("[data-intro-wake]", { opacity: 0 })
+          setIntroDone(true)
         },
       })
 
@@ -686,7 +688,7 @@ export function App() {
       )
       if (cards.length > 0) {
         const cols =
-          window.innerWidth >= 1024 ? 4 : window.innerWidth >= 640 ? 3 : 2
+          window.innerWidth >= 1024 || window.innerWidth < 640 ? 4 : 3
         const rows = new Map<number, HTMLElement[]>()
         cards.forEach((card, index) => {
           const row = Math.floor(index / cols)
@@ -1498,6 +1500,7 @@ export function App() {
             activeGroupId={activeGroupId}
             themeMode={theme.mode}
             spotlightColor={activePreset.spotlight}
+            introDone={introDone}
             onSelectGroup={setActiveGroupId}
             onCreateGroup={handleOpenCreateGroup}
             onEditGroup={handleOpenEditGroup}

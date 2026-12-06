@@ -86,6 +86,7 @@ interface BookmarkSectionProps {
   activeGroupId: string
   themeMode: ThemeMode
   spotlightColor: string
+  introDone?: boolean
   onSelectGroup: (groupId: string) => void
   onCreateGroup: (anchorEl?: HTMLElement | null) => void
   onEditGroup: (group: BookmarkGroup, anchorEl?: HTMLElement | null) => void
@@ -371,6 +372,7 @@ function SortableBookmarkCard({
   themeMode,
   spotlightColor,
   cardEditMode,
+  cardMotionArmed,
   disableLayoutAnim,
   shouldBlockLinkClick,
   onEditBookmark,
@@ -384,6 +386,7 @@ function SortableBookmarkCard({
   themeMode: ThemeMode
   spotlightColor: string
   cardEditMode: boolean
+  cardMotionArmed: boolean
   disableLayoutAnim: boolean
   shouldBlockLinkClick: () => boolean
   onEditBookmark: (bookmark: BookmarkItem, anchorEl?: HTMLElement | null) => void
@@ -454,50 +457,58 @@ function SortableBookmarkCard({
             spotlightSize={220}
             softness={0.85}
             proximity={56}
-            initial={{ opacity: 0, scale: 0.84, y: 10 }}
-            animate={{
-              opacity: isDragging ? 0.3 : 1,
-              scale: 1,
-              y: 0,
-              transition: {
-                scale: {
-                  type: "spring",
-                  stiffness: 420,
-                  damping: 20,
-                  mass: 0.78,
-                  delay: enterDelay,
-                },
-                y: {
-                  type: "spring",
-                  stiffness: 380,
-                  damping: 22,
-                  mass: 0.82,
-                  delay: enterDelay,
-                },
-                opacity: {
-                  duration: isDragging ? 0.12 : 0.18,
-                  ease: [0.22, 1, 0.36, 1],
-                  delay: isDragging
-                    ? 0
-                    : enterBaseDelay + Math.min(index, 11) * 0.015,
-                },
-              },
-            }}
-            exit={{
-              opacity: 0,
-              scale: 0.86,
-              transition: {
-                duration: 0.13,
-                ease: [0.32, 0, 0.67, 0],
-              },
-            }}
+            initial={cardMotionArmed ? { opacity: 0, scale: 0.84, y: 10 } : false}
+            animate={
+              cardMotionArmed
+                ? {
+                    opacity: isDragging ? 0.3 : 1,
+                    scale: 1,
+                    y: 0,
+                    transition: {
+                      scale: {
+                        type: "spring",
+                        stiffness: 420,
+                        damping: 20,
+                        mass: 0.78,
+                        delay: enterDelay,
+                      },
+                      y: {
+                        type: "spring",
+                        stiffness: 380,
+                        damping: 22,
+                        mass: 0.82,
+                        delay: enterDelay,
+                      },
+                      opacity: {
+                        duration: isDragging ? 0.12 : 0.18,
+                        ease: [0.22, 1, 0.36, 1],
+                        delay: isDragging
+                          ? 0
+                          : enterBaseDelay + Math.min(index, 11) * 0.015,
+                      },
+                    },
+                  }
+                : undefined
+            }
+            exit={
+              cardMotionArmed
+                ? {
+                    opacity: 0,
+                    scale: 0.86,
+                    transition: {
+                      duration: 0.13,
+                      ease: [0.32, 0, 0.67, 0],
+                    },
+                  }
+                : undefined
+            }
             whileHover={
-              !cardEditMode && !isDragging
+              cardMotionArmed && !cardEditMode && !isDragging
                 ? { y: -2, transition: { duration: 0.18, ease: "easeOut" } }
                 : undefined
             }
             whileTap={
-              !cardEditMode && !isDragging
+              cardMotionArmed && !cardEditMode && !isDragging
                 ? { scale: 0.988, transition: { duration: 0.12 } }
                 : undefined
             }
@@ -636,6 +647,7 @@ export function BookmarkSection({
   activeGroupId,
   themeMode,
   spotlightColor,
+  introDone = true,
   onSelectGroup,
   onCreateGroup,
   onEditGroup,
@@ -649,7 +661,9 @@ export function BookmarkSection({
   const [manageOpen, setManageOpen] = useState(false)
   const [manageAnchorEl, setManageAnchorEl] = useState<HTMLElement | null>(null)
   const [cardEditMode, setCardEditMode] = useState(false)
+  const [userInteracted, setUserInteracted] = useState(false)
   const [enterBaseDelay, setEnterBaseDelay] = useState(0)
+  const cardMotionArmed = introDone || userInteracted
   const [activeDragBookmarkId, setActiveDragBookmarkId] = useState<
     string | null
   >(null)
@@ -722,6 +736,7 @@ export function BookmarkSection({
       window.clearTimeout(suppressLayoutTimerRef.current)
       suppressLayoutTimerRef.current = null
     }
+    setUserInteracted(true)
     lastLongPressEnterAtRef.current = performance.now()
     setCardEditMode(true)
     setActiveDragBookmarkId(String(event.active.id))
@@ -866,6 +881,7 @@ export function BookmarkSection({
 
   const handleTabSelect = (nextId: string) => {
     if (nextId === activeGroupId) return
+    setUserInteracted(true)
     const currentIds = new Set(visibleBookmarks.map((b) => b.id))
     const nextList =
       nextId === "all"
@@ -1457,8 +1473,11 @@ export function BookmarkSection({
                       themeMode={themeMode}
                       spotlightColor={spotlightColor}
                       cardEditMode={cardEditMode}
+                      cardMotionArmed={cardMotionArmed}
                       disableLayoutAnim={
-                        suppressCardLayout || activeDragBookmarkId !== null
+                        !cardMotionArmed ||
+                        suppressCardLayout ||
+                        activeDragBookmarkId !== null
                       }
                       shouldBlockLinkClick={shouldBlockCardLinkClick}
                       onEditBookmark={onEditBookmark}
