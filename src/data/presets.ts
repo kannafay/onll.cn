@@ -17,11 +17,14 @@ export const STORAGE_KEYS = {
   engine: "onll:engine:v1",
   groups: "onll:groups:v1",
   bookmarks: "onll:bookmarks:v1",
+  presetVersion: "onll:preset-version",
   todos: "onll:todos:v1",
   notes: "onll:notes:v1",
   weatherCity: "onll:weather-city:v1",
   weatherCache: "onll:weather-cache:v1",
 } as const
+
+export const PRESET_CATALOG_VERSION = "2"
 
 export const BACKGROUND_STYLES: BackgroundStyleOption[] = [
   {
@@ -290,9 +293,12 @@ export const DEFAULT_GROUPS: BookmarkGroup[] = [
   { id: "grp-ai", name: "AI 与效率", icon: "sparkles" },
   { id: "grp-dev", name: "开发工具", icon: "code" },
   { id: "grp-design", name: "设计灵感", icon: "palette" },
+  { id: "grp-read", name: "资讯社区", icon: "globe" },
+  { id: "grp-media", name: "影音云端", icon: "play" },
 ]
 
 export const DEFAULT_BOOKMARKS: BookmarkItem[] = [
+  // 常用 (8)
   {
     id: "bm-github",
     groupId: "grp-daily",
@@ -322,6 +328,36 @@ export const DEFAULT_BOOKMARKS: BookmarkItem[] = [
     description: "全球视频平台",
   },
   {
+    id: "bm-x",
+    groupId: "grp-daily",
+    title: "X",
+    url: "https://x.com",
+    description: "全球科技动态与社交广场",
+  },
+  {
+    id: "bm-xiaohongshu",
+    groupId: "grp-daily",
+    title: "小红书",
+    url: "https://www.xiaohongshu.com",
+    description: "生活方式与灵感社区",
+  },
+  {
+    id: "bm-zhihu",
+    groupId: "grp-daily",
+    title: "知乎",
+    url: "https://www.zhihu.com",
+    description: "中文深度问答与专栏",
+  },
+  {
+    id: "bm-douban",
+    groupId: "grp-daily",
+    title: "豆瓣",
+    url: "https://www.douban.com",
+    description: "书影音评分与兴趣社区",
+  },
+
+  // AI 与效率 (8)
+  {
     id: "bm-chatgpt",
     groupId: "grp-ai",
     title: "ChatGPT",
@@ -336,11 +372,32 @@ export const DEFAULT_BOOKMARKS: BookmarkItem[] = [
     description: "长文本与编程助手",
   },
   {
+    id: "bm-gemini",
+    groupId: "grp-ai",
+    title: "Gemini",
+    url: "https://gemini.google.com",
+    description: "Google 多模态 AI 助手",
+  },
+  {
+    id: "bm-deepseek",
+    groupId: "grp-ai",
+    title: "DeepSeek",
+    url: "https://chat.deepseek.com",
+    description: "深度思考与代码大模型",
+  },
+  {
     id: "bm-perplexity",
     groupId: "grp-ai",
     title: "Perplexity",
     url: "https://www.perplexity.ai",
     description: "AI 联网问答搜索",
+  },
+  {
+    id: "bm-kimi",
+    groupId: "grp-ai",
+    title: "Kimi",
+    url: "https://kimi.moonshot.cn",
+    description: "长上下文中文 AI 助手",
   },
   {
     id: "bm-notion",
@@ -349,6 +406,15 @@ export const DEFAULT_BOOKMARKS: BookmarkItem[] = [
     url: "https://www.notion.so",
     description: "知识库与文档协作",
   },
+  {
+    id: "bm-linear",
+    groupId: "grp-ai",
+    title: "Linear",
+    url: "https://linear.app",
+    description: "极速研发项目管理",
+  },
+
+  // 开发工具 (8)
   {
     id: "bm-reactbits",
     groupId: "grp-dev",
@@ -378,6 +444,36 @@ export const DEFAULT_BOOKMARKS: BookmarkItem[] = [
     description: "Web 标准技术文档",
   },
   {
+    id: "bm-nextjs",
+    groupId: "grp-dev",
+    title: "Next.js",
+    url: "https://nextjs.org",
+    description: "React 全栈应用框架",
+  },
+  {
+    id: "bm-vite",
+    groupId: "grp-dev",
+    title: "Vite",
+    url: "https://vite.dev",
+    description: "下一代前端构建工具",
+  },
+  {
+    id: "bm-cloudflare",
+    groupId: "grp-dev",
+    title: "Cloudflare",
+    url: "https://dash.cloudflare.com",
+    description: "全球边缘网络与 Workers",
+  },
+  {
+    id: "bm-npm",
+    groupId: "grp-dev",
+    title: "npm",
+    url: "https://www.npmjs.com",
+    description: "JavaScript 包管理仓库",
+  },
+
+  // 设计灵感 (8)
+  {
     id: "bm-figma",
     groupId: "grp-design",
     title: "Figma",
@@ -404,6 +500,94 @@ export const DEFAULT_BOOKMARKS: BookmarkItem[] = [
     title: "Unsplash",
     url: "https://unsplash.com",
     description: "高质摄影图库",
+  },
+  {
+    id: "bm-dribbble",
+    groupId: "grp-design",
+    title: "Dribbble",
+    url: "https://dribbble.com",
+    description: "全球 UI 与视觉设计灵感",
+  },
+  {
+    id: "bm-behance",
+    groupId: "grp-design",
+    title: "Behance",
+    url: "https://www.behance.net",
+    description: "Adobe 创意作品集平台",
+  },
+  {
+    id: "bm-framer",
+    groupId: "grp-design",
+    title: "Framer",
+    url: "https://www.framer.com",
+    description: "交互原型与建站工具",
+  },
+  {
+    id: "bm-iconfont",
+    groupId: "grp-design",
+    title: "Iconfont",
+    url: "https://www.iconfont.cn",
+    description: "阿里矢量图标管理平台",
+  },
+
+  // 资讯社区 (4)
+  {
+    id: "bm-v2ex",
+    groupId: "grp-read",
+    title: "V2EX",
+    url: "https://www.v2ex.com",
+    description: "创意工作者与极客社区",
+  },
+  {
+    id: "bm-hackernews",
+    groupId: "grp-read",
+    title: "Hacker News",
+    url: "https://news.ycombinator.com",
+    description: "硅谷前沿科技与创业资讯",
+  },
+  {
+    id: "bm-juejin",
+    groupId: "grp-read",
+    title: "稀土掘金",
+    url: "https://juejin.cn",
+    description: "中文开发者技术社区",
+  },
+  {
+    id: "bm-linuxdo",
+    groupId: "grp-read",
+    title: "LINUX DO",
+    url: "https://linux.do",
+    description: "活跃的极客与 AI 交流社区",
+  },
+
+  // 影音云端 (4)
+  {
+    id: "bm-spotify",
+    groupId: "grp-media",
+    title: "Spotify",
+    url: "https://open.spotify.com",
+    description: "全球流媒体音乐平台",
+  },
+  {
+    id: "bm-neteasemusic",
+    groupId: "grp-media",
+    title: "网易云音乐",
+    url: "https://music.163.com",
+    description: "在线音乐与歌单社区",
+  },
+  {
+    id: "bm-yuque",
+    groupId: "grp-media",
+    title: "语雀",
+    url: "https://www.yuque.com",
+    description: "优雅的云端文档知识库",
+  },
+  {
+    id: "bm-feishu",
+    groupId: "grp-media",
+    title: "飞书",
+    url: "https://www.feishu.cn",
+    description: "高效团队协作与云文档",
   },
 ]
 

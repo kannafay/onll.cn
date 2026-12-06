@@ -23,11 +23,7 @@ import {
   BookmarkPresetIconGraphic,
   GroupIconGraphic,
 } from "@/components/startpage/IconGraphic"
-import {
-  BrandVectorLogo,
-  SiteFaviconImage,
-  hasBrandVectorLogo,
-} from "@/components/startpage/SiteFaviconImage"
+import { SiteFaviconImage } from "@/components/startpage/SiteFaviconImage"
 import { MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import {
@@ -36,6 +32,10 @@ import {
   PRESET_ICON_COLORS,
   resolveGroupIconId,
 } from "@/data/icons"
+import {
+  resolveLocalSiteIcon,
+  resolveLocalSiteIconSrc,
+} from "@/data/siteIcons"
 import {
   getFaviconUrl,
   getHostname,
@@ -375,20 +375,23 @@ function GroupSelectField({
 function AutoIconPreview({
   url,
   title,
+  themeMode,
   preferSiteFavicon,
 }: {
   url: string
   title: string
+  themeMode: ThemeMode
   preferSiteFavicon: boolean
 }) {
   const valid = isValidBookmarkUrl(url)
   const normalized = valid ? normalizeUrl(url) : ""
-  const hostname = normalized ? getHostname(normalized) : ""
-  const brandLogo =
-    !preferSiteFavicon && hostname
-      ? BrandVectorLogo({ hostname, compact: true })
-      : null
-  const faviconUrl = normalized ? getFaviconUrl(normalized) : ""
+  const localIcon =
+    !preferSiteFavicon && normalized ? resolveLocalSiteIcon(normalized) : null
+  const faviconUrl = localIcon
+    ? resolveLocalSiteIconSrc(localIcon, themeMode)
+    : normalized
+      ? getFaviconUrl(normalized)
+      : ""
   const initial = (
     title.trim()[0] ||
     (valid ? inferTitleFromUrl(normalized)[0] : "") ||
@@ -399,14 +402,6 @@ function AutoIconPreview({
     return (
       <span className="flex size-8 shrink-0 items-center justify-center text-muted-foreground/70">
         <GlobeIcon className="size-7 stroke-[1.6]" />
-      </span>
-    )
-  }
-
-  if (brandLogo) {
-    return (
-      <span className="flex size-8 shrink-0 items-center justify-center">
-        {brandLogo}
       </span>
     )
   }
@@ -423,6 +418,7 @@ function AutoIconPreview({
     <SiteFaviconImage
       src={faviconUrl}
       initial={initial}
+      invertInDark={Boolean(localIcon?.invertInDark)}
       className="size-9"
       imgClassName="size-9"
     />
@@ -512,8 +508,8 @@ function BookmarkForm({
   const previewHostname = normalizedPreview
     ? getHostname(normalizedPreview)
     : ""
-  const hasBrandVector = Boolean(
-    previewHostname && hasBrandVectorLogo(previewHostname)
+  const hasLocalHdIcon = Boolean(
+    normalizedPreview && resolveLocalSiteIcon(normalizedPreview)
   )
   const previewTitle =
     title.trim() ||
@@ -597,6 +593,7 @@ function BookmarkForm({
                   <AutoIconPreview
                     url={url}
                     title={title}
+                    themeMode={themeMode}
                     preferSiteFavicon={preferSiteFavicon}
                   />
                 </motion.span>
@@ -815,14 +812,14 @@ function BookmarkForm({
               <span className="flex min-w-0 items-center gap-2">
                 <SparklesIcon className="size-3.5 shrink-0 text-muted-foreground/80" />
                 <span className="truncate">
-                  {hasBrandVector
+                  {hasLocalHdIcon
                     ? preferSiteFavicon
-                      ? "当前使用站点实时图标"
-                      : "已匹配内置矢量品牌 Logo"
-                    : "优先匹配矢量品牌 Logo，其次高清站点图标"}
+                      ? "当前使用在线实时抓取图标"
+                      : "已匹配本地高清官方图标"
+                    : "优先匹配本地高清官方图标，其次在线抓取"}
                 </span>
               </span>
-              {hasBrandVector && (
+              {hasLocalHdIcon && (
                 <button
                   type="button"
                   tabIndex={iconMode === "auto" ? 0 : -1}
@@ -830,7 +827,7 @@ function BookmarkForm({
                   className="inline-flex shrink-0 items-center gap-1 rounded-md border border-foreground/[0.1] bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium text-foreground/90 transition-colors hover:bg-foreground/12 hover:text-foreground"
                 >
                   <ArrowLeftRightIcon className="size-3" />
-                  <span>{preferSiteFavicon ? "用矢量 Logo" : "换站点图标"}</span>
+                  <span>{preferSiteFavicon ? "用本地高清" : "换在线图标"}</span>
                 </button>
               )}
             </motion.div>

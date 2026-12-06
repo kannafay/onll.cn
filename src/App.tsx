@@ -41,6 +41,7 @@ import {
   DEFAULT_THEME,
   DEFAULT_TODOS,
   DEFAULT_WEATHER_CITY,
+  PRESET_CATALOG_VERSION,
   SEARCH_ENGINES,
   STORAGE_KEYS,
   getActiveBackgroundPreset,
@@ -62,7 +63,7 @@ import {
   getThemeSchedule,
   resolveThemeMode,
 } from "@/lib/theme"
-import { createId } from "@/lib/url"
+import { createId, getHostname } from "@/lib/url"
 import type {
   AuroraIntensity,
   BookmarkGroup,
@@ -174,7 +175,83 @@ const BACKGROUND_INTENSITY_CONFIG: Record<
   },
 }
 
+let hasSyncedPresetCatalog = false
+
+function syncPresetCatalogOnce() {
+  if (hasSyncedPresetCatalog || typeof window === "undefined") return
+  hasSyncedPresetCatalog = true
+  try {
+    const storedVersion = window.localStorage.getItem(STORAGE_KEYS.presetVersion)
+    if (storedVersion === PRESET_CATALOG_VERSION) return
+
+    const rawGroups = window.localStorage.getItem(STORAGE_KEYS.groups)
+    const rawBookmarks = window.localStorage.getItem(STORAGE_KEYS.bookmarks)
+
+    if (rawGroups) {
+      const parsedGroups = JSON.parse(rawGroups) as BookmarkGroup[]
+      if (Array.isArray(parsedGroups)) {
+        const existingIds = new Set(parsedGroups.map((g) => g.id))
+        const missingGroups = DEFAULT_GROUPS.filter(
+          (g) => !existingIds.has(g.id)
+        )
+        if (missingGroups.length > 0) {
+          window.localStorage.setItem(
+            STORAGE_KEYS.groups,
+            JSON.stringify([...parsedGroups, ...missingGroups])
+          )
+        }
+      }
+    }
+
+    if (rawBookmarks) {
+      const parsedBookmarks = JSON.parse(rawBookmarks) as BookmarkItem[]
+      if (Array.isArray(parsedBookmarks)) {
+        const existingIds = new Set(parsedBookmarks.map((b) => b.id))
+        const existingHosts = new Set(
+          parsedBookmarks.map((b) => getHostname(b.url).toLowerCase())
+        )
+        const missingBookmarks = DEFAULT_BOOKMARKS.filter(
+          (b) =>
+            !existingIds.has(b.id) &&
+            !existingHosts.has(getHostname(b.url).toLowerCase())
+        )
+        if (missingBookmarks.length > 0) {
+          // Insert new sites right after existing items of the same group so
+          // each group stays neatly clustered in the "全部" overview
+          const merged = [...parsedBookmarks]
+          for (const item of missingBookmarks) {
+            let lastSameGroupIdx = -1
+            for (let i = merged.length - 1; i >= 0; i--) {
+              if (merged[i].groupId === item.groupId) {
+                lastSameGroupIdx = i
+                break
+              }
+            }
+            if (lastSameGroupIdx >= 0) {
+              merged.splice(lastSameGroupIdx + 1, 0, item)
+            } else {
+              merged.push(item)
+            }
+          }
+          window.localStorage.setItem(
+            STORAGE_KEYS.bookmarks,
+            JSON.stringify(merged)
+          )
+        }
+      }
+    }
+
+    window.localStorage.setItem(
+      STORAGE_KEYS.presetVersion,
+      PRESET_CATALOG_VERSION
+    )
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
 export function App() {
+  syncPresetCatalogOnce()
   const [theme, setTheme] = useLocalStorage<ThemeSettings>(
     STORAGE_KEYS.theme,
     DEFAULT_THEME
@@ -1202,6 +1279,14 @@ export function App() {
     setEngineId(SEARCH_ENGINES[0].id)
     setGroups(DEFAULT_GROUPS)
     setBookmarks(DEFAULT_BOOKMARKS)
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEYS.presetVersion,
+        PRESET_CATALOG_VERSION
+      )
+    } catch {
+      // Ignore storage errors
+    }
     setTodos(DEFAULT_TODOS)
     setNotes(DEFAULT_NOTES)
     setWeatherCity(DEFAULT_WEATHER_CITY)

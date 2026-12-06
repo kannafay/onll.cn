@@ -83,6 +83,8 @@ const DEFAULT_GROUP_ICON_BY_ID: Record<string, string> = {
   "grp-ai": "sparkles",
   "grp-dev": "code",
   "grp-design": "palette",
+  "grp-read": "globe",
+  "grp-media": "play",
 }
 
 export function resolveGroupIconId(group?: {

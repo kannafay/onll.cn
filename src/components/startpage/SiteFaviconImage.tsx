@@ -105,6 +105,7 @@ interface SiteFaviconImageProps {
   initial: string
   className?: string
   imgClassName?: string
+  invertInDark?: boolean
 }
 
 export function SiteFaviconImage({
@@ -112,14 +113,18 @@ export function SiteFaviconImage({
   initial,
   className,
   imgClassName,
+  invertInDark = false,
 }: SiteFaviconImageProps) {
+  const isLocalAsset = src.startsWith("/site-icons/")
   const [loadedUrl, setLoadedUrl] = useState<string | null>(() =>
-    LOADED_FAVICON_URLS.has(src) ? src : null
+    isLocalAsset || LOADED_FAVICON_URLS.has(src) ? src : null
   )
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
 
   const isFailed = failedUrl === src
-  const isLoaded = !isFailed && (LOADED_FAVICON_URLS.has(src) || loadedUrl === src)
+  const isLoaded =
+    !isFailed &&
+    (isLocalAsset || LOADED_FAVICON_URLS.has(src) || loadedUrl === src)
 
   return (
     <span
@@ -128,30 +133,38 @@ export function SiteFaviconImage({
         className
       )}
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "relative flex size-full items-center justify-center overflow-hidden rounded-[8px] border border-foreground/[0.08] bg-foreground/[0.06] font-semibold select-none transition-[opacity,transform,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
-          isLoaded
-            ? "pointer-events-none scale-[0.86] opacity-0"
-            : isFailed
-              ? "scale-100 text-foreground/85 opacity-100"
-              : "scale-100 text-foreground/45 opacity-100"
-        )}
-      >
-        {!isLoaded && !isFailed && (
-          <span
-            aria-hidden="true"
-            className="animate-favicon-sheen pointer-events-none absolute inset-y-0 -left-1/2 w-2/3 bg-gradient-to-r from-transparent via-foreground/[0.16] to-transparent"
-          />
-        )}
-        <span className="relative text-[13px] leading-none">{initial}</span>
-      </span>
+      {(!isLocalAsset || isFailed) && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "relative flex size-full items-center justify-center overflow-hidden rounded-[8px] border border-foreground/[0.08] bg-foreground/[0.06] font-semibold select-none transition-[opacity,transform,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+            isLoaded
+              ? "pointer-events-none scale-[0.86] opacity-0"
+              : isFailed
+                ? "scale-100 text-foreground/85 opacity-100"
+                : "scale-100 text-foreground/45 opacity-100"
+          )}
+        >
+          {!isLoaded && !isFailed && (
+            <span
+              aria-hidden="true"
+              className="animate-favicon-sheen pointer-events-none absolute inset-y-0 -left-1/2 w-2/3 bg-gradient-to-r from-transparent via-foreground/[0.16] to-transparent"
+            />
+          )}
+          <span className="relative text-[13px] leading-none">{initial}</span>
+        </span>
+      )}
 
       {!isFailed && (
         <img
           ref={(img) => {
-            if (img && img.complete && img.naturalWidth > 0 && loadedUrl !== src) {
+            if (
+              !isLocalAsset &&
+              img &&
+              img.complete &&
+              img.naturalWidth > 0 &&
+              loadedUrl !== src
+            ) {
               LOADED_FAVICON_URLS.add(src)
               window.requestAnimationFrame(() => setLoadedUrl(src))
             }
@@ -159,14 +172,17 @@ export function SiteFaviconImage({
           src={src}
           alt=""
           draggable={false}
-          decoding="async"
+          decoding={isLocalAsset ? "sync" : "async"}
           onLoad={() => {
             LOADED_FAVICON_URLS.add(src)
-            setLoadedUrl(src)
+            if (!isLocalAsset) setLoadedUrl(src)
           }}
           onError={() => setFailedUrl(src)}
           className={cn(
-            "absolute inset-0 m-auto rounded-[8px] object-contain transition-[opacity,transform,filter] duration-380 ease-[cubic-bezier(0.22,1,0.36,1)]",
+            "m-auto rounded-[8px] object-contain",
+            !isLocalAsset &&
+              "absolute inset-0 transition-[opacity,transform,filter] duration-380 ease-[cubic-bezier(0.22,1,0.36,1)]",
+            invertInDark && "dark:invert dark:brightness-110",
             imgClassName,
             isLoaded
               ? "scale-100 opacity-100 blur-0"

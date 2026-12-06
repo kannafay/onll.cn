@@ -47,13 +47,14 @@ import {
   BookmarkPresetIconGraphic,
   GroupIconGraphic,
 } from "@/components/startpage/IconGraphic"
-import {
-  BrandVectorLogo,
-  SiteFaviconImage,
-} from "@/components/startpage/SiteFaviconImage"
+import { SiteFaviconImage } from "@/components/startpage/SiteFaviconImage"
 import { MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import { PRESET_ICON_COLORS } from "@/data/icons"
+import {
+  resolveLocalSiteIcon,
+  resolveLocalSiteIconSrc,
+} from "@/data/siteIcons"
 import { useSmoothHorizontalScroll } from "@/hooks/useSmoothHorizontalScroll"
 import { EASE_AURORA_EXPO, gsap } from "@/lib/gsap"
 import { getFaviconUrl, getHostname } from "@/lib/url"
@@ -103,17 +104,20 @@ function SiteFavicon({
   title,
   icon,
   iconColor,
+  themeMode,
 }: {
   url: string
   title: string
   icon?: string
   iconColor?: string
+  themeMode: ThemeMode
 }) {
-  const preferSiteFavicon = icon === "favicon"
+  const preferOnlineFavicon = icon === "favicon"
   const hasPresetIcon = Boolean(icon && icon !== "auto" && icon !== "favicon")
-  const hostname = getHostname(url)
-  const brandLogo = preferSiteFavicon ? null : BrandVectorLogo({ hostname })
-  const faviconUrl = getFaviconUrl(url)
+  const localIcon = preferOnlineFavicon ? null : resolveLocalSiteIcon(url)
+  const faviconUrl = localIcon
+    ? resolveLocalSiteIconSrc(localIcon, themeMode)
+    : getFaviconUrl(url)
   const initial = (title.trim()[0] || "?").toUpperCase()
 
   if (hasPresetIcon && icon) {
@@ -125,14 +129,6 @@ function SiteFavicon({
           className="relative size-7 stroke-[1.75] sm:size-8"
           style={{ color: tint }}
         />
-      </span>
-    )
-  }
-
-  if (brandLogo) {
-    return (
-      <span className="flex size-8 shrink-0 items-center justify-center sm:size-9">
-        {brandLogo}
       </span>
     )
   }
@@ -149,6 +145,7 @@ function SiteFavicon({
     <SiteFaviconImage
       src={faviconUrl}
       initial={initial}
+      invertInDark={Boolean(localIcon?.invertInDark)}
       className="size-8 sm:size-9"
       imgClassName="size-8 sm:size-9"
     />
@@ -566,6 +563,7 @@ function SortableBookmarkCard({
                   title={item.title}
                   icon={item.icon}
                   iconColor={item.iconColor}
+                  themeMode={themeMode}
                 />
                 <div className="flex w-full min-w-0 flex-col items-center sm:h-9 sm:w-auto sm:flex-1 sm:items-stretch sm:justify-between">
                   <div className="flex max-w-full min-w-0 items-center justify-center gap-1 sm:justify-start">
@@ -1548,6 +1546,7 @@ export function BookmarkSection({
                             title={activeItem.title}
                             icon={activeItem.icon}
                             iconColor={activeItem.iconColor}
+                            themeMode={themeMode}
                           />
                           <div className="flex w-full min-w-0 flex-col items-center sm:h-9 sm:w-auto sm:flex-1 sm:items-stretch sm:justify-between">
                             <span className="block max-w-full truncate text-[11px] leading-[15px] font-medium text-foreground sm:text-[13.5px] sm:leading-[18px]">
