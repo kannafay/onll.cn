@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test"
-import { BACKGROUND_STYLES } from "../../src/data/presets"
+import {
+  BACKGROUND_STYLES,
+  DEFAULT_THEME,
+  STORAGE_KEYS,
+} from "../../src/data/presets"
+import { CUSTOM_BG_STORAGE_KEY } from "../../src/lib/customBackground"
 
 const styles = BACKGROUND_STYLES.filter((style) => style.id !== "custom-image")
 const show = (page: Page) =>
@@ -12,6 +17,33 @@ const selectedId = (page: Page) =>
     .locator('[data-background-option][aria-pressed="true"]')
     .getAttribute("data-background-option")
 
+async function expectFlushEdges(page: Page) {
+  const custom = page.getByRole("button", { name: "自定义图片", exact: true })
+  const row = (await custom.boundingBox())!
+  const edges = await toolbar(page)
+    .getByRole("button")
+    .evaluateAll((tiles) => {
+      const rects = tiles.map((tile) => tile.getBoundingClientRect())
+      return [
+        Math.min(...rects.map((r) => r.left)),
+        Math.max(...rects.map((r) => r.right)),
+      ]
+    })
+  expect(Math.abs(edges[0] - row.x)).toBeLessThan(0.55)
+  expect(Math.abs(edges[1] - row.x - row.width)).toBeLessThan(0.55)
+  // A sharp outside shadow would extend the selected stroke past these
+  // measured border boxes (or clip one side against the carousel).
+  const selected = page.locator(
+    '.background-style-picker [data-background-option][aria-pressed="true"]'
+  )
+  const stroke = await selected.evaluate((el) => {
+    const css = getComputedStyle(el)
+    return { width: parseFloat(css.borderLeftWidth), shadow: css.boxShadow }
+  })
+  expect(stroke.width).toBeGreaterThan(0)
+  expect(stroke.shadow === "none" || stroke.shadow.includes("inset")).toBe(true)
+}
+
 test("自定义图片整行悬停和移出都有过渡，减少动态时不移动", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" })
   await show(page)
@@ -21,14 +53,18 @@ test("自定义图片整行悬停和移出都有过渡，减少动态时不移�
   const midpoints = await arrow.evaluateHandle((el) => {
     const values: number[] = []
     el.addEventListener("transitionrun", () => {
-      const animation = el.getAnimations().find((a) => a instanceof CSSTransition)
+      const animation = el
+        .getAnimations()
+        .find((a) => a instanceof CSSTransition)
       if (!animation?.effect) return
       animation.currentTime = Number(animation.effect.getTiming().duration) / 2
       values.push(new DOMMatrixReadOnly(getComputedStyle(el).transform).m41)
     })
     return values
   })
-  const restColor = await row.evaluate((el) => getComputedStyle(el).backgroundColor)
+  const restColor = await row.evaluate(
+    (el) => getComputedStyle(el).backgroundColor
+  )
   await row.hover()
   await expect(arrow).toHaveCSS("transform", "matrix(1, 0, 0, 1, 3, 0)")
   await expect(row).not.toHaveCSS("background-color", restColor)
@@ -73,6 +109,7 @@ for (const [width, height] of [
       await expect(pageDot(page, n)).toHaveAttribute("aria-current", "page")
       const visible = gallery.getByRole("button")
       await expect(visible).toHaveCount(4)
+      await expectFlushEdges(page)
       const options = await visible.evaluateAll((xs) =>
         xs.map((x) => ({
           id: x.getAttribute("data-background-option")!,
@@ -99,6 +136,7 @@ for (const [width, height] of [
     const last = gallery.getByRole("button", { name: styles.at(-1)!.name })
     await last.click()
     await expect(last).toHaveAttribute("aria-pressed", "true")
+    await expectFlushEdges(page)
     await pageDot(page, 1).click()
     await page.keyboard.press("Escape")
     await expect(page.getByRole("dialog", { name: "背景与主题" })).toHaveCount(
@@ -231,4 +269,325 @@ test("移动端触控换页，并保留短屏面板纵向滚动", async ({
   } finally {
     await context.close()
   }
+})
+
+test("窄屏已选自定义壁纸时，各页左右边缘仍与长文件名一行平齐", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 })
+  const fileName =
+    "2026_高清壁纸_湖泊倒影_蓝色黄昏_原始设计导出_最终交付版本_3840x2160.png"
+  await page.addInitScript(
+    ({ key, imageKey, theme, name }) => {
+      localStorage.setItem(
+        imageKey,
+        "data:image/svg+xml," +
+          encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#215970"/></svg>'
+          )
+      )
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          ...theme,
+          backgroundType: "custom-image",
+          customBackground: { ...theme.customBackground, fileName: name },
+        })
+      )
+    },
+    {
+      key: STORAGE_KEYS.theme,
+      imageKey: CUSTOM_BG_STORAGE_KEY,
+      theme: DEFAULT_THEME,
+      name: fileName,
+    }
+  )
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await show(page)
+  const row = page.getByRole("button", { name: "自定义图片", exact: true })
+  const filename = row.getByText(fileName, { exact: true })
+  await expect(row).toHaveAttribute("aria-pressed", "true")
+  await expect(filename).toHaveCSS("text-overflow", "ellipsis")
+  expect(
+    await filename.evaluate(
+      (el) => el.scrollWidth > el.clientWidth && el.clientWidth > 0
+    )
+  ).toBe(true)
+  for (const n of [1, 2, 3]) {
+    await pageDot(page, n).click()
+    await expect(pageDot(page, n)).toHaveAttribute("aria-current", "page")
+    await expectFlushEdges(page)
+    await expect(row).toHaveAttribute("aria-pressed", "true")
+    expect(
+      await row.evaluate((el) => el.getBoundingClientRect().right < innerWidth)
+    ).toBe(true)
+  }
+})
+
+test("真实滚轮支持两轴，一组小滚量只翻一页并在边界放行", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 520 })
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await show(page)
+  const gallery = toolbar(page)
+  const scrollTop = () =>
+    gallery.evaluate((el) => {
+      for (
+        let ancestor = el.parentElement;
+        ancestor;
+        ancestor = ancestor.parentElement
+      ) {
+        if (
+          ancestor.scrollHeight > ancestor.clientHeight &&
+          /auto|scroll/.test(getComputedStyle(ancestor).overflowY)
+        )
+          return ancestor.scrollTop
+      }
+      throw new Error("Expected an overflowing settings panel")
+    })
+  const log = await page.evaluateHandle(() => {
+    const entries: {
+      dx: number
+      dy: number
+      handled: boolean
+      trusted: boolean
+    }[] = []
+    window.addEventListener(
+      "wheel",
+      (event) => {
+        setTimeout(
+          () =>
+            entries.push({
+              dx: event.deltaX,
+              dy: event.deltaY,
+              handled: event.defaultPrevented,
+              trusted: event.isTrusted,
+            }),
+          0
+        )
+      },
+      { capture: true, passive: true }
+    )
+    return entries
+  })
+  const hoverGallery = async () => {
+    const box = (await gallery.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  }
+  const start = await scrollTop()
+  await hoverGallery()
+  // A trackpad builds up several small deltas and continues sending its tail.
+  // Pace native input independently of WebKit's protocol acknowledgement.
+  // Engines may coalesce adjacent wheel events, as they do on a real device.
+  await Promise.all(
+    [6, 6, 6, 6, 6, 6, 22, 18, 15, 12, 9, 7, 6, 5, 4, 3].map(
+      async (delta, i) => {
+        await new Promise((resolve) => setTimeout(resolve, i * 26))
+        await page.mouse.wheel(0, delta)
+      }
+    )
+  )
+  await expect(pageDot(page, 2)).toHaveAttribute("aria-current", "page")
+  await expect
+    .poll(() =>
+      log.evaluate(
+        (entries) =>
+          entries.filter((w) => w.dy > 0 && w.handled && w.trusted).length
+      )
+    )
+    .toBeGreaterThan(1)
+  expect(await scrollTop()).toBe(start)
+  expect(await selectedId(page)).toBe(styles[0].id)
+
+  await page.mouse.wheel(-90, 0)
+  await expect(pageDot(page, 1)).toHaveAttribute("aria-current", "page")
+  await expect
+    .poll(() =>
+      log.evaluate((entries) =>
+        entries.some((w) => w.dx < 0 && w.handled && w.trusted)
+      )
+    )
+    .toBe(true)
+  // Delimit a new physical gesture at the outer edge, after momentum ended.
+  await page.waitForTimeout(300)
+  await page.mouse.wheel(-90, 0)
+  await expect
+    .poll(() =>
+      log.evaluate((entries) =>
+        entries.some((w) => w.dx < 0 && !w.handled && w.trusted)
+      )
+    )
+    .toBe(true)
+  await expect(pageDot(page, 1)).toHaveAttribute("aria-current", "page")
+
+  await pageDot(page, 3).click()
+  await hoverGallery()
+  await page.mouse.wheel(0, 72)
+  await expect.poll(scrollTop).toBeGreaterThan(start + 15)
+  await expect(pageDot(page, 3)).toHaveAttribute("aria-current", "page")
+  expect(await selectedId(page)).toBe(styles[0].id)
+
+  await pageDot(page, 2).click()
+  await page.getByRole("button", { name: "自定义图片", exact: true }).hover()
+  const outsideStart = await scrollTop()
+  await page.mouse.wheel(0, 60)
+  await expect.poll(scrollTop).toBeGreaterThan(outsideStart + 10)
+  await expect(pageDot(page, 2)).toHaveAttribute("aria-current", "page")
+  expect(await selectedId(page)).toBe(styles[0].id)
+  await log.dispose()
+})
+
+test("页码胶囊和翻页箭头在真实渲染帧中过渡，减少动态时即时到位", async ({
+  page,
+}) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await show(page)
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await page.mouse.move(1, 1)
+  const nav = page.getByRole("navigation", { name: "背景分页" })
+  const next = nav.getByRole("button", { name: "下一页" })
+  const indicator = nav.locator(".background-style-page-indicator")
+  const motion = await nav.evaluateHandle((el) => {
+    const pill = el.querySelector<HTMLElement>(
+      ".background-style-page-indicator"
+    )!
+    const arrow = el.querySelector<SVGElement>(
+      'button[aria-label="下一页"] svg'
+    )!
+    const dot = el.querySelector('button[aria-label="第 3 页"] span')!
+    const values: {
+      pill: number
+      arrow: number
+      scale: number
+      dotScale: number
+    }[] = []
+    let raf = 0
+    const sample = () => {
+      const transform = getComputedStyle(arrow).transform
+      const matrix =
+        transform === "none" ? new DOMMatrix() : new DOMMatrix(transform)
+      const dotTransform = getComputedStyle(dot).transform
+      values.push({
+        pill: pill.getBoundingClientRect().x + pill.offsetWidth / 2,
+        arrow: matrix.m41,
+        scale: matrix.a,
+        dotScale: dotTransform === "none" ? 1 : new DOMMatrix(dotTransform).a,
+      })
+      raf = requestAnimationFrame(sample)
+    }
+    sample()
+    return { values, stop: () => cancelAnimationFrame(raf) }
+  })
+  const dotCenter = async (n: number) => {
+    const dot = (await pageDot(page, n).boundingBox())!
+    return dot.x + dot.width / 2
+  }
+  const a = await dotCenter(1),
+    b = await dotCenter(2)
+  await next.hover()
+  await expect
+    .poll(() => motion.evaluate((m) => m.values.at(-1)!.arrow))
+    .toBeGreaterThan(1.9)
+  await page.mouse.down()
+  await expect
+    .poll(() => motion.evaluate((m) => m.values.at(-1)!.scale))
+    .toBeLessThan(0.86)
+  await page.mouse.up()
+  await expect(pageDot(page, 2)).toHaveAttribute("aria-current", "page")
+  await expect
+    .poll(() => motion.evaluate((m) => m.values.at(-1)!.pill))
+    .toBeCloseTo(b, 0)
+  await pageDot(page, 3).hover()
+  await expect
+    .poll(() => motion.evaluate((m) => m.values.at(-1)!.dotScale))
+    .toBeGreaterThan(1.35)
+  await page.mouse.down()
+  await expect
+    .poll(() => motion.evaluate((m) => m.values.at(-1)!.dotScale))
+    .toBeLessThan(0.85)
+  await page.mouse.up()
+  await expect(pageDot(page, 3)).toHaveAttribute("aria-current", "page")
+  const samples = await motion.evaluate((m) => {
+    m.stop()
+    return m.values
+  })
+  expect(samples.some((s) => s.arrow > 0.05 && s.arrow < 1.95)).toBe(true)
+  expect(samples.some((s) => s.scale > 0.84 && s.scale < 0.98)).toBe(true)
+  expect(samples.some((s) => s.dotScale > 1.03 && s.dotScale < 1.37)).toBe(true)
+  expect(samples.some((s) => s.pill > a + 0.5 && s.pill < b - 0.5)).toBe(true)
+  await motion.dispose()
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await pageDot(page, 1).click()
+  await expect(pageDot(page, 1)).toHaveAttribute("aria-current", "page")
+  for (const control of [
+    indicator,
+    next.locator("svg"),
+    pageDot(page, 3).locator("span"),
+    toolbar(page).locator(".background-style-track"),
+  ]) {
+    await expect(control).toHaveCSS("transition-duration", "0s")
+  }
+  const final = (await indicator.boundingBox())!
+  expect(final.x + final.width / 2).toBeCloseTo(a, 0)
+})
+
+test("等幅机械滚轮可连续翻到末页，随后继续向下滚动面板", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 520 })
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await show(page)
+  const gallery = toolbar(page)
+  const r = (await gallery.boundingBox())!
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+  // Follow a physical wheel at a steady cadence; its equal-sized notches must
+  // not be mistaken for a slowly decaying trackpad gesture.
+  const moves = await gallery.evaluateHandle((el) => {
+    const records: {
+      dy: number
+      handled: boolean
+      page: string | undefined
+    }[] = []
+    el.addEventListener(
+      "wheel",
+      (event) => {
+        const wheel = event as WheelEvent
+        if (wheel.isTrusted) {
+          const page = el.querySelector<HTMLElement>(
+            "[data-background-page]:not([inert])"
+          )?.dataset.backgroundPage
+          setTimeout(
+            () =>
+              records.push({
+                dy: wheel.deltaY,
+                handled: wheel.defaultPrevented,
+                page,
+              }),
+            0
+          )
+        }
+      },
+      { capture: true, passive: true }
+    )
+    return records
+  })
+  for (let i = 0; i < 7; i++) {
+    await page.mouse.wheel(0, 120)
+    await page.waitForTimeout(90)
+  }
+  await expect(pageDot(page, 3)).toHaveAttribute("aria-current", "page")
+  await expect
+    .poll(() =>
+      moves.evaluate((records) =>
+        records.some((w) => w.page === "3" && w.dy > 0 && !w.handled)
+      )
+    )
+    .toBe(true)
+  expect(
+    await moves.evaluate((records) => [
+      ...new Set(records.filter((w) => w.handled).map((w) => w.page)),
+    ])
+  ).toEqual(["1", "2"])
+  await expect
+    .poll(async () => (await gallery.boundingBox())!.y)
+    .toBeLessThan(r.y - 20)
+  expect(await selectedId(page)).toBe(styles[0].id)
+  await moves.dispose()
 })

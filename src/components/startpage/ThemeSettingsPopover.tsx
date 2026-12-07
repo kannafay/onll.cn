@@ -44,6 +44,7 @@ import type {
 
 const EXPANDED_MAX_WIDTH = 348
 const EXPANDED_OFFSET_Y = 44
+const FLOW_LABELS = ["流动中", "已暂停"] as const
 
 const INTENSITY_OPTIONS: {
   value: AuroraIntensity
@@ -381,19 +382,31 @@ export function ThemeSettingsPopover({
                             )}
                           />
                         </span>
-                        <span className="relative inline-flex whitespace-nowrap">
-                          {reduceMotion ? flowLabel : (
-                            <AnimatePresence mode="popLayout" initial={false}>
-                              <motion.span
-                                key={flowLabel}
-                                initial={{ opacity: 0, y: 6 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: -6 }}
-                                transition={PILL_SPRING}
-                              >
-                                {flowLabel}
-                              </motion.span>
-                            </AnimatePresence>
+                        <span
+                          aria-hidden="true"
+                          className="inline-grid overflow-hidden text-center whitespace-nowrap"
+                        >
+                          {reduceMotion ? (
+                            flowLabel
+                          ) : (
+                            FLOW_LABELS.map((label, index) => {
+                              const selected = label === flowLabel
+                              const offset = index === 0 ? "-100%" : "100%"
+                              return (
+                                <motion.span
+                                  key={label}
+                                  className="[grid-area:1/1]"
+                                  initial={false}
+                                  animate={{
+                                    y: selected ? "0%" : offset,
+                                    opacity: selected ? 1 : 0,
+                                  }}
+                                  transition={PILL_SPRING}
+                                >
+                                  {label}
+                                </motion.span>
+                              )
+                            })
                           )}
                         </span>
                       </GlassActionButton>

@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -57,6 +58,12 @@ export function BackgroundStylePicker({
   const [focusIndex, setFocusIndex] = useState(selected)
   const viewport = useRef<HTMLDivElement>(null)
   const pendingFocus = useRef<number | null>(null)
+  const wheelGesture = useRef({
+    last: -Infinity,
+    distance: 0,
+    peak: 0,
+    turnedAt: -Infinity,
+  })
   const drag = useRef<{
     id: number
     x: number
@@ -82,6 +89,67 @@ export function BackgroundStylePicker({
       focusTile(pendingFocus.current)
       pendingFocus.current = null
     }
+  }, [page])
+
+  useEffect(() => {
+    const el = viewport.current
+    if (!el) return
+
+    const onWheel = (event: WheelEvent) => {
+      // Let the browser handle pinch-to-zoom and other modified gestures.
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      const primary =
+        Math.abs(event.deltaX) > Math.abs(event.deltaY)
+          ? event.deltaX
+          : event.deltaY
+      if (!primary) return
+      const unit =
+        event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1
+      const delta = primary * unit
+      const gesture = wheelGesture.current
+      const now = performance.now()
+      const interval = now - gesture.last
+      if (interval > 190 || Math.sign(delta) !== Math.sign(gesture.distance)) {
+        gesture.distance = 0
+        gesture.peak = 0
+        gesture.turnedAt = -Infinity
+      }
+      // Mechanical notches arrive as spaced, non-decaying steps. A trackpad
+      // can keep sending a tail of smaller deltas long after the fingers lift.
+      const magnitude = Math.abs(delta)
+      const notch =
+        event.deltaMode !== 0 ||
+        (interval >= 50 && magnitude >= 40 && magnitude >= gesture.peak * 0.98)
+      gesture.last = now
+      gesture.peak = Math.max(gesture.peak, magnitude)
+      const next = clampPage(page + Math.sign(delta))
+      if (Number.isFinite(gesture.turnedAt)) {
+        if (notch && next === page) return
+        if (!notch || now - gesture.turnedAt < 210) {
+          event.preventDefault()
+          return
+        }
+        gesture.distance = 0
+        gesture.turnedAt = -Infinity
+      }
+      gesture.distance += delta
+      if (next === page) return
+      event.preventDefault()
+      if (Math.abs(gesture.distance) < 32) return
+      gesture.turnedAt = now
+      const focused = el.contains(document.activeElement)
+        ? document.activeElement?.getAttribute("data-background-option")
+        : null
+      const index = styles.findIndex((style) => style.id === focused)
+      if (index >= 0) {
+        pendingFocus.current = next * pageSize + (index % pageSize)
+      }
+      setPage(next)
+    }
+
+    // A passive wheel listener cannot keep the surrounding panel stationary.
+    el.addEventListener("wheel", onWheel, { passive: false })
+    return () => el.removeEventListener("wheel", onWheel)
   }, [page])
 
   function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
@@ -200,26 +268,37 @@ export function BackgroundStylePicker({
           <button
             type="button"
             aria-label="上一页"
+            className="background-style-prev"
             disabled={page === 0}
             onClick={() => setPage(clampPage(page - 1))}
           >
             <ChevronLeftIcon size={14} />
           </button>
-          {pages.map((_, i) => (
-            <button
-              key={i}
-              type="button"
-              aria-label={`第 ${i + 1} 页`}
-              aria-current={page === i ? "page" : undefined}
-              className="background-style-dot"
-              onClick={() => setPage(i)}
-            >
-              <span />
-            </button>
-          ))}
+          <div
+            className="background-style-dots"
+            style={{ "--active-page": page } as CSSProperties}
+          >
+            {pages.map((_, i) => (
+              <button
+                key={i}
+                type="button"
+                aria-label={`第 ${i + 1} 页`}
+                aria-current={page === i ? "page" : undefined}
+                className="background-style-dot"
+                onClick={() => setPage(i)}
+              >
+                <span />
+              </button>
+            ))}
+            <span
+              aria-hidden="true"
+              className="background-style-page-indicator"
+            />
+          </div>
           <button
             type="button"
             aria-label="下一页"
+            className="background-style-next"
             disabled={page === pages.length - 1}
             onClick={() => setPage(clampPage(page + 1))}
           >

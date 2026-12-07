@@ -7,7 +7,9 @@ async function openSettings(page: Page) {
 }
 
 type Label = "流动中" | "已暂停"
-type LabelFrame = Partial<Record<Label, { opacity: number; y: number }>> & {
+type LabelFrame = Partial<
+  Record<Label, { opacity: number; x: number; y: number }>
+> & {
   icons: number
 }
 
@@ -38,6 +40,7 @@ async function recordToggle(button: Locator, doubleClick = false) {
         }
         frame[label] = {
           opacity,
+          x: (box.x + box.width / 2 - bounds.x) / bounds.width,
           y: (box.y + box.height / 2 - bounds.y) / bounds.height,
         }
       }
@@ -113,7 +116,7 @@ for (const reduced of [false, true]) {
   test(
     reduced
       ? "减少动态时直接切换播放状态文字"
-      : "暂停与继续均让旧文字向上淡出、新文字从下方淡入，连点能回到流动状态",
+      : "暂停时文字向上滚动、继续时向下滚动，连点保持单点和横向位置",
     async ({ page }) => {
       await page.addInitScript(
         (key) =>
@@ -153,6 +156,7 @@ for (const reduced of [false, true]) {
             )
           ).toBe(true)
         } else {
+          const direction = from === "流动中" ? -1 : 1
           const fades = (op: number | undefined) =>
             op !== undefined && op > 0.01 && op < 0.99
           for (const label of [from, to]) {
@@ -162,12 +166,26 @@ for (const reduced of [false, true]) {
             ).toBe(true)
           }
           expect(
-            frames.some((f) => f[from] && f[from]!.y < before[from]!.y - 0.045),
-            "outgoing label should rise"
+            frames.some(
+              (f) =>
+                fades(f[from]?.opacity) &&
+                (f[from]!.y - before[from]!.y) * direction > 0.08
+            ),
+            "outgoing label should move in the chosen direction while visible"
           ).toBe(true)
           expect(
-            frames.some((f) => f[to] && f[to]!.y > end.y + 0.045),
-            "incoming label should rise from below"
+            frames.some(
+              (f) =>
+                fades(f[to]?.opacity) && (end.y - f[to]!.y) * direction > 0.08
+            ),
+            "the other label should enter in the same direction"
+          ).toBe(true)
+          expect(
+            frames.every((f) =>
+              [from, to].every(
+                (label) => f[label] && Math.abs(f[label]!.x - end.x) < 0.012
+              )
+            )
           ).toBe(true)
         }
       }
