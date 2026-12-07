@@ -30,7 +30,7 @@ async function center(target: Locator) {
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
 }
 
-for (const width of [320, 390, 1366]) {
+for (const width of [320, 360, 390, 1366]) {
   test.describe(`viewport ${width}`, () => {
     test.use({
       viewport: { width, height: width < 500 ? 750 : 935 },
@@ -114,7 +114,7 @@ for (const width of [320, 390, 1366]) {
         actionRects.push(r)
       }
       const [grip, e, d] = actionRects
-      expect(d.x - e.x - e.width).toBeGreaterThanOrEqual(-0.5)
+      expect(d.x - e.x - e.width).toBeGreaterThanOrEqual(1.5)
       expect(Math.abs(d.y - e.y)).toBeLessThan(1)
       expect(d.x + d.width).toBeGreaterThan(bounds.x + bounds.width - 16)
       expect(d.y - bounds.y).toBeLessThan(16)
@@ -140,11 +140,22 @@ for (const width of [320, 390, 1366]) {
         expect(radius).toBeGreaterThan(0)
         expect(radius).toBeLessThanOrEqual(corners.height / 4 + 0.5)
       }
-      const [tl, tr, br, bl] = corners.outer
-      expect(corners.buttons).toEqual([
-        [tl, 0, 0, bl],
-        [0, tr, br, 0],
-      ])
+      for (const inner of corners.buttons) {
+        for (const radius of inner) {
+          expect(radius).toBeGreaterThan(0)
+          expect(radius).toBeLessThan(Math.min(...corners.outer))
+        }
+      }
+      const frame = (await card.locator(".bookmark-card-actions").boundingBox())!
+      for (const inset of [
+        e.x - frame.x,
+        e.y - frame.y,
+        frame.x + frame.width - d.x - d.width,
+        frame.y + frame.height - e.y - e.height,
+      ]) {
+        expect(inset).toBeGreaterThanOrEqual(1.5)
+        expect(inset).toBeLessThanOrEqual(5)
+      }
       const icon = (await logo.boundingBox())!,
         text = (await title.boundingBox())!
       for (const target of [icon, text, grip])
@@ -388,3 +399,88 @@ for (const reduced of [false, true]) {
     )
   })
 }
+
+test("bookmark logos move independently and keep their rhythm after reordering", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 935 })
+  await start(page)
+  const art = page.locator("[data-bm-card-id] .bookmark-card-logo-art")
+  const running = () =>
+    art.evaluateAll(
+      (nodes) =>
+        nodes.filter((node) =>
+          node
+            .getAnimations()
+            .some((a) => a.effect?.getTiming().iterations === Infinity)
+        ).length
+    )
+  await expect.poll(running).toBe(0)
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await toggle(page, false).click()
+  await expect.poll(running).toBe(12)
+
+  const periods = await art.evaluateAll((nodes) =>
+    nodes.map((node) =>
+      Number(node.getAnimations()[0].effect!.getTiming().duration)
+    )
+  )
+  expect(new Set(periods).size).toBeGreaterThanOrEqual(8)
+
+  // Compare visible rotations and x/y positions on the same browser frames.
+  // Two alternating or synchronized groups would produce at most two poses.
+  const poses = await art.evaluateAll(
+    (nodes) =>
+      new Promise<number>((resolve) => {
+        let least = Infinity
+        let count = 0
+        const sample = () => {
+          const unique = new Set(
+            nodes.map((node) => {
+              const m = new DOMMatrix(getComputedStyle(node).transform)
+              return [m.e, m.f, (Math.atan2(m.b, m.a) * 180) / Math.PI]
+                .map((n) => Math.round(n * 4))
+                .join("/")
+            })
+          )
+          least = Math.min(least, unique.size)
+          if (++count === 6) resolve(least)
+          else requestAnimationFrame(sample)
+        }
+        requestAnimationFrame(sample)
+      })
+  )
+  expect(poses).toBeGreaterThanOrEqual(5)
+
+  const card = github(page)
+  const original = await card
+    .locator(".bookmark-card-logo-art")
+    .evaluateHandle((node) => ({ node, loop: node.getAnimations()[0] }))
+  const handle = card.getByRole("button", { name: "调整 GitHub 的顺序" })
+  await handle.focus()
+  await page.keyboard.press("Space")
+  await page.keyboard.press("ArrowRight")
+  await expect(
+    page.locator('[aria-live="assertive"]').filter({
+      hasText: "over droppable area bm-vercel",
+    })
+  ).toHaveCount(1)
+  await page.keyboard.press("Space")
+  await expect(
+    page.locator("[data-bookmark-grid] [data-bm-card-id]").nth(1)
+  ).toHaveAttribute("data-bm-card-id", "bm-github")
+  expect(
+    await original.evaluate(
+      ({ node, loop }) =>
+        node.isConnected &&
+        node.getAnimations()[0] === loop &&
+        loop.playState === "running"
+    )
+  ).toBe(true)
+  await original.dispose()
+
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await expect.poll(running).toBe(0)
+  await expect(art.first()).toHaveCSS("transform", "none")
+  await toggle(page, true).click()
+})

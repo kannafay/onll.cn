@@ -9,6 +9,10 @@ export type SpotlightCardProps = React.HTMLAttributes<HTMLDivElement> & {
   ref?: React.Ref<HTMLDivElement>;
   /** Only standalone surfaces sample the page. Inset controls share their parent's glass. */
   material?: 'glass' | 'panel' | 'inset';
+  /** Off-page carousel surfaces keep their DOM but do no pointer or frame work. */
+  enabled?: boolean;
+  /** Re-evaluate the last hover point when an ancestor slides beneath it. */
+  motionContainer?: React.RefObject<HTMLElement | null>;
   spotlightColor?: string;
   intensity?: number;
   spotlightSize?: number;
@@ -60,6 +64,7 @@ const NOISE =
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 const FALLOFF_CACHE = new Map<string, string>();
+const hoverByContainer = new WeakMap<HTMLElement, { x: number; y: number; active: boolean }>();
 
 const falloff = (color: string, softness: number) => {
   const soft = clamp(softness, 0, 1);
@@ -96,6 +101,8 @@ const SpotlightCard = ({
   ref,
   children,
   material = 'inset',
+  enabled = true,
+  motionContainer,
   className = '',
   style,
   spotlightColor,
@@ -147,13 +154,20 @@ const SpotlightCard = ({
     const root = rootRef.current;
     const light = lightRef.current;
     const edge = edgeRef.current;
-    if (!root || !light || !edge) return undefined;
+    const noise = grainRef.current;
+    if (!enabled || !root || !light || !edge) return undefined;
 
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reduce = preference.matches;
     const state = { x: 0, y: 0, presence: 0, flare: 0, time: Math.random() * 60, pressed: false, visible: true };
-    const pointer = { x: 0, y: 0, active: false };
+    const container = motionContainer?.current;
+    const pointer = (container && hoverByContainer.get(container)) || { x: 0, y: 0, active: false };
+    if (container) hoverByContainer.set(container, pointer);
     const drawn = { light: '', edge: '', noise: '', lightOp: '0', edgeOp: '0', noiseOp: '0' };
-    let focus: Element | null = null;
+    // Keyboard paging can focus a tile in a layout effect, before this
+    // newly enabled surface has subscribed to focusin.
+    const focused = root.ownerDocument.activeElement;
+    let focus: Element | null = focused && root.contains(focused) && focused.matches(':focus-visible') ? focused : null;
     let raf = 0;
     let last = 0;
     let alive = true;
@@ -281,6 +295,7 @@ const SpotlightCard = ({
     wakeRef.current = wake;
 
     const onMove = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
       pointer.x = event.clientX;
       pointer.y = event.clientY;
       pointer.active = true;
@@ -300,6 +315,7 @@ const SpotlightCard = ({
     };
     const onUp = (event: PointerEvent) => {
       if (event.pointerType !== 'mouse') pointer.active = false;
+      if (event.pointerType === 'touch') focus = null;
       if (!state.pressed && event.pointerType === 'mouse') return;
       state.pressed = false;
       wake();
@@ -317,6 +333,16 @@ const SpotlightCard = ({
     const onScroll = () => {
       if (pointer.active || state.presence > 0) wake();
     };
+    const onTransitionEnd = (event: TransitionEvent) => {
+      if (event.propertyName === 'transform' && event.target instanceof Element && event.target.contains(root)) onScroll();
+    };
+    const onKeyboardFocus = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target.matches(':focus-visible')) {
+        pointer.active = false;
+        if (state.presence > 0) wake();
+      }
+    };
+    const onPreference = () => { reduce = preference.matches; onScroll(); };
 
     const observer = new IntersectionObserver(entries => {
       state.visible = entries.some(entry => entry.isIntersecting);
@@ -331,7 +357,10 @@ const SpotlightCard = ({
     root.addEventListener('pointerdown', onDown);
     root.addEventListener('focusin', onFocusIn);
     root.addEventListener('focusout', onFocusOut);
-    if (settingsRef.current.ambient) wake();
+    container?.addEventListener('transitionend', onTransitionEnd);
+    container?.addEventListener('focusin', onKeyboardFocus);
+    preference.addEventListener('change', onPreference);
+    if (settingsRef.current.ambient || pointer.active || focus) wake();
 
     return () => {
       alive = false;
@@ -345,9 +374,16 @@ const SpotlightCard = ({
       root.removeEventListener('pointerdown', onDown);
       root.removeEventListener('focusin', onFocusIn);
       root.removeEventListener('focusout', onFocusOut);
+      container?.removeEventListener('transitionend', onTransitionEnd);
+      container?.removeEventListener('focusin', onKeyboardFocus);
+      preference.removeEventListener('change', onPreference);
       wakeRef.current = null;
+      activeRef.current = false;
+      light.style.opacity = '0';
+      edge.style.opacity = '0';
+      if (noise) noise.style.opacity = '0';
     };
-  }, []);
+  }, [enabled, motionContainer]);
 
   const forwardedRef = useRef(ref);
   useInsertionEffect(() => {
@@ -389,6 +425,7 @@ const SpotlightCard = ({
     >
       <span
         ref={lightRef}
+        data-spotlight-layer="fill"
         className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit] opacity-0"
         aria-hidden="true"
       />
@@ -411,6 +448,7 @@ const SpotlightCard = ({
       />
       <span
         ref={edgeRef}
+        data-spotlight-layer="edge"
         className="pointer-events-none absolute inset-0 z-[1] rounded-[inherit] p-px opacity-0 [-webkit-mask:linear-gradient(#000_0_0)_content-box,linear-gradient(#000_0_0)] [-webkit-mask-composite:xor] [mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)]"
         aria-hidden="true"
       />

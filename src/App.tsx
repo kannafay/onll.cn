@@ -1014,7 +1014,7 @@ export function App() {
       setGroupDialogAnchor(
         anchorEl ??
           document.querySelector<HTMLElement>(
-            '[data-morph-anchor="add-group"]'
+            '[data-morph-anchor="manage-groups"]'
           )
       )
       setGroupDialogSession((n) => n + 1)

@@ -423,10 +423,15 @@ test("分组管理保留在新建与编辑弹窗下方，平级工具仍然互�
 
 test("空分组新增书签后收回分组标签，面板边缘提前退场", async ({ page }) => {
   await openPage(page)
-  await page.locator('[data-morph-anchor="add-group"] button').click()
+  await page.getByRole("button", { name: "分组管理", exact: true }).click()
+  const groups = page.getByRole("dialog", { name: "分组排序与管理" })
+  await groups.getByRole("button", { name: "新建", exact: true }).click()
   const create = page.getByRole("dialog", { name: "新建书签分组" })
   await create.getByRole("textbox").fill("落位测试")
   await create.getByRole("button", { name: "创建分组" }).click()
+  await expect(create).toHaveCount(0)
+  await groups.getByRole("button", { name: "收起分组管理" }).click()
+  await expect(groups).toHaveCount(0)
   const empty = page.locator('[data-morph-anchor="empty-add-bookmark"] button')
   await expect(empty).toBeVisible()
   await page.emulateMedia({ reducedMotion: "no-preference" })

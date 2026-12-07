@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 import {
   BACKGROUND_STYLES,
   DEFAULT_THEME,
@@ -16,6 +16,87 @@ const selectedId = (page: Page) =>
   toolbar(page)
     .locator('[data-background-option][aria-pressed="true"]')
     .getAttribute("data-background-option")
+
+const spotlight = (target: Locator) =>
+  target.locator("xpath=ancestor-or-self::*[@data-theme-control-spotlight][1]")
+const layer = (root: Locator, part: "fill" | "edge") =>
+  root.locator(`:scope > [data-spotlight-layer="${part}"]`)
+
+async function litLayers(root: Locator) {
+  return root.evaluate((node) =>
+    ["fill", "edge"].map((kind) => {
+      const layer = node.querySelector<HTMLElement>(
+        `:scope > [data-spotlight-layer="${kind}"]`
+      )!
+      const css = getComputedStyle(layer)
+      const origin = / at (-?[\d.]+)px (-?[\d.]+)px/.exec(css.backgroundImage)
+      return {
+        opacity: Number(css.opacity),
+        // Keep the actual radius, color and complete sequence of falloff stops.
+        gradient: css.backgroundImage.replace(
+          / at -?[\d.]+px -?[\d.]+px/,
+          " at origin"
+        ),
+        x: origin ? +origin[1] : null,
+        y: origin ? +origin[2] : null,
+        mask: css.maskImage || css.webkitMaskImage,
+      }
+    })
+  )
+}
+
+async function pointerAt(page: Page, root: Locator, x: number, y: number) {
+  const r = (await root.boundingBox())!
+  await page.mouse.move(r.x + x, r.y + y)
+  // Reduced motion applies the next input on its first scheduled paint.
+  await page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  )
+}
+
+// A live gradient can still be covered by the opaque thumbnail. Compare the
+// painted image interior while changing only the fill layer, never the input.
+async function visiblePreviewFill(root: Locator) {
+  const normal = await root.screenshot({ scale: "css" })
+  const muted = await root.screenshot({
+    scale: "css",
+    style:
+      '.background-style-picker [data-spotlight-layer="fill"] { visibility: hidden !important; }',
+  })
+  return root.evaluate(
+    async (_, sources) => {
+      const images = await Promise.all(
+        sources.map(async (source) => {
+          const image = new Image()
+          image.src = "data:image/png;base64," + source
+          await image.decode()
+          const canvas = document.createElement("canvas")
+          canvas.width = image.width
+          canvas.height = image.height
+          const ctx = canvas.getContext("2d")!
+          ctx.drawImage(image, 0, 0)
+          return ctx.getImageData(
+            6,
+            6,
+            Math.floor(image.width / 2),
+            Math.floor(image.height / 3)
+          ).data
+        })
+      )
+      let changed = 0
+      for (let i = 0; i < images[0].length; i += 4) {
+        if (
+          [0, 1, 2].some(
+            (c) => Math.abs(images[0][i + c] - images[1][i + c]) > 2
+          )
+        )
+          changed++
+      }
+      return changed / (images[0].length / 4)
+    },
+    [normal.toString("base64"), muted.toString("base64")]
+  )
+}
 
 async function expectFlushEdges(page: Page) {
   const custom = page.getByRole("button", { name: "自定义图片", exact: true })
@@ -46,8 +127,8 @@ async function expectFlushEdges(page: Page) {
 
 test("自定义图片整行悬停和移出都有过渡，减少动态时不移动", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" })
-  await show(page)
   await page.emulateMedia({ reducedMotion: "no-preference" })
+  await show(page)
   const row = page.getByRole("button", { name: "自定义图片" })
   const arrow = row.locator(".background-style-custom-arrow")
   const midpoints = await arrow.evaluateHandle((el) => {
@@ -62,16 +143,16 @@ test("自定义图片整行悬停和移出都有过渡，减少动态时不移�
     })
     return values
   })
-  const restColor = await row.evaluate(
-    (el) => getComputedStyle(el).backgroundColor
-  )
+  const light = layer(spotlight(row), "fill")
   await row.hover()
   await expect(arrow).toHaveCSS("transform", "matrix(1, 0, 0, 1, 3, 0)")
-  await expect(row).not.toHaveCSS("background-color", restColor)
+  await expect
+    .poll(() => light.evaluate((el) => Number(getComputedStyle(el).opacity)))
+    .toBeGreaterThan(0)
   await expect(row).toHaveAttribute("aria-pressed", "false")
   await page.mouse.move(1, 1)
   await expect(arrow).toHaveCSS("transform", "none")
-  await expect(row).toHaveCSS("background-color", restColor)
+  await expect(light).toHaveCSS("opacity", "0")
   const samples = await midpoints.jsonValue()
   expect(samples).toHaveLength(2)
   for (const value of samples) {
@@ -82,9 +163,180 @@ test("自定义图片整行悬停和移出都有过渡，减少动态时不移�
   await page.emulateMedia({ reducedMotion: "reduce" })
   await row.hover()
   await expect(arrow).toHaveCSS("transform", "none")
-  await expect(row).not.toHaveCSS("background-color", restColor)
+  await expect
+    .poll(() => light.evaluate((el) => Number(getComputedStyle(el).opacity)))
+    .toBeGreaterThan(0)
+  // Change the preference on the open panel. Its glow must follow the very
+  // next paint rather than continue interpolating as it did before the switch.
+  await pointerAt(page, spotlight(row), 22, 12)
+  for (const light of await litLayers(spotlight(row))) {
+    expect(Math.abs(light.x! - 22)).toBeLessThan(1.25)
+    expect(Math.abs(light.y! - 12)).toBeLessThan(1.25)
+  }
   await row.click()
   await expect(row).toHaveAttribute("aria-pressed", "true")
+})
+
+for (const mode of ["dark", "light"] as const) {
+  test(`${mode} 下背景预览、自定义、亮度和光标共享同一指针光斑及边缘衰减`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 1000 })
+    await page.addInitScript(
+      ({ key, theme }) => localStorage.setItem(key, JSON.stringify(theme)),
+      {
+        key: STORAGE_KEYS.theme,
+        theme: {
+          ...DEFAULT_THEME,
+          mode,
+          modePreference: mode,
+          auroraPaused: true,
+          pointerStrength: 0,
+        },
+      }
+    )
+    await page.goto("/", { waitUntil: "domcontentloaded" })
+    await show(page)
+    const picker = page.locator(".background-style-picker")
+    const first = toolbar(page).getByRole("button").first()
+    const custom = picker.getByRole("button", { name: "自定义图片" })
+    const brightness = page.getByRole("tab", { name: "明亮", exact: true })
+    const cursor = page.getByRole("tab", { name: "强烈", exact: true })
+    const before = await selectedId(page)
+    for (const part of ["fill", "edge"] as const)
+      await expect(
+        picker.locator(
+          `[data-theme-control-spotlight] > [data-spotlight-layer="${part}"]`
+        )
+      ).toHaveCount(styles.length + 1)
+    await expect(picker.locator("[title]")).toHaveCount(0)
+    let reference: Awaited<ReturnType<typeof litLayers>> | undefined
+    for (const target of [brightness, cursor, first, custom]) {
+      const root = spotlight(target)
+      await root.scrollIntoViewIfNeeded()
+      await pointerAt(page, root, 18, 14)
+      const inside = await litLayers(root)
+      for (const value of inside) {
+        expect(value.gradient).toContain("radial-gradient")
+        expect(value.opacity).toBeGreaterThan(0)
+        expect(Math.abs(value.x! - 18)).toBeLessThan(1.25)
+        expect(Math.abs(value.y! - 14)).toBeLessThan(1.25)
+      }
+      expect(inside[1].mask).toContain("gradient")
+      if (reference) {
+        for (const [i, value] of inside.entries()) {
+          expect(value.gradient).toBe(reference[i].gradient)
+          expect(value.opacity).toBeCloseTo(reference[i].opacity, 3)
+        }
+      } else reference = inside
+
+      await pointerAt(page, root, 34, 16)
+      for (const value of await litLayers(root)) {
+        expect(Math.abs(value.x! - 34)).toBeLessThan(1.25)
+        expect(Math.abs(value.y! - 16)).toBeLessThan(1.25)
+      }
+      if (target === first || target === custom) {
+        const hint = target === first ? styles[0].subtitle : "本地壁纸调节"
+        await expect(
+          page.getByRole("tooltip").filter({ hasText: hint })
+        ).toBeVisible()
+      }
+      if (target === first)
+        expect(await visiblePreviewFill(root)).toBeGreaterThan(0.12)
+      // Halfway through the real 44px proximity region, the quadratic falloff
+      // has a quarter of the inside opacity. Use the rendered fractional origin.
+      await pointerAt(page, root, -22, 14)
+      const near = await litLayers(root)
+      for (const [i, value] of near.entries()) {
+        expect(Math.abs(value.x! + 22)).toBeLessThan(1.25)
+        expect(value.gradient).toBe(inside[i].gradient)
+        expect(value.opacity / inside[i].opacity).toBeCloseTo(
+          (1 + value.x! / 44) ** 2,
+          2
+        )
+      }
+      await pointerAt(page, root, -46, 14)
+      for (const part of ["fill", "edge"] as const)
+        await expect(layer(root, part)).toHaveCSS("opacity", "0")
+      if (target === first || target === custom) {
+        const hint = target === first ? styles[0].subtitle : "本地壁纸调节"
+        await expect(
+          page.getByRole("tooltip").filter({ hasText: hint })
+        ).toHaveCount(0)
+      }
+    }
+    if (mode === "dark") {
+      const old = spotlight(
+        picker.locator(`[data-background-option="${styles[0].id}"]`)
+      )
+      await old.scrollIntoViewIfNeeded()
+      await pointerAt(page, old, 18, 14)
+      await page.mouse.wheel(0, 120)
+      await expect(pageDot(page, 2)).toHaveAttribute("aria-current", "page")
+      // The pointer stays still. The newly visible tile must receive its glow
+      // without another move, and the now-inert first page must lose it.
+      const current = spotlight(
+        picker.locator(`[data-background-option="${styles[4].id}"]`)
+      )
+      await expect
+        .poll(async () => (await litLayers(current)).map((v) => v.opacity))
+        .toEqual(reference!.map((v) => v.opacity))
+      for (const part of ["fill", "edge"] as const) {
+        await expect(layer(old, part)).toHaveCSS("opacity", "0")
+      }
+    }
+    expect(await selectedId(page)).toBe(before)
+  })
+}
+
+test("键盘浏览背景时显示当前卡片的统一提示，翻页和离开不会残留", async ({
+  page,
+}) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await show(page)
+  await page.mouse.move(1, 1)
+  const right = page.getByRole("button", { name: "下一页" })
+  await right.focus()
+  await page.keyboard.press("Tab")
+  for (const i of [0, 1, 5]) {
+    if (i === 1) await page.keyboard.press("ArrowRight")
+    if (i === 5) await page.keyboard.press("PageDown")
+    const tile = toolbar(page).getByRole("button", { name: styles[i].name })
+    await expect(tile).toBeFocused()
+    const hint = page
+      .getByRole("tooltip")
+      .filter({ hasText: styles[i].subtitle })
+    await expect(hint).toBeVisible()
+    const descriptionId = await hint.getAttribute("id")
+    expect(descriptionId).toBeTruthy()
+    expect(
+      (await tile.getAttribute("aria-describedby"))?.split(/\s+/)
+    ).toContain(descriptionId)
+    const root = spotlight(tile)
+    const box = (await root.boundingBox())!
+    await expect
+      .poll(async () =>
+        (await litLayers(root)).every(
+          (light) =>
+            light.opacity > 0 &&
+            light.x !== null &&
+            light.y !== null &&
+            Math.abs(light.x - box.width / 2) < 1.25 &&
+            Math.abs(light.y - box.height / 2) < 1.25
+        )
+      )
+      .toBe(true)
+  }
+  await page.keyboard.press("Tab")
+  await expect(page.getByRole("button", { name: "自定义图片" })).toBeFocused()
+  await expect(
+    page.getByRole("tooltip").filter({ hasText: "本地壁纸调节" })
+  ).toBeVisible()
+  await page.keyboard.press("Tab")
+  await expect(
+    page.getByRole("tooltip").filter({ hasText: "本地壁纸调节" })
+  ).toHaveCount(0)
+  expect(await selectedId(page)).toBe(styles[0].id)
 })
 
 for (const [width, height] of [
@@ -226,6 +478,23 @@ test("移动端触控换页，并保留短屏面板纵向滚动", async ({
     await page.goto("/", { waitUntil: "domcontentloaded" })
     await show(page)
     const gallery = toolbar(page)
+    await gallery.getByRole("button").first().tap()
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    )
+    const lights = gallery.locator("[data-spotlight-layer]")
+    await expect(lights).toHaveCount(styles.length * 2)
+    await expect
+      .poll(() =>
+        lights.evaluateAll((nodes) =>
+          nodes.every((el) => Number(getComputedStyle(el).opacity) === 0)
+        )
+      )
+      .toBe(true)
+    await expect(page.getByRole("tooltip")).toHaveCount(0)
     const box = (await gallery.boundingBox())!
     const x = box.x + box.width * 0.74,
       y = box.y + box.height * 0.7
@@ -322,6 +591,10 @@ test("窄屏已选自定义壁纸时，各页左右边缘仍与长文件名一�
       await row.evaluate((el) => el.getBoundingClientRect().right < innerWidth)
     ).toBe(true)
   }
+  await row.hover()
+  await expect(
+    page.getByRole("tooltip").filter({ hasText: fileName })
+  ).toBeVisible()
 })
 
 test("真实滚轮支持两轴，一组小滚量只翻一页并在边界放行", async ({ page }) => {

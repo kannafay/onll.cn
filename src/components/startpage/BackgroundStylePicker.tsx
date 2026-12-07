@@ -14,12 +14,14 @@ import {
   ImagePlusIcon,
 } from "lucide-react"
 import { BACKGROUND_STYLES } from "@/data/presets"
+import { SimpleTooltip } from "@/components/ui/tooltip"
 import type {
   BackgroundColorPreset,
   BackgroundType,
   CustomBackgroundSettings,
   ThemeMode,
 } from "@/types/startpage"
+import { ThemeControlSpotlight } from "./ThemeControlSpotlight"
 import "./background-style-picker.css"
 
 const styles = BACKGROUND_STYLES.filter((style) => style.id !== "custom-image")
@@ -56,6 +58,7 @@ export function BackgroundStylePicker({
     clampPage(Math.floor(selected / pageSize))
   )
   const [focusIndex, setFocusIndex] = useState(selected)
+  const picker = useRef<HTMLElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const pendingFocus = useRef<number | null>(null)
   const wheelGesture = useRef({
@@ -85,10 +88,14 @@ export function BackgroundStylePicker({
   }
 
   useLayoutEffect(() => {
-    if (pendingFocus.current !== null) {
-      focusTile(pendingFocus.current)
+    if (pendingFocus.current === null) return
+    // Let the newly active page's tooltip triggers finish enabling before
+    // focusing the destination. Its first keyboard focus should show its hint.
+    const frame = requestAnimationFrame(() => {
+      if (pendingFocus.current !== null) focusTile(pendingFocus.current)
       pendingFocus.current = null
-    }
+    })
+    return () => cancelAnimationFrame(frame)
   }, [page])
 
   useEffect(() => {
@@ -253,6 +260,7 @@ export function BackgroundStylePicker({
 
   return (
     <section
+      ref={picker}
       data-morph-stagger
       className="background-style-picker flex flex-col gap-1.5"
       style={{ "--preview-accent": activePreset.spotlight } as CSSProperties}
@@ -339,78 +347,105 @@ export function BackgroundStylePicker({
               data-background-page={p + 1}
             >
               {items.map((style, i) => (
-                <button
+                <ThemeControlSpotlight
                   key={style.id}
-                  type="button"
-                  aria-label={style.name}
-                  aria-pressed={backgroundType === style.id}
-                  data-background-option={style.id}
-                  tabIndex={
-                    p === page && tabIndex === p * pageSize + i ? 0 : -1
-                  }
-                  onFocus={() => setFocusIndex(p * pageSize + i)}
-                  onClick={() => {
-                    if (backgroundType !== style.id) onSelectStyle(style.id)
-                  }}
-                  title={style.subtitle}
-                  className="background-style-tile"
+                  theme={themeMode}
+                  color={activePreset.spotlight}
+                  enabled={p === page}
+                  motionContainer={picker}
+                  className="background-style-option-surface min-w-0 rounded-lg p-0"
                 >
-                  <span className="background-style-art">
-                    <img
-                      src={`${import.meta.env.BASE_URL}background-previews/${themeMode}/${style.id}.webp`}
-                      alt=""
-                      width="224"
-                      height="112"
-                      draggable={false}
-                    />
-                    {backgroundType === style.id && (
-                      <span className="background-style-check">
-                        <CheckIcon size={10} strokeWidth={3} />
+                  <SimpleTooltip content={style.subtitle} disabled={p !== page}>
+                    <button
+                      type="button"
+                      aria-label={style.name}
+                      aria-pressed={backgroundType === style.id}
+                      data-background-option={style.id}
+                      tabIndex={
+                        p === page && tabIndex === p * pageSize + i ? 0 : -1
+                      }
+                      onFocus={() => setFocusIndex(p * pageSize + i)}
+                      onClick={() => {
+                        if (backgroundType !== style.id) onSelectStyle(style.id)
+                      }}
+                      className="background-style-tile"
+                    >
+                      <span className="background-style-art">
+                        <img
+                          src={`${import.meta.env.BASE_URL}background-previews/${themeMode}/${style.id}.webp`}
+                          alt=""
+                          width="224"
+                          height="112"
+                          draggable={false}
+                        />
+                        {backgroundType === style.id && (
+                          <span className="background-style-check">
+                            <CheckIcon size={10} strokeWidth={3} />
+                          </span>
+                        )}
                       </span>
-                    )}
-                  </span>
-                  <span className="background-style-name">{style.name}</span>
-                </button>
+                      <span className="background-style-name">
+                        {style.name}
+                      </span>
+                    </button>
+                  </SimpleTooltip>
+                </ThemeControlSpotlight>
               ))}
             </div>
           ))}
         </div>
       </div>
-      <button
-        type="button"
-        aria-label={customImage.name}
-        aria-pressed={backgroundType === customImage.id}
-        data-background-option={customImage.id}
-        onClick={() => {
-          if (backgroundType !== customImage.id) onSelectStyle(customImage.id)
-        }}
-        className="background-style-custom flex min-h-9 items-center gap-2 rounded-lg border border-foreground/10 px-2 py-1 text-start"
+      <ThemeControlSpotlight
+        theme={themeMode}
+        color={activePreset.spotlight}
+        motionContainer={picker}
+        className="background-style-option-surface rounded-lg p-0"
       >
-        <span className="background-style-custom-preview flex h-6 w-9 shrink-0 items-center justify-center overflow-hidden rounded bg-foreground/6 text-muted-foreground">
-          {customBgImage ? (
-            <img
-              src={customBgImage}
-              alt=""
-              className="size-full object-cover"
-            />
-          ) : (
-            <ImagePlusIcon className="size-4" />
-          )}
-        </span>
-        <span className="shrink-0 text-[11.5px] font-medium">
-          {customImage.name}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-[10.5px] text-muted-foreground">
-          {customBgImage
-            ? customBgSettings.fileName || "调整构图与遮罩"
-            : "使用本地壁纸"}
-        </span>
-        {backgroundType === customImage.id ? (
-          <CheckIcon className="size-3.5 shrink-0" />
-        ) : (
-          <ChevronRightIcon className="background-style-custom-arrow size-3.5 shrink-0 text-muted-foreground" />
-        )}
-      </button>
+        <SimpleTooltip
+          content={
+            customBgImage && customBgSettings.fileName
+              ? customBgSettings.fileName
+              : customImage.subtitle
+          }
+        >
+          <button
+            type="button"
+            aria-label={customImage.name}
+            aria-pressed={backgroundType === customImage.id}
+            data-background-option={customImage.id}
+            onClick={() => {
+              if (backgroundType !== customImage.id)
+                onSelectStyle(customImage.id)
+            }}
+            className="background-style-custom flex min-h-9 items-center gap-2 rounded-lg border border-foreground/10 px-2 py-1 text-start"
+          >
+            <span className="background-style-custom-preview flex h-6 w-9 shrink-0 items-center justify-center overflow-hidden rounded bg-foreground/6 text-muted-foreground">
+              {customBgImage ? (
+                <img
+                  src={customBgImage}
+                  alt=""
+                  className="size-full object-cover"
+                />
+              ) : (
+                <ImagePlusIcon className="size-4" />
+              )}
+            </span>
+            <span className="shrink-0 text-[11.5px] font-medium">
+              {customImage.name}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-[10.5px] text-muted-foreground">
+              {customBgImage
+                ? customBgSettings.fileName || "调整构图与遮罩"
+                : "使用本地壁纸"}
+            </span>
+            {backgroundType === customImage.id ? (
+              <CheckIcon className="size-3.5 shrink-0" />
+            ) : (
+              <ChevronRightIcon className="background-style-custom-arrow size-3.5 shrink-0 text-muted-foreground" />
+            )}
+          </button>
+        </SimpleTooltip>
+      </ThemeControlSpotlight>
     </section>
   )
 }

@@ -25,6 +25,7 @@ import {
 import { cn } from "cn"
 import SpotlightCard from "@/components/SpotlightCard"
 import { CustomBackgroundControls } from "@/components/startpage/CustomBackgroundControls"
+import { ThemeControlSpotlight } from "@/components/startpage/ThemeControlSpotlight"
 import { BackgroundStylePicker } from "@/components/startpage/BackgroundStylePicker"
 import { MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
@@ -624,27 +625,10 @@ export function ThemeSettingsPopover({
                           <SunMediumIcon className="size-3 opacity-70" />
                           <span>背景亮度</span>
                         </span>
-                        <SpotlightCard
+                        <ThemeControlSpotlight
                           theme={theme.mode}
-                          spotlightColor={spotlightColor}
-                          intensity={isDark ? 0.13 : 0.36}
-                          borderGlow={isDark ? 0.52 : 0.65}
-                          spotlightSize={200}
-                          softness={0.85}
-                          proximity={44}
+                          color={spotlightColor}
                           className="grid grid-cols-3 gap-0.5 rounded-full p-1"
-                          style={
-                            {
-                              "--spotlight-card-surface": "var(--glass-bg)",
-                              "--spotlight-card-border":
-                                "var(--glass-border-outer)",
-                              "--spotlight-card-rim":
-                                "var(--glass-rim-diagonal)",
-                              "--spotlight-card-sheen":
-                                "var(--glass-surface-sheen)",
-                              "--spotlight-card-shadow": "none",
-                            } as React.CSSProperties
-                          }
                         >
                           {INTENSITY_OPTIONS.map(({ value, label, Icon }) => {
                             const selected = currentIntensity === value
@@ -685,7 +669,7 @@ export function ThemeSettingsPopover({
                               </motion.button>
                             )
                           })}
-                        </SpotlightCard>
+                        </ThemeControlSpotlight>
                       </div>
 
                       <div className="flex flex-col gap-1.5">
@@ -693,27 +677,10 @@ export function ThemeSettingsPopover({
                           <MousePointerClickIcon className="size-3 opacity-70" />
                           <span>光标动效</span>
                         </span>
-                        <SpotlightCard
+                        <ThemeControlSpotlight
                           theme={theme.mode}
-                          spotlightColor={spotlightColor}
-                          intensity={isDark ? 0.13 : 0.36}
-                          borderGlow={isDark ? 0.52 : 0.65}
-                          spotlightSize={200}
-                          softness={0.85}
-                          proximity={44}
+                          color={spotlightColor}
                           className="grid grid-cols-4 gap-0.5 rounded-full p-1"
-                          style={
-                            {
-                              "--spotlight-card-surface": "var(--glass-bg)",
-                              "--spotlight-card-border":
-                                "var(--glass-border-outer)",
-                              "--spotlight-card-rim":
-                                "var(--glass-rim-diagonal)",
-                              "--spotlight-card-sheen":
-                                "var(--glass-surface-sheen)",
-                              "--spotlight-card-shadow": "none",
-                            } as React.CSSProperties
-                          }
                         >
                           {POINTER_STRENGTH_TABS.map(
                             ({ value, label, Icon }) => {
@@ -756,7 +723,7 @@ export function ThemeSettingsPopover({
                               )
                             }
                           )}
-                        </SpotlightCard>
+                        </ThemeControlSpotlight>
                       </div>
                     </div>
                   </motion.div>

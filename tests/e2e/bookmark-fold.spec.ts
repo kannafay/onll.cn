@@ -231,6 +231,175 @@ test("both disclosure labels travel and fade together", async ({ page }) => {
   }
 })
 
+test("folding keeps the first twelve cards painted and never flashes the hidden rows or scrollbar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await start(page)
+  const toggle = page.locator(toggleSelector)
+  const viewport = page.locator("[data-bookmark-fold-viewport]")
+  await toggle.scrollIntoViewIfNeeded()
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  const recorder = await viewport.evaluateHandle((outer) => {
+    const grid = outer.querySelector<HTMLElement>("[data-bookmark-grid]")!
+    const button = document.querySelector<HTMLElement>(
+      "[data-bookmark-expand-toggle]"
+    )!
+    const scroller = outer.closest<HTMLElement>(
+      "[data-overlayscrollbars-viewport]"
+    )!
+    const labelBox = button.querySelector<HTMLElement>(
+      "[data-bookmark-fold-labels]"
+    )!
+    const collapsed = outer.getBoundingClientRect().height
+    const retained = Array.from(
+      grid.querySelectorAll<HTMLElement>("[data-bm-card-id]"),
+      (card) => {
+        const title = card.querySelector<HTMLElement>(".bookmark-card-title")!
+        const rect = title.getBoundingClientRect()
+        return {
+          card,
+          title,
+          text: title.textContent,
+          x: rect.x,
+          y: rect.y - outer.getBoundingClientRect().top,
+        }
+      }
+    )
+    const alpha = (el: Element) => {
+      let opacity = 1
+      for (let n: Element | null = el; n && n !== outer; n = n.parentElement) {
+        const s = getComputedStyle(n)
+        if (s.visibility === "hidden" || s.display === "none") return 0
+        opacity *= Number(s.opacity)
+      }
+      return opacity
+    }
+    const sample = () => {
+      const clip = outer.getBoundingClientRect()
+      const cards = grid.querySelectorAll<HTMLElement>("[data-bm-card-id]")
+      const label = labelBox.getBoundingClientRect()
+      let readable = 0,
+        drift = 0,
+        listChanged = false,
+        faintest = 1,
+        leaked = 0
+      for (const span of labelBox.children) {
+        const r = span.getBoundingClientRect()
+        const visible = Math.max(
+          0,
+          Math.min(label.bottom, r.bottom) - Math.max(label.top, r.top)
+        )
+        if (span.textContent?.trim() && r.height)
+          readable +=
+            (visible / r.height) * Number(getComputedStyle(span).opacity)
+      }
+      retained.forEach(({ card, title, text, x, y }, index) => {
+        listChanged ||=
+          cards[index] !== card ||
+          !card.contains(title) ||
+          title.textContent !== text
+        const r = title.getBoundingClientRect()
+        drift = Math.max(drift, Math.abs(r.x - x), Math.abs(r.y - clip.top - y))
+        faintest = Math.min(faintest, alpha(title))
+      })
+      // Removed Motion children can remain absolutely positioned for a paint.
+      // Inspect their actual clipped painted area even when inert disables hit testing.
+      if (clip.height <= collapsed + 1 && cards.length > 12) {
+        for (const card of Array.from(cards).slice(12)) {
+          const r = card.getBoundingClientRect()
+          let top = Math.max(r.top, clip.bottom + 1, 0)
+          let bottom = Math.min(r.bottom, window.innerHeight)
+          for (
+            let p = card.parentElement;
+            bottom > top && p;
+            p = p.parentElement
+          ) {
+            if (getComputedStyle(p).overflowY === "visible") continue
+            const b = p.getBoundingClientRect()
+            top = Math.max(top, b.top)
+            bottom = Math.min(bottom, b.bottom)
+          }
+          if (bottom > top + 1 && alpha(card) > 0.02) leaked++
+        }
+      }
+      return {
+        height: clip.height,
+        scrollHeight: scroller.scrollHeight,
+        readable,
+        drift,
+        faintest,
+        listChanged,
+        leaked,
+      }
+    }
+    const frames = [sample()]
+    let raf = 0
+    const frame = () => {
+      frames.push(sample())
+      raf = requestAnimationFrame(frame)
+    }
+    raf = requestAnimationFrame(frame)
+    return { frames, stop: () => cancelAnimationFrame(raf) }
+  })
+  try {
+    for (const expand of [true, false]) {
+      await toggle.scrollIntoViewIfNeeded()
+      const index = await recorder.evaluate((r) => r.frames.length - 1)
+      await toggle.click()
+      await expect(toggle).toHaveAttribute("aria-expanded", String(expand))
+      await expect
+        .poll(() =>
+          viewport.evaluate((el) => ({
+            height: el.style.height,
+            count: el.querySelectorAll("[data-bm-card-id]").length,
+          }))
+        )
+        .toEqual({ height: "", count: expand ? 40 : 12 })
+      await viewport.evaluate(
+        () =>
+          new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done()))
+          )
+      )
+      const samples = await recorder.evaluate(
+        (r, start) => r.frames.slice(start),
+        index
+      )
+      const direction = expand ? 1 : -1
+      expect(
+        (samples.at(-1)!.height - samples[0].height) * direction
+      ).toBeGreaterThan(100)
+      const worstRebound = (key: "height" | "scrollHeight") =>
+        Math.max(
+          0,
+          ...samples
+            .slice(1)
+            .map((s, i) => (samples[i][key] - s[key]) * direction)
+        )
+      expect
+        .soft(worstRebound("height"), "the visible grid reverses height")
+        .toBeLessThanOrEqual(2)
+      expect
+        .soft(worstRebound("scrollHeight"), "the document scrollbar rebounds")
+        .toBeLessThanOrEqual(2)
+      expect
+        .soft(
+          Math.max(...samples.map((s) => s.leaked)),
+          "cards painted below the final clip"
+        )
+        .toBe(0)
+      expect(samples.some((s) => s.listChanged)).toBe(false)
+      expect(Math.max(...samples.map((s) => s.drift))).toBeLessThan(2.1)
+      expect(Math.min(...samples.map((s) => s.faintest))).toBeGreaterThan(0.97)
+      expect(Math.min(...samples.map((s) => s.readable))).toBeGreaterThan(0.3)
+    }
+  } finally {
+    await recorder.evaluate((r) => r.stop())
+    await recorder.dispose()
+  }
+})
+
 test("each revealed row accepts input while rows below the reveal edge stay inert", async ({
   page,
 }) => {
@@ -252,12 +421,32 @@ test("each revealed row accepts input while rows below the reveal edge stay iner
       )
       const first = faces[0],
         last = faces[faces.length - 1]
+      const glassAncestors = new Set<Element>()
+      for (const face of faces) {
+        const glass = face.querySelector(".glass-material")
+        if (!glass)
+          throw new Error("A revealed bookmark lost its glass surface")
+        for (
+          let el: Element | null = glass;
+          el && !glassAncestors.has(el);
+          el = el.parentElement
+        ) {
+          glassAncestors.add(el)
+        }
+      }
+      const fadingGlass = Array.from(glassAncestors)
+        .filter((el) => {
+          const opacity = Number(getComputedStyle(el).opacity)
+          return opacity > 0 && opacity < 1
+        })
+        .map((el) => el.className)
       const blending = Array.from(faces).some((face) => {
-        const opacity = parseFloat(face.style.opacity)
+        const content = face.querySelector(".bookmark-card-face")!
+        const opacity = Number(getComputedStyle(content).opacity)
         return opacity > 0.3 && opacity < 1 && face.style.translate !== ""
       })
       if (!first || !last || first.inert || !last.inert)
-        return { blending, usable: false }
+        return { fadingGlass, blending, usable: false }
       const link = first.querySelector("a")!
       link.focus({ preventScroll: true })
       const r = link.getBoundingClientRect()
@@ -266,10 +455,15 @@ test("each revealed row accepts input while rows below the reveal edge stay iner
         r.y + r.height / 2
       )
       return {
+        fadingGlass,
         blending,
         usable: document.activeElement === link && link.contains(hit),
       }
     })
+    expect(
+      sample.fadingGlass,
+      "only content inside the glass may fade"
+    ).toEqual([])
     sawRowBlend ||= sample.blending
     usable ||= sample.usable
     if (sawRowBlend && usable) break
