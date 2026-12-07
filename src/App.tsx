@@ -1904,6 +1904,7 @@ export function App() {
           open={resetConfirmOpen}
           onOpenChange={setResetConfirmOpen}
           anchorEl={resetConfirmAnchor}
+          transparentAnchor
           placement="center"
           maxWidth={412}
           targetRadius={20}

@@ -89,7 +89,10 @@ function isUsableAnchor(el: HTMLElement | null | undefined): el is HTMLElement {
   return rect.width > 0 && rect.height > 0
 }
 
-function createAnchorSnapshot(anchor: HTMLElement): HTMLElement {
+function createAnchorSnapshot(
+  anchor: HTMLElement,
+  keepSurface = false
+): HTMLElement {
   const clone = anchor.cloneNode(true) as HTMLElement
   const computed = window.getComputedStyle(anchor)
 
@@ -129,7 +132,6 @@ function createAnchorSnapshot(anchor: HTMLElement): HTMLElement {
   clone.style.transform = "none"
   clone.style.pointerEvents = "none"
   clone.style.transition = "none"
-  stripSurface(clone)
 
   clone.querySelectorAll<HTMLElement>("[id]").forEach((el) => {
     el.removeAttribute("id")
@@ -138,22 +140,23 @@ function createAnchorSnapshot(anchor: HTMLElement): HTMLElement {
     el.removeAttribute("data-intro")
   })
 
-  clone
-    .querySelectorAll<HTMLElement>(
-      '[style*="--spotlight-card-surface"], [class*="spotlight-card"]'
-    )
-    .forEach((card) => {
-      stripSurface(card)
-      card.style.transform = "none"
-      card.style.transition = "none"
-    })
-  clone
-    .querySelectorAll<HTMLElement>(
-      'span[aria-hidden="true"].pointer-events-none.absolute.inset-0'
-    )
-    .forEach((overlay) => {
-      overlay.remove()
-    })
+  if (!keepSurface) {
+    stripSurface(clone)
+    clone
+      .querySelectorAll<HTMLElement>(
+        '[style*="--spotlight-card-surface"], [class*="spotlight-card"]'
+      )
+      .forEach((card) => {
+        stripSurface(card)
+        card.style.transform = "none"
+        card.style.transition = "none"
+      })
+    clone
+      .querySelectorAll<HTMLElement>(
+        'span[aria-hidden="true"].pointer-events-none.absolute.inset-0'
+      )
+      .forEach((overlay) => overlay.remove())
+  }
 
   const origBadges = anchor.querySelectorAll<HTMLElement>(
     "[data-morph-floating-badge]"
@@ -352,6 +355,7 @@ export function MorphSurface({
   const shellRef = useRef<HTMLDivElement>(null)
   const collapsedRef = useRef<HTMLDivElement>(null)
   const cloneHostRef = useRef<HTMLDivElement>(null)
+  const triggerFaceRef = useRef<HTMLDivElement>(null)
   const floatingBadgeHostRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const tlRef = useRef<gsap.core.Timeline | null>(null)
@@ -663,7 +667,8 @@ export function MorphSurface({
     const material = glassSurfaceRef.current
     const shell = shellRef.current
     const content = contentRef.current
-    if (!frame || !shell || !material || !content) return
+    const triggerFace = triggerFaceRef.current
+    if (!frame || !shell || !material || !content || !triggerFace) return
 
     const wasOpen = prevOpenRef.current
     if (open === wasOpen) return
@@ -698,6 +703,9 @@ export function MorphSurface({
       }
 
       if (reduceMotion || transition === "reveal") {
+        triggerFace.replaceChildren()
+        gsap.set(triggerFace, { opacity: 0 })
+        gsap.set(shell, { opacity: 1 })
         floatingBadgeHostRef.current?.replaceChildren()
         const animate = !reduceMotion
         if (backdropEl && (!animate || !wasInterrupted))
@@ -775,9 +783,15 @@ export function MorphSurface({
           }
           gsap.set(content, { width: "100%" })
           floatingBadgeHostRef.current?.replaceChildren()
+          triggerFace.replaceChildren()
         },
       })
       tlRef.current = tl
+
+      if (wasInterrupted && triggerFace.firstChild) {
+        tl.to(triggerFace, { opacity: 0, duration: 0.13 }, 0)
+        tl.to(shell, { opacity: 1, duration: 0.13 }, 0)
+      }
 
       if (anchor) {
         const useInterruptedRect =
@@ -1300,22 +1314,31 @@ export function MorphSurface({
           )
         }
         // The panel border, diagonal rim and backdrop filter leave as one layer.
-        // The live destination supplies every pixel of the resting control,
-        // including nested SpotlightCard rims and transparent button surfaces.
         tl.to(
           material,
           { opacity: 0, duration: 0.22, ease: "sine.inOut" },
           isTransparentAnchor ? 0.1 : 0.15
         )
         if (!retargeted) {
-          // Begin once the travelling shell is close enough to overlap the button.
-          // Keep pointer events and focus ownership unchanged until onComplete.
-          tl.to(
-            anchor,
-            { opacity: anchorOriginalStyleRef.current?.restingOpacity ?? 1, duration: 0.18, ease: "sine.inOut" },
-            0.23
-          )
-          tl.to(frame, { opacity: 0, duration: 0.17, ease: "sine.inOut" }, 0.27)
+          // Keep the visible button on the moving frame until the original
+          // spring settles. Only its contents and surface crossfade.
+          tl.to(frame, { opacity: 1, duration: 0.1 }, 0)
+          // A close can interrupt the opening fade before the trigger is hidden.
+          tl.to(anchor, { opacity: 0, duration: 0.1 }, 0)
+          // A borderless trigger already has its final appearance in the
+          // returning label. Keep one copy of its text throughout the spring.
+          if (!isTransparentAnchor) {
+            triggerFace.replaceChildren(createAnchorSnapshot(anchor, true))
+            const blend = { duration: 0.16, ease: "sine.inOut" }
+            tl.to(
+              triggerFace,
+              {
+                ...blend,
+                opacity: anchorOriginalStyleRef.current?.restingOpacity ?? 1,
+              },
+              0.23
+            ).to(shell, { ...blend, opacity: 0 }, "<")
+          }
         }
 
         if (isPopover && !retargeted) {
@@ -1633,6 +1656,7 @@ export function MorphSurface({
           </div>
           <div
             ref={collapsedRef}
+            data-slot="morph-surface-collapsed"
             aria-hidden="true"
             inert
             className={cn(
@@ -1652,6 +1676,13 @@ export function MorphSurface({
             )}
           </div>
         </div>
+        <div
+          ref={triggerFaceRef}
+          data-slot="morph-surface-trigger-face"
+          aria-hidden="true"
+          inert
+          className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0"
+        />
         <div
           ref={floatingBadgeHostRef}
           aria-hidden="true"
