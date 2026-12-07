@@ -137,17 +137,21 @@ for (const mode of ["dark", "light"] as const) {
     await page.getByRole("button", { name: "第 1 页", exact: true }).click()
     const selected = gallery.getByRole("button", { name: "Color Bends" })
     await expect(selected).toHaveAttribute("aria-pressed", "true")
+    const ring = page.locator("[data-background-selection-ring]")
     const border = () =>
-      selected.evaluate((el) => getComputedStyle(el, "::after").boxShadow)
+      ring.evaluate((el) => {
+        const css = getComputedStyle(el)
+        return [css.borderColor, css.borderWidth, css.boxShadow]
+      })
     const resting = await border()
-    expect(resting).toContain("inset")
+    await expect(ring).toBeVisible()
     await page.emulateMedia({ reducedMotion: "no-preference" })
     const box = (await selected.boundingBox())!
     await selected.hover({ position: { x: 22, y: box.height - 10 } })
     await expect(
       page.getByRole("tooltip", { name: "丝绸折射光带" })
     ).toBeVisible()
-    expect(await border()).toBe(resting)
+    expect(await border()).toEqual(resting)
     const hovered = await captionContrast(gallery)
     expect(hovered.count).toBeGreaterThan(50)
     expect(hovered.minimum).toBeGreaterThanOrEqual(4.5)

@@ -25,6 +25,8 @@ import {
 import { cn } from "cn"
 import SpotlightCard from "@/components/SpotlightCard"
 import { CustomBackgroundControls } from "@/components/startpage/CustomBackgroundControls"
+import { ThemeSelectionRing, ThemeSelectionCheck } from "./ThemeSelectionRing"
+import { PILL_SPRING } from "./theme-control-motion"
 import { ThemeControlSpotlight } from "@/components/startpage/ThemeControlSpotlight"
 import { BackgroundStylePicker } from "@/components/startpage/BackgroundStylePicker"
 import { MorphSurface } from "@/components/ui/morph-surface"
@@ -56,13 +58,6 @@ const INTENSITY_OPTIONS: {
   { value: "soft", label: "柔和", Icon: SunMediumIcon },
   { value: "vivid", label: "明亮", Icon: SunIcon },
 ]
-
-const PILL_SPRING = {
-  type: "spring" as const,
-  stiffness: 420,
-  damping: 28,
-  mass: 0.78,
-}
 
 const motionPreference = "(prefers-reduced-motion: reduce)"
 const prefersReducedMotion = () => window.matchMedia(motionPreference).matches
@@ -426,6 +421,7 @@ export function ThemeSettingsPopover({
           </div>
 
           <BackgroundStylePicker
+            reduced={reduceMotion}
             backgroundType={backgroundType}
             activePreset={activePreset}
             themeMode={theme.mode}
@@ -452,18 +448,12 @@ export function ThemeSettingsPopover({
                 return (
                   <div key={preset.id} className="relative min-w-0">
                     {selected && (
-                      <motion.span
+                      <ThemeSelectionRing
+                        kind="color"
                         layoutId="settings-color-preset-ring"
-                        transition={PILL_SPRING}
-                        className="pointer-events-none absolute inset-0 z-20 rounded-lg border transition-[border-color,box-shadow] duration-300"
-                        style={{
-                          borderColor: isDark
-                            ? `color-mix(in srgb, ${preset.spotlight} 56%, transparent)`
-                            : `color-mix(in srgb, ${preset.spotlight} 48%, transparent)`,
-                          boxShadow: isDark
-                            ? `inset 0 1px 0 color-mix(in srgb, ${preset.spotlight} 38%, rgba(255, 255, 255, 0.16)), 0 0 14px -5px color-mix(in srgb, ${preset.spotlight} 50%, transparent)`
-                            : `inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 3px 12px -5px color-mix(in srgb, ${preset.spotlight} 34%, transparent)`,
-                        }}
+                        color={preset.spotlight}
+                        dark={isDark}
+                        reduced={reduceMotion}
                       />
                     )}
                     <SpotlightCard
@@ -493,6 +483,7 @@ export function ThemeSettingsPopover({
                     >
                       <motion.button
                         type="button"
+                        aria-pressed={selected}
                         whileTap={{ scale: 0.96 }}
                         transition={PILL_SPRING}
                         onClick={() =>
@@ -513,32 +504,13 @@ export function ThemeSettingsPopover({
                           className="flex size-4 shrink-0 items-center justify-center rounded-full shadow-xs"
                           style={{ background: preset.swatch }}
                         >
-                          <AnimatePresence initial={false}>
-                            {selected && (
-                              <motion.span
-                                key="check"
-                                initial={{
-                                  scale: 0.35,
-                                  opacity: 0,
-                                  rotate: -30,
-                                }}
-                                animate={{
-                                  scale: 1,
-                                  opacity: 1,
-                                  rotate: 0,
-                                }}
-                                exit={{
-                                  scale: 0.35,
-                                  opacity: 0,
-                                  rotate: 30,
-                                }}
-                                transition={PILL_SPRING}
-                                className="flex items-center justify-center"
-                              >
-                                <CheckIcon className="size-2.5 stroke-[2.8] text-white" />
-                              </motion.span>
-                            )}
-                          </AnimatePresence>
+                          <ThemeSelectionCheck
+                            selected={selected}
+                            reduced={reduceMotion}
+                            className="flex items-center justify-center"
+                          >
+                            <CheckIcon className="size-2.5 stroke-[2.8] text-white" />
+                          </ThemeSelectionCheck>
                         </motion.span>
                         <span className="truncate">{preset.name}</span>
                       </motion.button>

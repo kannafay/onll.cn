@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -22,6 +23,7 @@ import type {
   ThemeMode,
 } from "@/types/startpage"
 import { ThemeControlSpotlight } from "./ThemeControlSpotlight"
+import { ThemeSelectionCheck, ThemeSelectionRing } from "./ThemeSelectionRing"
 import "./background-style-picker.css"
 
 const styles = BACKGROUND_STYLES.filter((style) => style.id !== "custom-image")
@@ -37,6 +39,7 @@ const clampPage = (page: number) =>
   Math.max(0, Math.min(pages.length - 1, page))
 
 interface Props {
+  reduced: boolean
   backgroundType: BackgroundType
   activePreset: BackgroundColorPreset
   themeMode: ThemeMode
@@ -46,6 +49,7 @@ interface Props {
 }
 
 export function BackgroundStylePicker({
+  reduced,
   backgroundType,
   activePreset,
   themeMode,
@@ -58,9 +62,11 @@ export function BackgroundStylePicker({
     clampPage(Math.floor(selected / pageSize))
   )
   const [focusIndex, setFocusIndex] = useState(selected)
+  const [settledPage, setSettledPage] = useState(page)
   const picker = useRef<HTMLElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const pendingFocus = useRef<number | null>(null)
+  const track = useRef<HTMLDivElement>(null)
   const wheelGesture = useRef({
     last: -Infinity,
     distance: 0,
@@ -76,6 +82,30 @@ export function BackgroundStylePicker({
   } | null>(null)
   const suppressClick = useRef(false)
   const start = page * pageSize
+  const selectedSlot =
+    selected >= start && selected < start + pageSize ? selected - start : -1
+  const ring = (
+    <ThemeSelectionRing
+      kind="background"
+      layoutId={`settings-background-ring-${page}`}
+      color={activePreset.spotlight}
+      dark={themeMode === "dark"}
+      reduced={reduced}
+      radius={backgroundType === customImage.id ? "lg" : "md"}
+    />
+  )
+
+  const syncRingPage = useCallback(() => {
+    const shown = track.current?.children[page]
+    const clip = viewport.current
+    if (!shown || !clip) return
+    // A slide can reverse toward the last settled page. Verify the actual
+    // position before displaying a stationary ring in its gallery slot.
+    const offset =
+      shown.getBoundingClientRect().left - clip.getBoundingClientRect().left
+    setSettledPage(reduced || Math.abs(offset) < 0.125 ? page : -1)
+  }, [page, reduced])
+  useLayoutEffect(syncRingPage, [syncRingPage])
   const tabIndex =
     focusIndex >= start && focusIndex < start + pageSize ? focusIndex : start
 
@@ -228,6 +258,7 @@ export function BackgroundStylePicker({
       }
       if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.25) return
       gesture.horizontal = true
+      setSettledPage(-1)
       suppressClick.current = true
       event.currentTarget.setPointerCapture(event.pointerId)
       event.currentTarget.dataset.dragging = "true"
@@ -256,6 +287,8 @@ export function BackgroundStylePicker({
     }
     if (target.hasPointerCapture(event.pointerId))
       target.releasePointerCapture(event.pointerId)
+    // A tiny or canceled drag can return to rest without a transitionend.
+    syncRingPage()
   }
 
   return (
@@ -317,135 +350,179 @@ export function BackgroundStylePicker({
       <span className="sr-only" role="status">
         第 {page + 1} 页，共 {pages.length} 页
       </span>
-      <div
-        role="toolbar"
-        aria-labelledby="background-picker-label"
-        className="background-style-viewport"
-        ref={viewport}
-        onKeyDown={moveFocus}
-        onPointerDown={startDrag}
-        onPointerMove={moveDrag}
-        onPointerUp={finishDrag}
-        onPointerCancel={finishDrag}
-        onClickCapture={(event) => {
-          if (suppressClick.current && event.detail > 0) {
-            event.stopPropagation()
-            suppressClick.current = false
-          }
-        }}
-      >
+      <div className="background-style-options">
         <div
-          className="background-style-track"
-          style={{ "--page-offset": `${-100 * page}%` } as CSSProperties}
+          role="toolbar"
+          aria-labelledby="background-picker-label"
+          className="background-style-viewport"
+          ref={viewport}
+          onKeyDown={moveFocus}
+          onPointerDown={startDrag}
+          onPointerMove={moveDrag}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          onClickCapture={(event) => {
+            if (suppressClick.current && event.detail > 0) {
+              event.stopPropagation()
+              suppressClick.current = false
+            }
+          }}
         >
-          {pages.map((items, p) => (
-            <div
-              key={p}
-              className="background-style-grid"
-              inert={p !== page}
-              aria-hidden={p !== page}
-              data-background-page={p + 1}
-            >
-              {items.map((style, i) => (
-                <ThemeControlSpotlight
-                  key={style.id}
-                  theme={themeMode}
-                  color={activePreset.spotlight}
-                  enabled={p === page}
-                  motionContainer={picker}
-                  className="background-style-option-surface min-w-0 rounded-lg p-0"
-                >
-                  <SimpleTooltip content={style.subtitle} disabled={p !== page}>
-                    <button
-                      type="button"
-                      aria-label={style.name}
-                      aria-pressed={backgroundType === style.id}
-                      data-background-option={style.id}
-                      tabIndex={
-                        p === page && tabIndex === p * pageSize + i ? 0 : -1
-                      }
-                      onFocus={() => setFocusIndex(p * pageSize + i)}
-                      onClick={() => {
-                        if (backgroundType !== style.id) onSelectStyle(style.id)
-                      }}
-                      className="background-style-tile"
+          <div
+            ref={track}
+            className="background-style-track"
+            onTransitionEnd={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                event.propertyName === "transform"
+              )
+                syncRingPage()
+            }}
+            style={{ "--page-offset": `${-100 * page}%` } as CSSProperties}
+          >
+            {pages.map((items, p) => (
+              <div
+                key={p}
+                className="background-style-grid"
+                inert={p !== page}
+                aria-hidden={p !== page}
+                data-background-page={p + 1}
+              >
+                {items.map((style, i) => (
+                  <ThemeControlSpotlight
+                    key={style.id}
+                    theme={themeMode}
+                    color={activePreset.spotlight}
+                    enabled={p === page}
+                    selected={backgroundType === style.id}
+                    pressable={!reduced && p === page}
+                    motionContainer={picker}
+                    className="background-style-option-surface min-w-0 rounded-(--radius-md) p-0"
+                  >
+                    <SimpleTooltip
+                      content={style.subtitle}
+                      disabled={p !== page}
                     >
-                      <span className="background-style-art">
-                        <img
-                          src={`${import.meta.env.BASE_URL}background-previews/${themeMode}/${style.id}.webp`}
-                          alt=""
-                          width="224"
-                          height="112"
-                          draggable={false}
-                        />
-                        {backgroundType === style.id && (
-                          <span className="background-style-check">
+                      <button
+                        type="button"
+                        aria-label={style.name}
+                        aria-pressed={backgroundType === style.id}
+                        data-background-option={style.id}
+                        tabIndex={
+                          p === page && tabIndex === p * pageSize + i ? 0 : -1
+                        }
+                        onFocus={() => setFocusIndex(p * pageSize + i)}
+                        onClick={() => {
+                          if (backgroundType !== style.id)
+                            onSelectStyle(style.id)
+                        }}
+                        className="background-style-tile"
+                      >
+                        <span className="background-style-art">
+                          <img
+                            src={`${import.meta.env.BASE_URL}background-previews/${themeMode}/${style.id}.webp`}
+                            alt=""
+                            width="224"
+                            height="112"
+                            draggable={false}
+                          />
+                          <ThemeSelectionCheck
+                            selected={backgroundType === style.id}
+                            reduced={reduced}
+                            className="background-style-check"
+                          >
                             <CheckIcon size={10} strokeWidth={3} />
-                          </span>
-                        )}
-                      </span>
-                      <span className="background-style-name">
-                        {style.name}
-                      </span>
-                    </button>
-                  </SimpleTooltip>
-                </ThemeControlSpotlight>
-              ))}
+                          </ThemeSelectionCheck>
+                        </span>
+                        <span className="background-style-name">
+                          {style.name}
+                        </span>
+                      </button>
+                    </SimpleTooltip>
+                  </ThemeControlSpotlight>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+        <ThemeControlSpotlight
+          theme={themeMode}
+          color={activePreset.spotlight}
+          selected={backgroundType === customImage.id}
+          pressable={!reduced}
+          motionContainer={picker}
+          className="background-style-option-surface rounded-(--radius-lg) p-0"
+        >
+          <SimpleTooltip
+            content={
+              customBgImage && customBgSettings.fileName
+                ? customBgSettings.fileName
+                : customImage.subtitle
+            }
+          >
+            <button
+              type="button"
+              aria-label={customImage.name}
+              aria-pressed={backgroundType === customImage.id}
+              data-background-option={customImage.id}
+              onClick={() => {
+                if (backgroundType !== customImage.id)
+                  onSelectStyle(customImage.id)
+              }}
+              className="background-style-custom flex min-h-9 items-center gap-2 border border-foreground/10 px-2 py-1 text-start"
+            >
+              <span className="background-style-custom-preview flex h-6 w-9 shrink-0 items-center justify-center overflow-hidden rounded bg-foreground/6 text-muted-foreground">
+                {customBgImage ? (
+                  <img
+                    src={customBgImage}
+                    alt=""
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <ImagePlusIcon className="size-4" />
+                )}
+              </span>
+              <span className="shrink-0 text-[11.5px] font-medium">
+                {customImage.name}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[10.5px] text-muted-foreground">
+                {customBgImage
+                  ? customBgSettings.fileName || "调整构图与遮罩"
+                  : "使用本地壁纸"}
+              </span>
+              <span
+                aria-hidden="true"
+                className="grid size-3.5 shrink-0 place-items-center [&>*]:[grid-area:1/1]"
+              >
+                <ThemeSelectionCheck
+                  selected={backgroundType === customImage.id}
+                  reduced={reduced}
+                  className="inline-flex shrink-0"
+                >
+                  <CheckIcon className="size-3.5" />
+                </ThemeSelectionCheck>
+                {backgroundType !== customImage.id && (
+                  <ChevronRightIcon className="background-style-custom-arrow size-3.5 shrink-0 text-muted-foreground" />
+                )}
+              </span>
+            </button>
+          </SimpleTooltip>
+        </ThemeControlSpotlight>
+        {/* These targets occupy the actual option tracks, outside both clipping
+          surfaces. The same ring can travel from a thumbnail to the full row. */}
+        <div aria-hidden="true" className="background-style-ring-grid">
+          {Array.from({ length: pageSize }, (_, slot) => (
+            <div key={slot} className="relative">
+              {(reduced || settledPage === page) &&
+                selectedSlot === slot &&
+                ring}
             </div>
           ))}
         </div>
+        <div aria-hidden="true" className="background-style-ring-wallpaper">
+          {backgroundType === customImage.id && ring}
+        </div>
       </div>
-      <ThemeControlSpotlight
-        theme={themeMode}
-        color={activePreset.spotlight}
-        motionContainer={picker}
-        className="background-style-option-surface rounded-lg p-0"
-      >
-        <SimpleTooltip
-          content={
-            customBgImage && customBgSettings.fileName
-              ? customBgSettings.fileName
-              : customImage.subtitle
-          }
-        >
-          <button
-            type="button"
-            aria-label={customImage.name}
-            aria-pressed={backgroundType === customImage.id}
-            data-background-option={customImage.id}
-            onClick={() => {
-              if (backgroundType !== customImage.id)
-                onSelectStyle(customImage.id)
-            }}
-            className="background-style-custom flex min-h-9 items-center gap-2 rounded-lg border border-foreground/10 px-2 py-1 text-start"
-          >
-            <span className="background-style-custom-preview flex h-6 w-9 shrink-0 items-center justify-center overflow-hidden rounded bg-foreground/6 text-muted-foreground">
-              {customBgImage ? (
-                <img
-                  src={customBgImage}
-                  alt=""
-                  className="size-full object-cover"
-                />
-              ) : (
-                <ImagePlusIcon className="size-4" />
-              )}
-            </span>
-            <span className="shrink-0 text-[11.5px] font-medium">
-              {customImage.name}
-            </span>
-            <span className="min-w-0 flex-1 truncate text-[10.5px] text-muted-foreground">
-              {customBgImage
-                ? customBgSettings.fileName || "调整构图与遮罩"
-                : "使用本地壁纸"}
-            </span>
-            {backgroundType === customImage.id ? (
-              <CheckIcon className="size-3.5 shrink-0" />
-            ) : (
-              <ChevronRightIcon className="background-style-custom-arrow size-3.5 shrink-0 text-muted-foreground" />
-            )}
-          </button>
-        </SimpleTooltip>
-      </ThemeControlSpotlight>
     </section>
   )
 }

@@ -1,6 +1,10 @@
 import type { CSSProperties, ReactNode, RefObject } from "react"
+import { motion } from "motion/react"
 import SpotlightCard from "@/components/SpotlightCard"
 import type { ThemeMode } from "@/types/startpage"
+import { PILL_SPRING } from "./theme-control-motion"
+
+const PressableSpotlight = motion.create(SpotlightCard)
 
 const surface = {
   "--spotlight-card-surface": "var(--glass-bg)",
@@ -14,6 +18,8 @@ export function ThemeControlSpotlight({
   theme,
   color,
   enabled = true,
+  selected = false,
+  pressable = false,
   motionContainer,
   className,
   children,
@@ -21,12 +27,19 @@ export function ThemeControlSpotlight({
   theme: ThemeMode
   color: string
   enabled?: boolean
+  selected?: boolean
+  pressable?: boolean
   motionContainer?: RefObject<HTMLElement | null>
   className: string
   children: ReactNode
 }) {
   return (
-    <SpotlightCard
+    <PressableSpotlight
+      {...(pressable && {
+        tabIndex: -1,
+        whileTap: { scale: 0.96 },
+        transition: PILL_SPRING,
+      })}
       data-theme-control-spotlight=""
       theme={theme}
       enabled={enabled}
@@ -38,9 +51,17 @@ export function ThemeControlSpotlight({
       softness={0.85}
       proximity={44}
       className={className}
-      style={surface}
+      style={selected ? selectedSurface : surface}
     >
       {children}
-    </SpotlightCard>
+    </PressableSpotlight>
   )
 }
+
+// The moving selection ring supplies the permanent rim of a selected option.
+// The proximity highlight remains available on the shared fill and edge layers.
+const selectedSurface = {
+  ...surface,
+  "--spotlight-card-border": "transparent",
+  "--spotlight-card-rim": "none",
+} as CSSProperties

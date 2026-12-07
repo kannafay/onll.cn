@@ -112,17 +112,6 @@ async function expectFlushEdges(page: Page) {
     })
   expect(Math.abs(edges[0] - row.x)).toBeLessThan(0.55)
   expect(Math.abs(edges[1] - row.x - row.width)).toBeLessThan(0.55)
-  // A sharp outside shadow would extend the selected stroke past these
-  // measured border boxes (or clip one side against the carousel).
-  const selected = page.locator(
-    '.background-style-picker [data-background-option][aria-pressed="true"]'
-  )
-  const stroke = await selected.evaluate((el) => {
-    const css = getComputedStyle(el)
-    return { width: parseFloat(css.borderLeftWidth), shadow: css.boxShadow }
-  })
-  expect(stroke.width).toBeGreaterThan(0)
-  expect(stroke.shadow === "none" || stroke.shadow.includes("inset")).toBe(true)
 }
 
 test("自定义图片整行悬停和移出都有过渡，减少动态时不移动", async ({ page }) => {

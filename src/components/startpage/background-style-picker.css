@@ -55,6 +55,40 @@
   --arrow-travel: 2px;
 }
 
+.background-style-options {
+  --tile-gap: 0.4rem;
+  display: grid;
+  grid-template: "tiles" auto "wallpaper" auto / minmax(0, 1fr);
+  row-gap: 0.375rem;
+}
+
+.background-style-viewport,
+.background-style-ring-grid {
+  grid-area: tiles;
+}
+
+.background-style-options > .background-style-option-surface,
+.background-style-ring-wallpaper {
+  grid-area: wallpaper;
+}
+
+.background-style-ring-grid,
+.background-style-ring-wallpaper {
+  position: relative;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.background-style-ring-grid {
+  display: grid;
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+  gap: var(--tile-gap);
+}
+
+.background-style-viewport[data-dragging] ~ .background-style-ring-grid {
+  visibility: hidden;
+}
+
 .background-style-viewport {
   overflow: hidden;
   overflow: clip;
@@ -77,7 +111,7 @@
   min-width: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.4rem;
+  gap: var(--tile-gap);
 }
 
 .background-style-tile {
@@ -86,15 +120,14 @@
   width: 100%;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid transparent;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   text-align: start;
 }
 
 .background-style-art {
   display: block;
   position: relative;
-  height: 4.375rem;
+  height: 4.5rem;
   overflow: hidden;
   background: var(--glass-bg);
 }
@@ -145,27 +178,6 @@
   font-weight: 550;
 }
 
-.background-style-picker button[aria-pressed="true"] {
-  border-color: var(--preview-accent);
-}
-
-/* Keep the entire selected stroke inside the carousel's clipping edge. */
-.background-style-tile[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  border-radius: calc(0.5rem - 1px);
-  box-shadow: inset 0 0 0 1px
-    color-mix(in srgb, var(--preview-accent) 65%, transparent);
-  pointer-events: none;
-}
-
-.background-style-custom[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 1px
-    color-mix(in srgb, var(--preview-accent) 65%, transparent);
-}
-
 .background-style-check {
   position: absolute;
   z-index: 3;
@@ -209,7 +221,12 @@
   width: 100%;
   position: relative;
   overflow: hidden;
+  border-radius: var(--radius-lg);
   cursor: pointer;
+}
+
+.background-style-custom[aria-pressed="true"] {
+  border-color: transparent;
 }
 
 .background-style-custom > * {
