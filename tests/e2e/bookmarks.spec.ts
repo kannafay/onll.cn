@@ -33,6 +33,81 @@ test("Enter follows the focused bookmark without starting a drag", async ({
   await opened.close()
 })
 
+test("desktop editing keeps four columns and saves horizontal reordering", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 935 })
+  await page.goto("/")
+  const grid = page.locator("[data-bookmark-grid]")
+  const cards = grid.locator("[data-bm-card-id]")
+  const columns = () =>
+    grid.evaluate(
+      (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length
+    )
+  const order = () =>
+    cards.evaluateAll((els) =>
+      els.map((el) => el.getAttribute("data-bm-card-id"))
+    )
+  const positions = () =>
+    grid.evaluate((el) => {
+      const origin = el.getBoundingClientRect()
+      return Array.from(el.children, (card) => {
+        const box = card.getBoundingClientRect()
+        return [Math.round(box.x - origin.x), Math.round(box.y - origin.y)]
+      })
+    })
+  await expect(cards).toHaveCount(12)
+  await expect.poll(columns).toBe(4)
+  const original = await order()
+  const originalPositions = await positions()
+
+  await editBookmarks(page)
+  await expect.poll(columns).toBe(4)
+  await expect.poll(order).toEqual(original)
+  await expect.poll(positions).toEqual(originalPositions)
+  const github = grid.locator('[data-bm-card-id="bm-github"]')
+  const handle = github.getByRole("button", { name: "调整 GitHub 的顺序" })
+  for (const name of ["编辑 GitHub", "删除 GitHub"]) {
+    await github
+      .getByRole("button", { name, exact: true })
+      .click({ trial: true })
+  }
+  const overflowing = await cards.evaluateAll((els) =>
+    els
+      .filter((el) => {
+        const card = el.getBoundingClientRect()
+        return Array.from(el.querySelectorAll("button")).some((button) => {
+          const box = button.getBoundingClientRect()
+          return (
+            box.left < card.left - 1 ||
+            box.right > card.right + 1 ||
+            box.top < card.top - 1 ||
+            box.bottom > card.bottom + 1
+          )
+        })
+      })
+      .map((el) => el.getAttribute("data-bm-card-id"))
+  )
+  expect(overflowing).toEqual([])
+
+  // Exercise the enlarged drag preview with motion enabled.
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await handle.focus()
+  await page.keyboard.press("Space")
+  await expect(handle).toHaveAttribute("aria-pressed", "true")
+  await page.keyboard.press("ArrowRight")
+  await expect(
+    page
+      .locator('[aria-live="assertive"]')
+      .filter({ hasText: "over droppable area bm-vercel" })
+  ).toHaveCount(1)
+  await page.keyboard.press("Space")
+  const reordered = [original[1], original[0], ...original.slice(2)]
+  await expect.poll(order).toEqual(reordered)
+  await page.reload()
+  await expect.poll(order).toEqual(reordered)
+})
+
 test.describe("phone bookmarks", () => {
   test.use({
     viewport: { width: 320, height: 720 },

@@ -89,6 +89,12 @@ const BOOKMARK_DROP_ANIMATION: DropAnimation = {
   }),
 }
 
+const EDIT_CARD_ROW =
+  "flex h-full min-h-14 items-center gap-1 p-1 text-foreground sm:pointer-fine:min-h-16 sm:pointer-fine:gap-0.5"
+const EDIT_CARD_HANDLE_SIZE = "size-11 sm:pointer-fine:w-6"
+const EDIT_CARD_ACTION =
+  "inline-flex size-11 shrink-0 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-ring sm:pointer-fine:w-7"
+
 interface BookmarkSectionProps {
   groups: BookmarkGroup[]
   bookmarks: BookmarkItem[]
@@ -586,7 +592,7 @@ function SortableBookmarkCard({
             }
           >
             {cardEditMode ? (
-              <div className="flex min-h-14 items-center gap-1 p-1 text-foreground">
+              <div className={EDIT_CARD_ROW}>
                 <SimpleTooltip content="拖动排序，也可按空格后用方向键移动" side="top">
                   <button
                     ref={setActivatorNodeRef}
@@ -594,7 +600,7 @@ function SortableBookmarkCard({
                     {...attributes}
                     {...listeners}
                     aria-label={`调整 ${item.title} 的顺序`}
-                    className="flex size-11 shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/10 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-ring"
+                    className={cn(EDIT_CARD_HANDLE_SIZE, "flex shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/10 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-ring")}
                   >
                     <GripVerticalIcon className="size-4" />
                   </button>
@@ -602,12 +608,12 @@ function SortableBookmarkCard({
                 <span className={cn("inline-flex shrink-0", index % 2 === 0 ? "onll-card-jiggle-a" : "onll-card-jiggle-b")}>
                   <SiteFavicon url={item.url} title={item.title} icon={item.icon} iconColor={item.iconColor} themeMode={themeMode} />
                 </span>
-                <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{item.title}</span>
+                <TruncatedText text={item.title} className="flex-1 px-1 text-sm font-medium" />
                 <SimpleTooltip content="编辑书签" side="top">
                   <button
                     type="button"
                     aria-label={`编辑 ${item.title}`}
-                    className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                    className={cn(EDIT_CARD_ACTION, "text-muted-foreground hover:bg-foreground/10 hover:text-foreground")}
                     onClick={(e) => onEditBookmark(item, e.currentTarget)}
                   >
                     <PencilIcon className="size-4" />
@@ -617,7 +623,7 @@ function SortableBookmarkCard({
                   <button
                     type="button"
                     aria-label={`删除 ${item.title}`}
-                    className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-destructive hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-ring"
+                    className={cn(EDIT_CARD_ACTION, "text-destructive hover:bg-destructive/10")}
                     onClick={() => onDeleteBookmark(item)}
                   >
                     <Trash2Icon className="size-4" />
@@ -1760,7 +1766,7 @@ export function BookmarkSection({
                   }
                 }}
                 className={cn("relative grid gap-x-2.5 gap-y-3 sm:gap-3", cardEditMode
-                  ? "grid-cols-1 md:grid-cols-2"
+                  ? "grid-cols-1 md:pointer-coarse:grid-cols-2 sm:pointer-fine:grid-cols-3 lg:pointer-fine:grid-cols-4"
                   : "grid-cols-3 min-[360px]:grid-cols-4 sm:grid-cols-3 lg:grid-cols-4")}
               >
                 <AnimatePresence
@@ -1799,43 +1805,46 @@ export function BookmarkSection({
                     )
                     if (!activeItem) return null
                     return (
-                      <SpotlightCard
-                        material="panel"
-                        theme={themeMode}
-                        spotlightColor={spotlightColor}
-                        intensity={themeMode === "dark" ? 0.18 : 0.44}
-                        borderGlow={themeMode === "dark" ? 0.6 : 0.7}
-                        spotlightSize={220}
-                        softness={0.85}
-                        proximity={56}
-                        className="h-full scale-[1.03] cursor-grabbing rounded-2xl p-0 sm:rounded-xl"
-                        style={
-                          {
-                            "--spotlight-card-border":
-                              "color-mix(in srgb, var(--ring) 50%, var(--glass-card-border))",
-                            "--spotlight-card-shadow":
-                              themeMode === "dark"
-                                ? "0 22px 46px -16px rgba(0, 0, 0, 0.78), 0 0 0 2px color-mix(in srgb, var(--ring) 20%, transparent)"
-                                : "0 20px 40px -14px rgba(15, 23, 42, 0.22), 0 0 0 2px color-mix(in srgb, var(--ring) 20%, transparent)",
-                          } as React.CSSProperties
-                        }
-                      >
-                        <div className="flex h-full min-h-14 items-center gap-1 p-1 text-foreground">
-                          <span className="inline-flex size-11 shrink-0 items-center justify-center text-muted-foreground">
-                            <GripVerticalIcon className="size-4" />
-                          </span>
-                          <SiteFavicon
-                            url={activeItem.url}
-                            title={activeItem.title}
-                            icon={activeItem.icon}
-                            iconColor={activeItem.iconColor}
-                            themeMode={themeMode}
-                          />
-                          <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">
-                            {activeItem.title}
-                          </span>
-                        </div>
-                      </SpotlightCard>
+                      // dnd-kit measures this first child. Scale only the visual inside it.
+                      <div className="h-full">
+                        <SpotlightCard
+                          material="panel"
+                          theme={themeMode}
+                          spotlightColor={spotlightColor}
+                          intensity={themeMode === "dark" ? 0.18 : 0.44}
+                          borderGlow={themeMode === "dark" ? 0.6 : 0.7}
+                          spotlightSize={220}
+                          softness={0.85}
+                          proximity={56}
+                          className="h-full motion-safe:scale-[1.03] cursor-grabbing rounded-2xl p-0 sm:rounded-xl"
+                          style={
+                            {
+                              "--spotlight-card-border":
+                                "color-mix(in srgb, var(--ring) 50%, var(--glass-card-border))",
+                              "--spotlight-card-shadow":
+                                themeMode === "dark"
+                                  ? "0 22px 46px -16px rgba(0, 0, 0, 0.78), 0 0 0 2px color-mix(in srgb, var(--ring) 20%, transparent)"
+                                  : "0 20px 40px -14px rgba(15, 23, 42, 0.22), 0 0 0 2px color-mix(in srgb, var(--ring) 20%, transparent)",
+                            } as React.CSSProperties
+                          }
+                        >
+                          <div className={EDIT_CARD_ROW}>
+                            <span className={cn(EDIT_CARD_HANDLE_SIZE, "inline-flex shrink-0 items-center justify-center text-muted-foreground")}>
+                              <GripVerticalIcon className="size-4" />
+                            </span>
+                            <SiteFavicon
+                              url={activeItem.url}
+                              title={activeItem.title}
+                              icon={activeItem.icon}
+                              iconColor={activeItem.iconColor}
+                              themeMode={themeMode}
+                            />
+                            <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">
+                              {activeItem.title}
+                            </span>
+                          </div>
+                        </SpotlightCard>
+                      </div>
                     )
                   })()
                 : null}
