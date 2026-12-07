@@ -1,12 +1,13 @@
 // Adapted from React Bits / GhostFibers. Copyright (c) 2026 David Haz.
 // Source: https://reactbits.dev/r/GhostFibers-TS-TW.json — see /licenses/react-bits.txt.
 
+import { useBackgroundReady } from './useBackgroundReady';
 import { useEffect, useLayoutEffect, useRef, type HTMLAttributes } from 'react';
 
 import type { BackgroundRendererProps } from './types';
 import { isBackgroundClick } from '@/lib/backgroundInput';
 
-type Playback = Pick<BackgroundRendererProps, 'initialTime' | 'clockRef'> & { onUnavailable: () => void };
+type Playback = Pick<BackgroundRendererProps, 'initialTime' | 'clockRef' | 'onReady'> & { onUnavailable: () => void };
 
 export type GhostFibersFiberStyle = 'dots' | 'dashes' | 'lines';
 
@@ -638,7 +639,7 @@ const applyMat3 = (m: number[], v: number[]) => [
 ];
 
 const GhostFibers = ({
-  initialTime, clockRef, onUnavailable,
+  initialTime, clockRef, onUnavailable, onReady,
   glowColor = '#8b5cf6',
   lineColor,
   secondaryColor,
@@ -678,6 +679,7 @@ const GhostFibers = ({
   dpr,
   ...rest
 }: GhostFibersProps) => {
+  const markReady = useBackgroundReady(onReady);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
@@ -1040,6 +1042,7 @@ const GhostFibers = ({
       gl.uniform2f(c.uView, canvas.width, canvas.height);
       gl.uniform1f(c.uDpr, ratio);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      markReady();
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, null);
       gl.activeTexture(gl.TEXTURE0);
@@ -1175,7 +1178,7 @@ const GhostFibers = ({
       [dots, dust, bright, down, up, composite].forEach(entry => gl.deleteProgram(entry.program));
       if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, []);
+  }, [markReady]);
 
   useEffect(() => {
     wakeRef.current?.();

@@ -1,6 +1,9 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { resizeCanvas } from './backgrounds/resizeCanvas';
+import { useBackgroundReady } from './backgrounds/useBackgroundReady';
+import { BackgroundPreview } from './backgrounds/BackgroundPreview';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 
 export interface ColorBendsProps {
   className?: string;
@@ -22,6 +25,7 @@ export interface ColorBendsProps {
   opacity?: number;
   lightMode?: boolean;
   paused?: boolean;
+  onReady?: () => void;
   initialTime?: number;
   clockRef?: { current: number };
   dpr?: number;
@@ -275,10 +279,13 @@ export default function ColorBends({
   opacity = 1,
   lightMode = false,
   paused = false,
+  onReady,
   initialTime = 0,
   clockRef,
   dpr,
 }: ColorBendsProps) {
+  const [unavailable, setUnavailable] = useState(false);
+  const markReady = useBackgroundReady(onReady);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
@@ -322,10 +329,11 @@ export default function ColorBends({
       depth: false,
       stencil: false,
     });
-    if (!container || !canvas || !gl) return undefined;
+    if (!container || !canvas) return;
+    if (!gl) return setUnavailable(true);
 
     const program = link(gl);
-    if (!program) return undefined;
+    if (!program) return setUnavailable(true);
     const u = program.uniforms;
 
     const buffer = gl.createBuffer();
@@ -408,6 +416,7 @@ export default function ColorBends({
       gl.uniform1f(u.uOpacity, state.opacity);
       gl.uniform1f(u.uLightMode, state.lightMode);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      markReady();
     };
 
     const stepVisualLerp = (s: Settings, dt: number): boolean => {
@@ -472,8 +481,7 @@ export default function ColorBends({
       const width = Math.max(1, container.clientWidth);
       const height = Math.max(1, container.clientHeight);
       const ratio = Math.min(s.dpr || window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.round(width * ratio));
-      canvas.height = Math.max(1, Math.round(height * ratio));
+      resizeCanvas(canvas, width, height, ratio);
       render();
       wake();
     };
@@ -577,12 +585,14 @@ export default function ColorBends({
         gl.getExtension('WEBGL_lose_context')?.loseContext();
       }
     };
-  }, []);
+  }, [markReady]);
 
   useLayoutEffect(() => {
     settingsRef.current = settings;
     wakeRef.current?.();
   });
+
+  if (unavailable) return <BackgroundPreview type="color-bends" lightMode={lightMode} onReady={markReady} />;
 
   return (
     <div

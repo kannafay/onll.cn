@@ -259,6 +259,12 @@
   backdrop-filter: var(--glass-scrim-filter);
 }
 
+/* Add complementary premultiplied layers during a background crossfade.
+   Ordinary alpha stacking would briefly dim overlapping translucent pixels. */
+[data-background-blending] > [data-background-layer] {
+  mix-blend-mode: plus-lighter;
+}
+
 /* Keep the wallpaper edge to edge and interactive controls inside the safe area. */
 .startpage-content {
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)

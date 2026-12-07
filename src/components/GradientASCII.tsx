@@ -1,6 +1,9 @@
 ﻿'use client';
 
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type HTMLAttributes } from 'react';
+import { resizeCanvas } from './backgrounds/resizeCanvas';
+import { useBackgroundReady } from './backgrounds/useBackgroundReady';
+import { BackgroundPreview } from './backgrounds/BackgroundPreview';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from 'react';
 import { isBackgroundClick } from '@/lib/backgroundInput';
 
 export type GradientASCIIShape = 'horizon' | 'pinch' | 'rise' | 'eclipse';
@@ -30,6 +33,7 @@ export interface GradientASCIIProps extends Omit<HTMLAttributes<HTMLDivElement>,
   intro?: boolean;
   lightMode?: boolean;
   paused?: boolean;
+  onReady?: () => void;
   initialTime?: number;
   clockRef?: { current: number };
   fontFamily?: string;
@@ -519,6 +523,7 @@ const GradientASCII = ({
   intro = true,
   lightMode = false,
   paused = false,
+  onReady,
   initialTime = 0,
   clockRef,
   fontFamily = DEFAULT_FONT,
@@ -527,6 +532,8 @@ const GradientASCII = ({
   style,
   ...rest
 }: GradientASCIIProps) => {
+  const [unavailable, setUnavailable] = useState(false);
+  const markReady = useBackgroundReady(onReady);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
@@ -571,18 +578,19 @@ const GradientASCII = ({
       depth: false,
       stencil: false
     });
-    if (!container || !canvas || !gl) return undefined;
+    if (!container || !canvas) return;
+    if (!gl) return setUnavailable(true);
 
     const parallel = gl.getExtension('KHR_parallel_shader_compile');
     const field = link(gl, FIELD);
     const halo = link(gl, HALO);
     const blur = link(gl, BLUR);
     const composite = link(gl, COMPOSITE);
-    if (!field || !halo || !blur || !composite) return undefined;
+    if (!field || !halo || !blur || !composite) return setUnavailable(true);
     const programs = [field, halo, blur, composite];
     if (!parallel && !programs.every(item => resolve(gl, item))) {
       programs.forEach(item => gl.deleteProgram(item.program));
-      return undefined;
+      return setUnavailable(true);
     }
     const vao = gl.createVertexArray();
     const fieldTarget = createTarget(gl, 2);
@@ -655,19 +663,23 @@ const GradientASCII = ({
     const syncAtlas = () => {
       const s = settingsRef.current;
       const key = `${s.fontFamily}|${s.characters}`;
-      if (key === atlasKey && atlas) return;
+      if (key === atlasKey) return Boolean(atlas);
       atlasKey = key;
       if (atlas) gl.deleteTexture(atlas.texture);
-      atlas = buildAtlas(gl, s.characters, s.fontFamily);
-      document.fonts?.load?.(`300 64px ${s.fontFamily}`, s.characters).then(
-        () => {
-          if (disposed || atlasKey !== key) return;
-          if (atlas) gl.deleteTexture(atlas.texture);
-          atlas = buildAtlas(gl, s.characters, s.fontFamily);
-          draw();
-        },
-        () => {}
-      );
+      atlas = null;
+      const install = () => {
+        if (disposed || atlasKey !== key) return;
+        atlas = buildAtlas(gl, s.characters, s.fontFamily);
+      };
+      const font = `300 64px ${s.fontFamily}`;
+      if (document.fonts && !document.fonts.check(font, s.characters)) {
+        // Keep the outgoing scene until the glyph texture uses its final face.
+        const finish = () => { install(); if (!disposed && atlasKey === key) draw(); };
+        document.fonts.load(font, s.characters).then(finish, finish);
+        return false;
+      }
+      install();
+      return true;
     };
 
     const syncPalette = () => {
@@ -752,7 +764,7 @@ const GradientASCII = ({
       if (!ready) return;
       const s = settingsRef.current;
       const aspect = view.width / view.height;
-      syncAtlas();
+      if (!syncAtlas()) return;
       syncPalette();
       gl.bindVertexArray(vao);
       gl.disable(gl.BLEND);
@@ -815,6 +827,7 @@ const GradientASCII = ({
       gl.uniform1f(cu.uGrain, s.grain);
       gl.uniform1f(cu.uFrame, frameSeed);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      markReady();
     };
 
     const resize = () => {
@@ -822,8 +835,7 @@ const GradientASCII = ({
       view.width = Math.max(1, container.clientWidth);
       view.height = Math.max(1, container.clientHeight);
       view.ratio = Math.min(s.dpr || window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.round(view.width * view.ratio));
-      canvas.height = Math.max(1, Math.round(view.height * view.ratio));
+      resizeCanvas(canvas, view.width, view.height, view.ratio);
       sizeTarget(
         gl,
         fieldTarget,
@@ -878,6 +890,7 @@ const GradientASCII = ({
         }
         if (!programs.every(item => resolve(gl, item))) {
           dispose();
+          setUnavailable(true);
           return;
         }
         ready = true;
@@ -1016,12 +1029,14 @@ const GradientASCII = ({
     };
 
     return dispose;
-  }, []);
+  }, [markReady]);
 
   useLayoutEffect(() => {
     settingsRef.current = settings;
     wakeRef.current?.();
   });
+
+  if (unavailable) return <BackgroundPreview type="gradient-ascii" lightMode={lightMode} onReady={markReady} />;
 
   return (
     <div

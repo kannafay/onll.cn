@@ -47,6 +47,7 @@ export interface CommandPaletteHandle {
   isOpen: boolean
   open: (anchor: HTMLElement | null) => void
   close: () => void
+  resumeReturn: () => boolean
 }
 
 interface CommandPaletteProps {
@@ -87,6 +88,7 @@ export function CommandPalette({
   const [open, setOpen] = useState(false)
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
   const [search, setSearch] = useState("")
+  const contentRef = useRef<HTMLDivElement>(null)
   const createBookmarkRef = useRef<HTMLDivElement>(null)
   const createGroupRef = useRef<HTMLDivElement>(null)
   const openNotesRef = useRef<HTMLDivElement>(null)
@@ -102,6 +104,15 @@ export function CommandPalette({
     },
     close() {
       setOpen(false)
+    },
+    resumeReturn() {
+      // During its return the dialog still owns focus. Reverse the same
+      // surface, retaining its original button, input and search results.
+      const frame = contentRef.current?.closest('[data-slot="morph-surface-shell"]')
+      if (!frame?.matches('[data-state="closed"]') || frame.closest("[inert]"))
+        return false
+      setOpen(true)
+      return true
     },
   }), [open])
 
@@ -164,7 +175,6 @@ export function CommandPalette({
       anchorEl={anchorEl}
       onOpenChange={setOpen}
       placement="top-center"
-      transition="reveal"
       maxWidth={528}
       topVh={14}
       targetRadius={20}
@@ -180,7 +190,7 @@ export function CommandPalette({
           background: `radial-gradient(ellipse 80% 100% at 50% 0%, ${spotlightColor}22 0%, transparent 72%)`,
         }}
       />
-      <div>
+      <div ref={contentRef}>
       <Command className="bg-transparent">
         <div data-morph-stagger>
           <CommandInput

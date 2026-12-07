@@ -1,6 +1,9 @@
 ﻿'use client';
 
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { resizeCanvas } from './backgrounds/resizeCanvas';
+import { useBackgroundReady } from './backgrounds/useBackgroundReady';
+import { BackgroundPreview } from './backgrounds/BackgroundPreview';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { isBackgroundClick } from '@/lib/backgroundInput';
 
 const VERTEX = `#version 300 es
@@ -116,6 +119,8 @@ interface DotGridProps {
   mouseInteraction?: boolean;
   clickShock?: boolean;
   ambientWave?: number;
+  lightMode?: boolean;
+  onReady?: () => void;
   initialTime?: number;
   clockRef?: { current: number };
   paused?: boolean;
@@ -177,6 +182,8 @@ const DotGrid = ({
   mouseInteraction = true,
   clickShock = true,
   ambientWave = 0.28,
+  lightMode = false,
+  onReady,
   initialTime = 0,
   clockRef,
   paused = false,
@@ -184,6 +191,8 @@ const DotGrid = ({
   className = '',
   style
 }: DotGridProps) => {
+  const [unavailable, setUnavailable] = useState(false);
+  const markReady = useBackgroundReady(onReady);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<{ rebuild: () => void; refresh: () => void } | null>(null);
   const settings = {
@@ -219,13 +228,13 @@ const DotGrid = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
-    if (!gl) return;
+    if (!gl) return setUnavailable(true);
 
     const program = gl.createProgram() as WebGLProgram;
     gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
     gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return setUnavailable(true);
 
     const uniforms: Record<string, WebGLUniformLocation | null> = {};
     for (const name of [
@@ -328,8 +337,7 @@ const DotGrid = ({
       const width = Math.max(1, Math.round(canvas.clientWidth || rect.width));
       const height = Math.max(1, Math.round(canvas.clientHeight || rect.height));
       Object.assign(view, { width, height, left: rect.left, top: rect.top, ratio });
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
+      resizeCanvas(canvas, width, height, ratio);
       rebuild();
       render(performance.now());
     };
@@ -543,6 +551,7 @@ const DotGrid = ({
       gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, instances);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, grid.count);
+      markReady();
       gl.bindVertexArray(null);
     };
 
@@ -735,7 +744,7 @@ const DotGrid = ({
       }
       engineRef.current = null;
     };
-  }, []);
+  }, [markReady]);
 
   useLayoutEffect(() => {
     settingsRef.current = settings;
@@ -745,6 +754,8 @@ const DotGrid = ({
   useEffect(() => {
     engineRef.current?.rebuild();
   }, [dotSize, gap]);
+
+  if (unavailable) return <BackgroundPreview type="dot-grid" lightMode={lightMode} onReady={markReady} />;
 
   return (
     <div className={`relative h-full w-full ${className}`.trim()} style={style}>

@@ -15,14 +15,15 @@ function GeometryBackground({
   intensity,
   initialTime,
   clockRef,
+  onReady,
 }: BackgroundRendererProps) {
   const level = { subtle: 0.46, soft: 0.7, vivid: 0.96 }[intensity]
   const pointer = pointerStrength / 100
   const [first = "#8a5cff", second = "#38bdf8", third = first] = colors
   const [failed, setFailed] = useState(false)
   const onUnavailable = useCallback(() => setFailed(true), [])
-  const clock = { initialTime, clockRef, paused, intro: false, onUnavailable }
-  if (failed) return <BackgroundPreview type={type} lightMode={lightMode} />
+  const clock = { initialTime, clockRef, onReady, paused, intro: false, onUnavailable }
+  if (failed) return <BackgroundPreview type={type} lightMode={lightMode} onReady={onReady} />
 
   switch (type) {
     case "particles":

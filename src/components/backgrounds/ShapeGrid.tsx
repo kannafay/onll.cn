@@ -1,11 +1,12 @@
 // Adapted from React Bits / ShapeGrid. Copyright (c) 2026 David Haz.
 // Source: https://reactbits.dev/r/ShapeGrid-TS-TW.json — see /licenses/react-bits.txt.
 
+import { useBackgroundReady } from './useBackgroundReady';
 import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import type { BackgroundRendererProps } from './types';
 import { isBackgroundClick } from '@/lib/backgroundInput';
 
-export interface ShapeGridProps extends Pick<BackgroundRendererProps, 'initialTime' | 'clockRef'> {
+export interface ShapeGridProps extends Pick<BackgroundRendererProps, 'initialTime' | 'clockRef' | 'onReady'> {
   onUnavailable: () => void;
   shape?: 'square' | 'tile' | 'hexagon' | 'triangle' | 'diamond' | 'circle' | 'cross' | 'dot';
   cellSize?: number;
@@ -374,6 +375,7 @@ export default function ShapeGrid({
   clickStrength = 1,
   interactive = true,
   onUnavailable,
+  onReady,
   initialTime,
   clockRef,
   intro = true,
@@ -385,6 +387,7 @@ export default function ShapeGrid({
   style
 }: ShapeGridProps) {
   const initialClock = useRef(initialTime);
+  const markReady = useBackgroundReady(onReady);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<Engine | null>(null);
@@ -712,6 +715,7 @@ export default function ShapeGrid({
         ctx.fillRect(left, top, view.width, view.height);
         ctx.globalCompositeOperation = 'source-over';
       }
+      markReady();
     };
 
     const frame = (now: number) => {
@@ -860,7 +864,7 @@ export default function ShapeGrid({
       window.removeEventListener('blur', onLeave);
       engineRef.current = null;
     };
-  }, [clockRef, onUnavailable]);
+  }, [clockRef, onUnavailable, markReady]);
 
   useLayoutEffect(() => {
     settingsRef.current = settings;

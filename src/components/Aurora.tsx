@@ -1,6 +1,9 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { resizeCanvas } from './backgrounds/resizeCanvas';
+import { useBackgroundReady } from './backgrounds/useBackgroundReady';
+import { BackgroundPreview } from './backgrounds/BackgroundPreview';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 
 export interface AuroraProps {
   colorStops?: string[];
@@ -8,6 +11,7 @@ export interface AuroraProps {
   blend?: number;
   speed?: number;
   time?: number;
+  onReady?: () => void;
   initialTime?: number;
   clockRef?: { current: number };
   height?: number;
@@ -256,6 +260,7 @@ const Aurora = ({
   blend = 0.5,
   speed = 1,
   time,
+  onReady,
   initialTime = 0,
   clockRef,
   height = 0.45,
@@ -274,6 +279,8 @@ const Aurora = ({
   className = '',
   style
 }: AuroraProps) => {
+  const [unavailable, setUnavailable] = useState(false);
+  const markReady = useBackgroundReady(onReady);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
@@ -312,10 +319,11 @@ const Aurora = ({
       depth: false,
       stencil: false
     });
-    if (!container || !canvas || !gl) return undefined;
+    if (!container || !canvas) return;
+    if (!gl) return setUnavailable(true);
 
     const program = link(gl);
-    if (!program) return undefined;
+    if (!program) return setUnavailable(true);
     const u = program.uniforms;
 
     const buffer = gl.createBuffer();
@@ -438,6 +446,7 @@ const Aurora = ({
       gl.uniform1f(u.uOpacity, state.opacity);
       gl.uniform1f(u.uLightMode, state.lightMode);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      markReady();
     };
 
     const stepVisualLerp = (s: Settings, dt: number): boolean => {
@@ -515,8 +524,7 @@ const Aurora = ({
       const ratio = Math.min(s.dpr || window.devicePixelRatio || 1, 2);
       view.width = width;
       view.height = height;
-      canvas.width = Math.max(1, Math.round(width * ratio));
-      canvas.height = Math.max(1, Math.round(height * ratio));
+      resizeCanvas(canvas, width, height, ratio);
       render();
       wake();
     };
@@ -613,12 +621,14 @@ const Aurora = ({
       gl.deleteVertexArray(vao);
       if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, []);
+  }, [markReady]);
 
   useLayoutEffect(() => {
     settingsRef.current = settings;
     wakeRef.current?.();
   });
+
+  if (unavailable) return <BackgroundPreview type="aurora" lightMode={lightMode} onReady={markReady} />;
 
   return (
     <div

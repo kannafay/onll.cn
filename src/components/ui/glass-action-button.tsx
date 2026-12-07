@@ -88,7 +88,9 @@ export function GlassActionButton({
         }}
         className={cn(
           "relative z-10 inline-flex w-full items-center justify-center gap-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none disabled:cursor-not-allowed",
-          density === "compact" ? "h-8 px-3" : "h-9 px-4.5",
+          density === "compact"
+            ? "h-8 px-3 [&>svg:not([class*='size-'])]:size-3.5"
+            : "h-9 px-4.5 [&>svg:not([class*='size-'])]:size-4",
           isDestructive
             ? isDark
               ? "text-rose-200 hover:text-rose-100"

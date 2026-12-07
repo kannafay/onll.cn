@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react"
+import { flushSync } from "react-dom"
 import {
   CheckIcon,
   ChevronLeftIcon,
@@ -98,7 +99,7 @@ export function BackgroundStylePicker({
   const syncRingPage = useCallback(() => {
     const shown = track.current?.children[page]
     const clip = viewport.current
-    if (!shown || !clip) return
+    if (!shown || !clip || clip.hasAttribute("data-dragging")) return
     // A slide can reverse toward the last settled page. Verify the actual
     // position before displaying a stationary ring in its gallery slot.
     const offset =
@@ -258,7 +259,9 @@ export function BackgroundStylePicker({
       }
       if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.25) return
       gesture.horizontal = true
-      setSettledPage(-1)
+      // The track follows this pointer event directly in CSS. Retire its
+      // portaled hint (even one mid-fade) before moving the first pixel.
+      flushSync(() => setSettledPage(-1))
       suppressClick.current = true
       event.currentTarget.setPointerCapture(event.pointerId)
       event.currentTarget.dataset.dragging = "true"
@@ -402,6 +405,7 @@ export function BackgroundStylePicker({
                     <SimpleTooltip
                       content={style.subtitle}
                       disabled={p !== page}
+                      suspended={settledPage !== p}
                     >
                       <button
                         type="button"

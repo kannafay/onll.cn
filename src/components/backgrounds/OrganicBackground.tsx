@@ -24,17 +24,19 @@ export default memo(function OrganicBackground({
   intensity,
   initialTime,
   clockRef,
+  onReady,
 }: BackgroundRendererProps) {
   const reduceMotion = useSyncExternalStore(subscribe, reduced)
   const [unavailable, setUnavailable] = useState(false)
   const onUnavailable = useCallback(() => setUnavailable(true), [])
   if (unavailable)
-    return <BackgroundPreview type={type} lightMode={lightMode} />
+    return <BackgroundPreview type={type} lightMode={lightMode} onReady={onReady} />
   const clock = {
     paused: paused || reduceMotion,
     initialTime,
     clockRef,
     onUnavailable,
+    onReady,
   }
   const p = pointerStrength / 100
   const strength = { subtle: 0.51, soft: 0.72, vivid: 0.94 }[intensity]

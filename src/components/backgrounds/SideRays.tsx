@@ -1,12 +1,13 @@
 // Adapted from React Bits / SideRays. Copyright (c) 2026 David Haz.
 // Source: https://reactbits.dev/r/SideRays-TS-TW.json — see /licenses/react-bits.txt.
 
+import { useBackgroundReady } from './useBackgroundReady';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { BackgroundRendererProps } from './types';
 
 type Origin = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left' | 'right' | 'left';
 
-export interface SideRaysProps extends Pick<BackgroundRendererProps, 'initialTime' | 'clockRef'> {
+export interface SideRaysProps extends Pick<BackgroundRendererProps, 'initialTime' | 'clockRef' | 'onReady'> {
   onUnavailable: () => void;
   rayColor1?: string;
   rayColor2?: string;
@@ -278,6 +279,7 @@ const SideRays = ({
   followMouse = true,
   mouseInfluence = 0.5,
   onUnavailable,
+  onReady,
   initialTime,
   clockRef,
   intro = true,
@@ -288,6 +290,7 @@ const SideRays = ({
   style
 }: SideRaysProps) => {
   const initialClock = useRef(initialTime);
+  const markReady = useBackgroundReady(onReady);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
@@ -441,6 +444,7 @@ const SideRays = ({
       gl.uniform3f(u.uFocus, focus.angle, Math.max(0.06, s.spread * 0.25), focus.strength * 1.4);
       gl.uniform1f(u.uSway, reduced ? 0 : 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      markReady();
 
       const settling =
         Math.abs(target - aim.value) > 1e-4 ||
@@ -541,7 +545,7 @@ const SideRays = ({
         if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
       }
     };
-  }, [generation, clockRef, onUnavailable]);
+  }, [generation, clockRef, onUnavailable, markReady]);
 
   return (
     <div

@@ -1,11 +1,12 @@
 // Adapted from React Bits / GradientWaves. Copyright (c) 2026 David Haz.
 // Source: https://reactbits.dev/r/GradientWaves-TS-TW.json — see /licenses/react-bits.txt.
 
+import { useBackgroundReady } from './useBackgroundReady';
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import type { BackgroundRendererProps } from './types';
 import { isBackgroundClick } from '@/lib/backgroundInput';
 
-type Playback = Pick<BackgroundRendererProps, 'initialTime' | 'clockRef'> & { onUnavailable: () => void };
+type Playback = Pick<BackgroundRendererProps, 'initialTime' | 'clockRef' | 'onReady'> & { onUnavailable: () => void };
 
 export interface GradientWavesProps extends Playback {
   horizonColor?: string;
@@ -289,7 +290,7 @@ const groundAt = (point: number[], aspect: number, s: View, look: number[]) => {
 
 
 export default function GradientWaves({
-  initialTime, clockRef, onUnavailable,
+  initialTime, clockRef, onUnavailable, onReady,
   horizonColor = '#5227FF',
   waveColor = '#FF9FFC',
   crestColor = '#FFFFFF',
@@ -322,6 +323,7 @@ export default function GradientWaves({
   className = '',
   style
 }: GradientWavesProps) {
+  const markReady = useBackgroundReady(onReady);
   const containerRef = useRef<HTMLDivElement>(null);
   const horizon = useMemo((): RGB => parseColor(horizonColor, [0.32, 0.15, 1]) ?? [0.32, 0.15, 1], [horizonColor]);
   const wave = useMemo((): RGB => parseColor(waveColor, [1, 0.62, 0.99]) ?? [1, 0.62, 0.99], [waveColor]);
@@ -557,6 +559,7 @@ export default function GradientWaves({
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      markReady();
     };
 
     const tick = (now: number) => {
@@ -673,7 +676,7 @@ export default function GradientWaves({
       gl.getExtension('WEBGL_lose_context')?.loseContext();
       canvas.remove();
     };
-  }, []);
+  }, [markReady]);
 
   return <div ref={containerRef} className={[ROOT, className].filter(Boolean).join(' ')} style={style} />;
 }

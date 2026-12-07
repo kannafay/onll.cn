@@ -490,6 +490,7 @@ export function SearchBar({
 
         <motion.button
           type="submit"
+          data-morph-transparent={!query.trim() || undefined}
           layout
           whileHover={{ scale: 1.03 }}
           whileTap={{ scale: 0.94 }}

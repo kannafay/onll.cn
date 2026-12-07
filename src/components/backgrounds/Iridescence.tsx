@@ -1,12 +1,14 @@
 // Adapted from React Bits / Iridescence. Copyright (c) 2026 David Haz.
 // Source: https://reactbits.dev/r/Iridescence-TS-TW.json — see /licenses/react-bits.txt.
 
+import { resizeCanvas } from './resizeCanvas';
+import { useBackgroundReady } from './useBackgroundReady';
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 
 import type { BackgroundRendererProps } from './types';
 import { isBackgroundClick } from '@/lib/backgroundInput';
 
-type Playback = Pick<BackgroundRendererProps, 'initialTime' | 'clockRef'> & { onUnavailable: () => void };
+type Playback = Pick<BackgroundRendererProps, 'initialTime' | 'clockRef' | 'onReady'> & { onUnavailable: () => void };
 
 export interface IridescenceProps extends Playback {
   color?: string | [number, number, number];
@@ -158,7 +160,7 @@ const compile = (gl: WebGL2RenderingContext, type: number, source: string) => {
 };
 
 const Iridescence = ({
-  initialTime, clockRef, onUnavailable,
+  initialTime, clockRef, onUnavailable, onReady,
   color = [1, 1, 1],
   speed = 1,
   amplitude = 0.1,
@@ -182,6 +184,7 @@ const Iridescence = ({
   className = '',
   style
 }: IridescenceProps) => {
+  const markReady = useBackgroundReady(onReady);
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
@@ -431,6 +434,7 @@ const Iridescence = ({
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      markReady();
     };
 
     const frame = (now: number) => {
@@ -506,8 +510,7 @@ const Iridescence = ({
       const dpr = Math.min(window.devicePixelRatio || 1, 2) * s.resolution;
       state.width = Math.max(1, root.clientWidth);
       state.height = Math.max(1, root.clientHeight);
-      canvas.width = Math.max(1, Math.round(state.width * dpr));
-      canvas.height = Math.max(1, Math.round(state.height * dpr));
+      resizeCanvas(canvas, state.width, state.height, dpr);
       render();
       wake();
     };
@@ -557,7 +560,7 @@ const Iridescence = ({
       gl.deleteShader(fragment);
       if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, []);
+  }, [markReady]);
 
   useEffect(() => {
     wakeRef.current?.();

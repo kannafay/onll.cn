@@ -1,6 +1,8 @@
 // Adapted from React Bits / Particles. Copyright (c) 2026 David Haz.
 // Source: https://reactbits.dev/r/Particles-TS-TW.json — see /licenses/react-bits.txt.
 
+import { resizeCanvas } from './resizeCanvas';
+import { useBackgroundReady } from './useBackgroundReady';
 import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import type { BackgroundRendererProps } from './types';
 import { isBackgroundClick } from '@/lib/backgroundInput';
@@ -9,7 +11,7 @@ export type ParticlesShape = 'circle' | 'square' | 'ring' | 'sparkle';
 export type ParticlesHoverEffect = 'parallax' | 'repel' | 'attract';
 export type ParticlesDrift = 'none' | 'up' | 'down' | 'forward';
 
-export interface ParticlesProps extends Pick<BackgroundRendererProps, 'initialTime' | 'clockRef'> {
+export interface ParticlesProps extends Pick<BackgroundRendererProps, 'initialTime' | 'clockRef' | 'onReady'> {
   onUnavailable: () => void;
   particleCount?: number;
   particleSpread?: number;
@@ -383,6 +385,7 @@ const Particles = ({
   driftSpeed = 1,
   variation = 0,
   onUnavailable,
+  onReady,
   initialTime,
   clockRef,
   intro = true,
@@ -393,6 +396,7 @@ const Particles = ({
   style
 }: ParticlesProps) => {
   const initialClock = useRef(initialTime);
+  const markReady = useBackgroundReady(onReady);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
@@ -804,6 +808,7 @@ const Particles = ({
       gl.uniform1f(u.uShimmer, s.lightMode ? 0 : 1);
       gl.uniform1f(u.uOpacity, s.opacity);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cloud.count);
+      markReady();
       gl.bindVertexArray(null);
     };
 
@@ -858,8 +863,7 @@ const Particles = ({
       const ratio = Math.min(s.dpr || window.devicePixelRatio || 1, 2);
       view.width = width;
       view.height = height;
-      canvas.width = Math.max(1, Math.round(width * ratio));
-      canvas.height = Math.max(1, Math.round(height * ratio));
+      resizeCanvas(canvas, width, height, ratio);
       view.ratio = canvas.width / width;
       render();
       wake();
@@ -965,7 +969,7 @@ const Particles = ({
       gl.deleteVertexArray(lineVao);
       if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, [clockRef, onUnavailable]);
+  }, [clockRef, onUnavailable, markReady]);
 
   useLayoutEffect(() => {
     settingsRef.current = settings;

@@ -1,11 +1,13 @@
 // Adapted from React Bits / Grainient. Copyright (c) 2026 David Haz.
 // Source: https://reactbits.dev/r/Grainient-TS-TW.json — see /licenses/react-bits.txt.
 
+import { resizeCanvas } from './resizeCanvas';
+import { useBackgroundReady } from './useBackgroundReady';
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type HTMLAttributes } from 'react';
 import type { BackgroundRendererProps } from './types';
 import { isBackgroundClick } from '@/lib/backgroundInput';
 
-type Playback = Pick<BackgroundRendererProps, 'initialTime' | 'clockRef'> & { onUnavailable: () => void };
+type Playback = Pick<BackgroundRendererProps, 'initialTime' | 'clockRef' | 'onReady'> & { onUnavailable: () => void };
 
 export type GrainientType = 'linear' | 'radial';
 
@@ -316,7 +318,7 @@ const link = (gl: WebGL2RenderingContext, fragmentSource: string): Program | nul
 };
 
 const Grainient = ({
-  initialTime, clockRef, onUnavailable, paused = false,
+  initialTime, clockRef, onUnavailable, onReady, paused = false,
   colors = DEFAULT_COLORS,
   type = 'linear',
   angle = 55,
@@ -342,6 +344,7 @@ const Grainient = ({
   style,
   ...rest
 }: GrainientProps) => {
+  const markReady = useBackgroundReady(onReady);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
@@ -501,6 +504,7 @@ const Grainient = ({
       gl.uniform1f(cu.uGrainSize, s.grainSize * view.ratio);
       gl.uniform1f(cu.uFrame, frameSeed);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      markReady();
     };
 
     const resize = () => {
@@ -508,8 +512,7 @@ const Grainient = ({
       view.width = Math.max(1, container.clientWidth);
       view.height = Math.max(1, container.clientHeight);
       view.ratio = Math.min(s.dpr || window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.round(view.width * view.ratio));
-      canvas.height = Math.max(1, Math.round(view.height * view.ratio));
+      resizeCanvas(canvas, view.width, view.height, view.ratio);
       const width = Math.max(1, Math.round(canvas.width / 2));
       const height = Math.max(1, Math.round(canvas.height / 2));
       if (width !== fieldSize.width || height !== fieldSize.height) {
@@ -691,7 +694,7 @@ const Grainient = ({
       gl.deleteProgram(composite.program);
       if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, []);
+  }, [markReady]);
 
   useEffect(() => {
     wakeRef.current?.();

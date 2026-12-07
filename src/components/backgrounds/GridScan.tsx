@@ -1,6 +1,8 @@
 // Adapted from React Bits / GridScan. Copyright (c) 2026 David Haz.
 // Source: https://reactbits.dev/r/GridScan-TS-TW.json — see /licenses/react-bits.txt.
 
+import { resizeCanvas } from './resizeCanvas';
+import { useBackgroundReady } from './useBackgroundReady';
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type HTMLAttributes } from 'react';
 import type { BackgroundRendererProps } from './types';
 import { isBackgroundClick } from '@/lib/backgroundInput';
@@ -11,7 +13,7 @@ export type GridScanDirection = 'forward' | 'backward' | 'pingpong';
 
 export type GridScanClickEffect = 'ping' | 'scan' | 'none';
 
-export interface GridScanProps extends Omit<HTMLAttributes<HTMLDivElement>, 'style'>, Pick<BackgroundRendererProps, 'initialTime' | 'clockRef'> {
+export interface GridScanProps extends Omit<HTMLAttributes<HTMLDivElement>, 'style'>, Pick<BackgroundRendererProps, 'initialTime' | 'clockRef' | 'onReady'> {
   onUnavailable: () => void;
   linesColor?: string;
   scanColor?: string;
@@ -490,6 +492,7 @@ export const GridScan = ({
   clickEffect = 'ping',
   paused = false,
   onUnavailable,
+  onReady,
   initialTime,
   clockRef,
   intro = true,
@@ -500,6 +503,7 @@ export const GridScan = ({
   ...rest
 }: GridScanProps) => {
   const initialClock = useRef(initialTime);
+  const markReady = useBackgroundReady(onReady);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wakeRef = useRef<(() => void) | null>(null);
@@ -704,8 +708,7 @@ export const GridScan = ({
       view.width = Math.max(1, container.clientWidth);
       view.height = Math.max(1, container.clientHeight);
       view.ratio = Math.min(s.dpr || window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.round(view.width * view.ratio));
-      canvas.height = Math.max(1, Math.round(view.height * view.ratio));
+      resizeCanvas(canvas, view.width, view.height, view.ratio);
       sizeTarget(gl, scene, canvas.width, canvas.height);
       sizeTarget(gl, light, canvas.width, canvas.height);
       gl.bindFramebuffer(gl.FRAMEBUFFER, sceneBuffer);
@@ -800,6 +803,7 @@ export const GridScan = ({
       gl.uniform1i(composite.uniforms.uBloom, 1);
       gl.uniform1f(composite.uniforms.uGlow, glowing ? s.glow * (s.lightMode ? 0.8 : 1.6) : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      markReady();
       gl.activeTexture(gl.TEXTURE0);
     };
 
@@ -974,7 +978,7 @@ export const GridScan = ({
       [room, down, blur, composite].forEach(item => gl.deleteProgram(item.program));
       if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, [clockRef, onUnavailable]);
+  }, [clockRef, onUnavailable, markReady]);
 
   useLayoutEffect(() => {
     settingsRef.current = settings;

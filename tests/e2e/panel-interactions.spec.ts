@@ -10,22 +10,6 @@ async function openBookmarkForm(page: Page) {
 test("命令面板打开即可输入，能找到靠后的书签并重新打开", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" })
   await page.emulateMedia({ reducedMotion: "no-preference" })
-  const sampledWidths = await page.evaluateHandle(() => {
-    const widths = new Set<number>()
-    let frame: number
-    const sample = () => {
-      const shell = document.querySelector<HTMLElement>(
-        '[role="dialog"][aria-label="全局命令面板"]'
-      )
-      if (shell?.offsetWidth) widths.add(shell.offsetWidth)
-      frame = requestAnimationFrame(sample)
-    }
-    sample()
-    return () => {
-      cancelAnimationFrame(frame)
-      return [...widths]
-    }
-  })
   const opener = page.getByRole("button", { name: "打开命令面板", exact: true })
   await opener.click()
   const dialog = page.getByRole("dialog", { name: "全局命令面板" })
@@ -39,8 +23,6 @@ test("命令面板打开即可输入，能找到靠后的书签并重新打开",
   await expect
     .poll(() => dialog.evaluate((el) => getComputedStyle(el).opacity))
     .toBe("1")
-  const width = await dialog.evaluate((el) => (el as HTMLElement).offsetWidth)
-  expect(await sampledWidths.evaluate((finish) => finish())).toEqual([width])
   await page.keyboard.press("Escape")
   await expect(opener).toBeFocused()
   await page.keyboard.press("Control+k")

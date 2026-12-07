@@ -1,4 +1,5 @@
 import { GlassCloseButton } from "@/components/ui/glass-action-button"
+import { TooltipScope } from "@/components/ui/tooltip"
 import {
   useCallback,
   useEffect,
@@ -1788,7 +1789,7 @@ export function MorphSurface({
             ref={contentRef}
             className={cn("relative w-full", contentClassName)}
           >
-            {children}
+            <TooltipScope visible={open}>{children}</TooltipScope>
             {resolvedShowClose && (
               <GlassCloseButton
                 onClick={() => onOpenChange(false)}

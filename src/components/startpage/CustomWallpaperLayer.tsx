@@ -2,10 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { cn } from "cn"
 import {
   computeCustomBackgroundTransform,
-  getCustomBackgroundLayerStyle,
   getLastCustomBackgroundTransitionAt,
 } from "@/lib/customBackground"
-import type { CustomBackgroundFit, CustomBackgroundSettings } from "@/types/startpage"
+import type {
+  CustomBackgroundFit,
+  CustomBackgroundSettings,
+} from "@/types/startpage"
 
 const FIT_TRANSITION = "transform 420ms cubic-bezier(0.22, 1, 0.36, 1)"
 
@@ -13,23 +15,27 @@ interface CustomWallpaperLayerProps {
   imageDataUrl: string
   settings: CustomBackgroundSettings
   className?: string
+  onReady?: () => void
 }
 
 export function CustomWallpaperLayer({
   imageDataUrl,
   settings,
   className,
+  onReady,
 }: CustomWallpaperLayerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const imgRef = useRef<HTMLImageElement>(null)
-  const [boxSize, setBoxSize] = useState<{ width: number; height: number } | null>(
-    null
-  )
-  const [probedSize, setProbedSize] = useState<{
+  const [boxSize, setBoxSize] = useState<{
+    width: number
+    height: number
+  } | null>(null)
+  const [decoded, setDecoded] = useState<{
     src: string
     width: number
     height: number
   } | null>(null)
+  const announcedSrc = useRef<string | null>(null)
 
   const prevFitRef = useRef<CustomBackgroundFit>(settings.fit)
   const prevSrcRef = useRef<string>(imageDataUrl)
@@ -38,20 +44,13 @@ export function CustomWallpaperLayer({
   const hasPaintedTransformRef = useRef(false)
   const transitionTimerRef = useRef<number | null>(null)
 
-  const naturalWidth =
-    settings.naturalWidth && settings.naturalWidth > 0
-      ? settings.naturalWidth
-      : probedSize?.src === imageDataUrl
-        ? probedSize.width
-        : 0
-  const naturalHeight =
-    settings.naturalHeight && settings.naturalHeight > 0
-      ? settings.naturalHeight
-      : probedSize?.src === imageDataUrl
-        ? probedSize.height
-        : 0
+  const imageReady = decoded?.src === imageDataUrl
+  const naturalWidth = imageReady ? decoded.width : (settings.naturalWidth ?? 0)
+  const naturalHeight = imageReady
+    ? decoded.height
+    : (settings.naturalHeight ?? 0)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = containerRef.current
     if (!el) return
 
@@ -74,29 +73,32 @@ export function CustomWallpaperLayer({
   }, [])
 
   useEffect(() => {
-    if (
-      settings.naturalWidth &&
-      settings.naturalWidth > 0 &&
-      settings.naturalHeight &&
-      settings.naturalHeight > 0
-    ) {
-      return
-    }
+    const img = imgRef.current
+    if (!img) return
     let cancelled = false
-    const img = new Image()
-    img.onload = () => {
-      if (cancelled) return
-      const width = img.naturalWidth || img.width
-      const height = img.naturalHeight || img.height
-      if (width > 0 && height > 0) {
-        setProbedSize({ src: imageDataUrl, width, height })
+    const loaded = async () => {
+      // Decode the element that will actually be shown. A CSS background or
+      // detached probe can become visible a frame before the fitted image.
+      try {
+        await img.decode()
+      } catch {
+        // Some image formats can fire load even when decode is unsupported.
+        if (!img.complete || !img.naturalWidth) return
       }
+      if (cancelled || !img.naturalWidth || !img.naturalHeight) return
+      setDecoded({
+        src: imageDataUrl,
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+      })
     }
-    img.src = imageDataUrl
+    if (img.complete && img.naturalWidth) void loaded()
+    else img.addEventListener("load", loaded, { once: true })
     return () => {
       cancelled = true
+      img.removeEventListener("load", loaded)
     }
-  }, [imageDataUrl, settings.naturalWidth, settings.naturalHeight])
+  }, [imageDataUrl])
 
   const transform =
     boxSize && naturalWidth > 0 && naturalHeight > 0
@@ -117,15 +119,15 @@ export function CustomWallpaperLayer({
       return
     }
 
-    const transformKey = `${imageDataUrl}|${transform.baseWidth.toFixed(2)}|${transform.baseHeight.toFixed(2)}|${transform.tx.toFixed(2)}|${transform.ty.toFixed(2)}|${transform.sx.toFixed(5)}|${transform.sy.toFixed(5)}`
-    if (prevTransformKeyRef.current === transformKey) {
+    const transformKey = `${transform.baseWidth.toFixed(2)}|${transform.baseHeight.toFixed(2)}|${transform.tx.toFixed(2)}|${transform.ty.toFixed(2)}|${transform.sx.toFixed(5)}|${transform.sy.toFixed(5)}`
+    const srcChanged = prevSrcRef.current !== imageDataUrl
+    if (!srcChanged && prevTransformKeyRef.current === transformKey) {
       return
     }
 
     const reduceMotion =
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
     const fitChanged = prevFitRef.current !== settings.fit
-    const srcChanged = prevSrcRef.current !== imageDataUrl
     const boxChanged =
       !prevBoxRef.current ||
       prevBoxRef.current.width !== boxSize.width ||
@@ -167,6 +169,17 @@ export function CustomWallpaperLayer({
     hasPaintedTransformRef.current = true
   }, [boxSize, imageDataUrl, settings.fit, transform])
 
+  useLayoutEffect(() => {
+    if (!imageReady) {
+      announcedSrc.current = null
+      return
+    }
+    if (transform && onReady && announcedSrc.current !== imageDataUrl) {
+      announcedSrc.current = imageDataUrl
+      onReady()
+    }
+  }, [imageDataUrl, imageReady, onReady, transform])
+
   useEffect(() => {
     return () => {
       if (transitionTimerRef.current !== null) {
@@ -184,21 +197,15 @@ export function CustomWallpaperLayer({
         className
       )}
     >
-      {transform ? (
-        <img
-          ref={imgRef}
-          src={imageDataUrl}
-          alt=""
-          draggable={false}
-          decoding="async"
-          className="pointer-events-none absolute top-0 left-0 max-w-none origin-top-left will-change-transform select-none"
-        />
-      ) : (
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={getCustomBackgroundLayerStyle(imageDataUrl, settings)}
-        />
-      )}
+      <img
+        ref={imgRef}
+        src={imageDataUrl}
+        alt=""
+        draggable={false}
+        decoding="async"
+        style={{ visibility: imageReady && transform ? "visible" : "hidden" }}
+        className="pointer-events-none absolute top-0 left-0 max-w-none origin-top-left select-none"
+      />
     </div>
   )
 }
