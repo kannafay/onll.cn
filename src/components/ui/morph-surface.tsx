@@ -91,6 +91,12 @@ function isUsableAnchor(el: HTMLElement | null | undefined): el is HTMLElement {
   return rect.width > 0 && rect.height > 0
 }
 
+function samplesBackdrop(el: HTMLElement) {
+  const css = getComputedStyle(el)
+  const filter = css.backdropFilter || css.getPropertyValue("-webkit-backdrop-filter")
+  return Boolean(filter && filter !== "none")
+}
+
 function createAnchorSnapshot(
   anchor: HTMLElement,
   keepSurface = false
@@ -134,6 +140,9 @@ function createAnchorSnapshot(
   clone.style.transform = "none"
   clone.style.pointerEvents = "none"
   clone.style.transition = "none"
+  if (keepSurface && parseFloat(computed.borderRadius) > 0) {
+    clone.style.borderRadius = "inherit"
+  }
 
   clone.querySelectorAll<HTMLElement>("[id]").forEach((el) => {
     el.removeAttribute("id")
@@ -352,6 +361,7 @@ export function MorphSurface({
   const rootRef = useRef<HTMLDivElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
+  const glassRef = useRef<HTMLDivElement>(null)
   const shadowExpandedRef = useRef<HTMLDivElement>(null)
   const glassSurfaceRef = useRef<HTMLDivElement>(null)
   const shellRef = useRef<HTMLDivElement>(null)
@@ -675,11 +685,15 @@ export function MorphSurface({
     const backdropEl = backdropRef.current
     const frame = frameRef.current
     const shadowExpanded = shadowExpandedRef.current
+    const glass = glassRef.current
     const material = glassSurfaceRef.current
     const shell = shellRef.current
     const content = contentRef.current
     const triggerFace = triggerFaceRef.current
-    if (!frame || !shell || !material || !content || !triggerFace) return
+    if (!frame || !shell || !glass || !material || !content || !triggerFace) return
+    // Fading a parent of a backdrop filter cuts off its access to the page.
+    // Only fade the individual painted layers, never the moving frame.
+    const layers = [material, shell, ...(shadowExpanded ? [shadowExpanded] : [])]
 
     const wasOpen = prevOpenRef.current
     if (open === wasOpen) return
@@ -694,7 +708,6 @@ export function MorphSurface({
       const wasInterrupted = isClosingRef.current
       const liveRect = wasInterrupted ? frame.getBoundingClientRect() : null
       const liveComputed = wasInterrupted ? window.getComputedStyle(frame) : null
-      const liveOpacity = liveComputed ? Number(liveComputed.opacity) : 1
       const liveRadius = liveComputed
         ? parseFloat(liveComputed.borderRadius) || resolvedRadius
         : resolvedRadius
@@ -721,14 +734,15 @@ export function MorphSurface({
       if (reduceMotion || transition === "reveal") {
         triggerFace.replaceChildren()
         gsap.set(triggerFace, { opacity: 0 })
-        gsap.set(shell, { opacity: 1 })
         floatingBadgeHostRef.current?.replaceChildren()
         const animate = !reduceMotion
         if (backdropEl && (!animate || !wasInterrupted))
           gsap.set(backdropEl, { opacity: animate ? 0 : 1 })
         if (collapsedRef.current) gsap.set(collapsedRef.current, { opacity: 0 })
-        if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 1 })
-        gsap.set(material, { opacity: 1 })
+        if (!animate || !wasInterrupted) {
+          gsap.set(layers, { opacity: animate ? 0 : 1 })
+          gsap.set(glass, { "--morph-optics": animate ? 0 : 1 })
+        }
         gsap.set(frame, {
           x: Math.round(target.left),
           y: animate ? (liveRect?.top ?? target.top - 6) : target.top,
@@ -737,7 +751,6 @@ export function MorphSurface({
             placement === "right-sheet" || fixedHeight ? target.height : "auto",
           maxHeight: `${target.maxHeight}px`,
           borderRadius: resolvedRadius,
-          opacity: animate ? (wasInterrupted ? liveOpacity : 0) : 1,
           scale: 1,
           force3D: true,
         })
@@ -756,7 +769,9 @@ export function MorphSurface({
         if (animate) {
           const tl = gsap.timeline({ defaults: { duration: 0.17, ease: "power3.out" } })
           tlRef.current = tl
-          tl.to(frame, { y: target.top, opacity: 1 }, 0)
+          tl.to(frame, { y: target.top }, 0)
+            .to(layers, { opacity: 1 }, 0)
+            .to(glass, { "--morph-optics": 1 }, 0)
           if (backdropEl) tl.to(backdropEl, { opacity: 1 }, 0)
         }
         return
@@ -814,8 +829,7 @@ export function MorphSurface({
           wasInterrupted &&
           liveRect !== null &&
           liveRect.width > 12 &&
-          liveRect.height > 12 &&
-          liveOpacity > 0.08
+          liveRect.height > 12
         const startRect = useInterruptedRect
           ? {
               left: liveRect.left,
@@ -832,7 +846,6 @@ export function MorphSurface({
               computedRadius,
               Math.min(startRect.width, startRect.height) / 2
             )
-        const startOpacity = useInterruptedRect ? liveOpacity : 1
         const dy = target.top - startRect.top
         // Ride the exact travel direction: downward open (and right-sheet) -> unfurl downward (-14 -> 0), upward open -> unfurl upward (+14 -> 0)
         const flowOffsetY =
@@ -853,7 +866,15 @@ export function MorphSurface({
         if (!useInterruptedRect) {
           if (backdropEl) gsap.set(backdropEl, { opacity: 0 })
           if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 0 })
-          gsap.set(material, { opacity: 0 })
+          const sourceCss = getComputedStyle(anchor)
+          // The actual button is hidden before the first paint. Its icon and
+          // surface start together at the exact same location on this frame.
+          gsap.set(glass, { "--morph-optics": samplesBackdrop(anchor) ? 1 : 0 })
+          gsap.set(material, {
+            opacity: isTransparentAnchor ? 0 : 1,
+            "--morph-anchor-tint": sourceCss.backgroundColor,
+            "--morph-anchor-mix": "100%",
+          })
         }
         gsap.set(frame, {
           x: startRect.left,
@@ -862,7 +883,6 @@ export function MorphSurface({
           height: startRect.height,
           maxHeight: "none",
           borderRadius: startRadius,
-          opacity: useInterruptedRect ? startOpacity : 0,
           scale: 1,
           force3D: true,
         })
@@ -948,23 +968,7 @@ export function MorphSurface({
           }
         }
 
-        if (!useInterruptedRect) {
-          // Let the real button paint its own fill, border, focus ring and shadow
-          // until the moving surface has taken over.
-          tl.fromTo(
-            anchor,
-            { opacity: anchorOriginalStyleRef.current?.restingOpacity ?? 1 },
-            { opacity: 0, duration: 0.11, ease: "sine.inOut" },
-            0
-          )
-        }
-        if (!useInterruptedRect || startOpacity < 1) {
-          tl.to(
-            frame,
-            { opacity: 1, duration: 0.16, ease: "power2.out" },
-            0
-          )
-        }
+        tl.to(glass, { "--morph-optics": 1, duration: 0.1, ease: EASE_AURORA_EXPO }, 0)
         if (backdropEl) {
           tl.to(
             backdropEl,
@@ -984,7 +988,11 @@ export function MorphSurface({
             0.02
           )
         }
-        tl.to(material, { opacity: 1, duration: 0.26, ease: EASE_AURORA_EXPO }, 0)
+        tl.to(
+          material,
+          { opacity: 1, "--morph-anchor-mix": "0%", duration: 0.26, ease: EASE_AURORA_EXPO },
+          0
+        )
 
         tl.to(
           frame,
@@ -1136,7 +1144,8 @@ export function MorphSurface({
         floatingBadgeHostRef.current?.replaceChildren()
         if (backdropEl) gsap.set(backdropEl, { opacity: 0 })
         if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 0 })
-        gsap.set(material, { opacity: 1 })
+        gsap.set(material, { opacity: 0 })
+        gsap.set(glass, { "--morph-optics": 0 })
         gsap.set(frame, {
           x: Math.round(target.left),
           y: Math.round(target.top),
@@ -1144,7 +1153,6 @@ export function MorphSurface({
           height: target.height,
           maxHeight: "none",
           borderRadius: resolvedRadius,
-          opacity: 0,
           scale: 0.94,
           force3D: true,
         })
@@ -1162,10 +1170,11 @@ export function MorphSurface({
         if (shadowExpanded) {
           tl.to(shadowExpanded, { opacity: 1, duration: 0.34, ease: "power2.out" }, 0)
         }
+        tl.to(material, { opacity: 1, duration: 0.4, ease: EASE_FLUID_OPEN }, 0)
+          .to(glass, { "--morph-optics": 1, duration: 0.4, ease: EASE_AURORA_EXPO }, 0)
         tl.to(
           frame,
           {
-            opacity: 1,
             scale: 1,
             duration: 0.4,
             ease: EASE_FLUID_OPEN,
@@ -1197,7 +1206,9 @@ export function MorphSurface({
           },
         })
         tlRef.current = tl
-        tl.to(frame, { opacity: 0, y: "-=4" }, 0)
+        tl.to(frame, { y: "-=4" }, 0)
+          .to(layers, { opacity: 0 }, 0)
+          .to(glass, { "--morph-optics": 0 }, 0)
         if (backdropEl) tl.to(backdropEl, { opacity: 0 }, 0)
         return
       }
@@ -1346,7 +1357,15 @@ export function MorphSurface({
             0.02
           )
         }
-        // The panel border, diagonal rim and backdrop filter leave as one layer.
+        // The tint and rim can blend into the trigger skin while the live
+        // backdrop stays on this same frame throughout the flight.
+        if (!retargeted && !samplesBackdrop(anchor)) {
+          // Embedded labels have no independent glass at rest. Remove the
+          // last optical patch only once the surface is back at button size.
+          tl.to(glass, { "--morph-optics": 0, duration: 0.1, ease: "sine.inOut" }, 0.34)
+        } else if (!retargeted) {
+          tl.to(glass, { "--morph-optics": 1, duration: 0.08 }, 0)
+        }
         tl.to(
           material,
           { opacity: 0, duration: 0.22, ease: "sine.inOut" },
@@ -1387,26 +1406,19 @@ export function MorphSurface({
             }, [], 0.12)
           }
         }
-        if (!retargeted) {
-          // Keep the visible button on the moving frame until the original
-          // spring settles. Only its contents and surface crossfade.
-          tl.to(frame, { opacity: 1, duration: 0.1 }, 0)
-          // A close can interrupt the opening fade before the trigger is hidden.
-          tl.to(anchor, { opacity: 0, duration: 0.1 }, 0)
-          // A borderless trigger already has its final appearance in the
-          // returning label. Keep one copy of its text throughout the spring.
-          if (!isTransparentAnchor) {
-            triggerFace.replaceChildren(createAnchorSnapshot(anchor, true))
-            const blend = { duration: 0.16, ease: "sine.inOut" }
-            tl.to(
-              triggerFace,
-              {
-                ...blend,
-                opacity: anchorOriginalStyleRef.current?.restingOpacity ?? 1,
-              },
-              0.23
-            ).to(shell, { ...blend, opacity: 0 }, "<")
-          }
+        // A borderless trigger already has its final appearance in the returning
+        // label. Framed controls carry their own exact skin to the last spring frame.
+        if (!retargeted && !isTransparentAnchor) {
+          triggerFace.replaceChildren(createAnchorSnapshot(anchor, true))
+          const blend = { duration: 0.16, ease: "sine.inOut" }
+          tl.to(
+            triggerFace,
+            {
+              ...blend,
+              opacity: anchorOriginalStyleRef.current?.restingOpacity ?? 1,
+            },
+            0.23
+          ).to(shell, { ...blend, opacity: 0 }, "<")
         }
 
         if (isPopover && !retargeted) {
@@ -1492,10 +1504,11 @@ export function MorphSurface({
             0.02
           )
             .to(
-              frame,
+              [material, shell],
               { opacity: 0, duration: 0.09, ease: "power1.out" },
               0.29
             )
+            .to(glass, { "--morph-optics": 0, duration: 0.09, ease: "power1.out" }, 0.29)
             .fromTo(
               anchor,
               { scale: 0.92 },
@@ -1588,6 +1601,8 @@ export function MorphSurface({
         }
       } else {
         floatingBadgeHostRef.current?.replaceChildren()
+        tl.to(layers, { opacity: 0, duration: 0.2, ease: "power2.in" }, 0.02)
+          .to(glass, { "--morph-optics": 0, duration: 0.2, ease: "power2.in" }, 0.02)
         tl.to(
           content,
           {
@@ -1602,7 +1617,6 @@ export function MorphSurface({
           .to(
             frame,
             {
-              opacity: 0,
               scale: 0.94,
               duration: 0.2,
               ease: "power2.in",
@@ -1742,19 +1756,23 @@ export function MorphSurface({
         )}
       >
         <div
+          ref={glassRef}
+          data-slot="morph-surface-glass"
+          aria-hidden="true"
+          className="morph-surface-glass pointer-events-none absolute inset-0 rounded-[inherit]"
+        />
+        <div
           ref={shadowExpandedRef}
           data-slot="morph-surface-shadow"
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0"
           style={{ boxShadow: getPanelShadow(isDarkNow, isPopover) }}
         />
-        {/* Keep the filter outside the scrolling / transformed content. WebKit
-            can sample through this layer throughout the morph and while scrolling. */}
         <div
           ref={glassSurfaceRef}
           data-slot="morph-surface-material"
           aria-hidden="true"
-          className="glass-material-panel pointer-events-none absolute inset-0 rounded-[inherit] border border-[var(--glass-border-outer)]"
+          className="morph-surface-material pointer-events-none absolute inset-0 rounded-[inherit] border border-[var(--glass-border-outer)]"
         >
           <span className="glass-rim-overlay pointer-events-none absolute -inset-px rounded-[inherit]" />
         </div>

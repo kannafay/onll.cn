@@ -161,6 +161,10 @@
 }
 
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .morph-surface-glass {
+    --glass-filter: blur(calc(24px * var(--morph-optics, 1)))
+      saturate(calc(100% + 45% * var(--morph-optics, 1)));
+  }
   :root {
     --glass-filter: blur(24px) saturate(145%);
     --glass-scrim-filter: blur(6px);
@@ -171,8 +175,11 @@
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  :root {
+  :root,
+  .morph-surface-glass {
     --glass-filter: none;
+  }
+  :root {
     --glass-scrim-filter: none;
     --glass-tint: var(--glass-solid);
     --glass-panel-tint: var(--glass-panel-solid);
@@ -221,6 +228,30 @@
 
 .glass-material-inset {
   background-color: var(--glass-inset-tint);
+}
+
+/* Keep real backdrop sampling independent of the moving panel's tint, rim,
+   scroll clipping and button snapshot. The frame itself stays opaque. */
+.morph-surface-glass {
+  --morph-optics: 1;
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
+
+.morph-surface-material {
+  background-color: var(--glass-panel-tint);
+  background-color: color-mix(
+    in srgb,
+    var(--morph-anchor-tint, var(--glass-panel-tint)) var(--morph-anchor-mix, 0%),
+    var(--glass-panel-tint)
+  );
+  background-image: var(--glass-surface-sheen);
+}
+
+[data-slot="morph-surface-trigger-face"] *,
+[data-slot="morph-surface-collapsed"] * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 .glass-scrim {
