@@ -634,7 +634,7 @@ export function BookmarkSection({
     setIsExpanded(false)
   }
   const foldButtonRef = useRef<HTMLButtonElement>(null)
-  const foldRowRef = useRef<HTMLDivElement>(null)
+  const foldPressRef = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null)
   const cardMotionArmed =
     userInteracted || cardEditMode || bookmarks !== initialBookmarks
   const [activeDragBookmarkId, setActiveDragBookmarkId] = useState<
@@ -948,7 +948,7 @@ export function BookmarkSection({
     gridTransitionKindRef.current = "fold"
     lockGridHeightBeforeChange()
     setUserInteracted(true)
-    // Keep the actual cards in place until the clip reaches the disclosure.
+    // Keep the actual cards in place until the clip reaches the last retained row.
     // A second click measures the current frame and reverses from that height.
     setFoldMoving(true)
     setFoldExit(true)
@@ -1036,8 +1036,10 @@ export function BookmarkSection({
       (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
     const isFoldTransition = foldMoving && gridTransitionKindRef.current === "fold"
     const fullHeight = inner.getBoundingClientRect().height + padY
-    const row = foldRowRef.current
-    const foldedHeight = row ? row.offsetTop + row.offsetHeight + padY : fullHeight
+    const lastKeptCard = gridRef.current?.children[COLLAPSED_BOOKMARK_LIMIT - 1]
+    const foldedHeight = lastKeptCard instanceof HTMLElement
+      ? lastKeptCard.offsetTop + lastKeptCard.offsetHeight + padY
+      : fullHeight
     const nextHeight = Math.ceil(isFoldTransition && !effectiveExpanded ? foldedHeight : fullHeight)
     const prevLockedHeight = gridHeightLockRef.current
     const prevHeight = prevLockedHeight ?? lastGridHeightRef.current
@@ -1260,8 +1262,15 @@ export function BookmarkSection({
     }
   }, [activeGroupId, visibleBookmarks.length, canCollapse, effectiveExpanded, foldMoving, foldRevision, cancelGridHeightTransition])
 
+  const trackFoldPress = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const press = foldPressRef.current
+    if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
+      press.moved = true
+    }
+  }
+
   const disclosure = (
-    <div key="bookmark-fold" ref={foldRowRef} className="col-span-full flex justify-center py-1">
+    <div className="mt-3 flex justify-center py-1">
       <SpotlightCard
         material="glass"
         data-intro="footer"
@@ -1281,7 +1290,25 @@ export function BookmarkSection({
           aria-expanded={effectiveExpanded}
           aria-controls={BOOKMARK_GRID_ID}
           aria-label={effectiveExpanded ? "收起书签" : `展开全部书签，另有 ${hiddenCount} 个`}
-          onClick={handleToggleExpand}
+          onPointerDown={(event) => {
+            if (!event.isPrimary || event.button !== 0) return
+            foldPressRef.current = null
+            if (!foldMoving) return
+            // The footer can travel past a stationary pointer before release.
+            event.currentTarget.setPointerCapture(event.pointerId)
+            foldPressRef.current = {
+              id: event.pointerId, x: event.clientX, y: event.clientY, moved: false,
+            }
+          }}
+          onPointerMove={trackFoldPress}
+          onPointerUp={trackFoldPress}
+          onPointerCancel={() => { foldPressRef.current = null }}
+          onClick={(event) => {
+            const press = foldPressRef.current
+            foldPressRef.current = null
+            if (event.detail && press?.moved) return
+            handleToggleExpand()
+          }}
           className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-foreground/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
         >
           <span aria-hidden="true" data-bookmark-fold-labels className="grid overflow-hidden text-center">
@@ -1779,9 +1806,9 @@ export function BookmarkSection({
                   initial={false}
                   custom={foldExit}
                 >
-                  {visibleBookmarks.flatMap((item, index) => {
+                  {visibleBookmarks.map((item, index) => {
                     const isExtra = index >= COLLAPSED_BOOKMARK_LIMIT
-                    const card = (
+                    return (
                       <SortableBookmarkCard
                         key={item.id}
                         item={item}
@@ -1802,9 +1829,6 @@ export function BookmarkSection({
                         onDeleteBookmark={handleDeleteBookmarkCard}
                       />
                     )
-                    return canCollapse && index === COLLAPSED_BOOKMARK_LIMIT - 1
-                      ? [card, disclosure]
-                      : [card]
                   })}
                 </AnimatePresence>
               </div>
@@ -1864,19 +1888,6 @@ export function BookmarkSection({
             </DragOverlay>
           </DndContext>
 
-          {(effectiveExpanded || foldMoving) && hiddenCount >= COLLAPSED_BOOKMARK_LIMIT && (
-            <div inert={foldMoving || undefined} className="mt-4 flex justify-center">
-              <button
-                type="button"
-                aria-label="从列表末尾收起书签"
-                aria-controls={BOOKMARK_GRID_ID}
-                onClick={handleToggleExpand}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                收起书签 <ChevronDownIcon aria-hidden="true" className="size-3.5 rotate-180" />
-              </button>
-            </div>
-          )}
           <AnimatePresence mode="popLayout" initial={false}>
             {visibleBookmarks.length === 0 && (
               <motion.div
@@ -1945,6 +1956,7 @@ export function BookmarkSection({
         </div>
       </div>
 
+      {canCollapse && disclosure}
       </div>
     </section>
   )

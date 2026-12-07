@@ -19,7 +19,46 @@ async function start(page: Page) {
   await expect(page.locator(gridSelector).getByRole("link")).toHaveCount(12)
 }
 
-test("the disclosure stays put, supports keyboard navigation and resets for each group", async ({
+const disclosure = (page: Page) =>
+  page.getByRole("button", { name: /展开全部|收起书签/ })
+
+async function checkContinuousGrid(page: Page, count: number) {
+  const geometry = await page
+    .locator(gridSelector)
+    .evaluate((grid, toggleSelector) => {
+      const cells = [...grid.children] as HTMLElement[]
+      const rows = new Map<number, number>()
+      for (const cell of cells) rows.set(cell.offsetTop, cell.offsetHeight)
+      const ordered = [...rows].sort(([a], [b]) => a - b)
+      const rowGap = parseFloat(getComputedStyle(grid).rowGap)
+      const gapErrors = ordered
+        .slice(1)
+        .map(([top], i) =>
+          Math.abs(top - ordered[i][0] - ordered[i][1] - rowGap)
+        )
+      const button = document.querySelector(toggleSelector)!
+      return {
+        cells: cells.length,
+        allCards: cells.every((cell) =>
+          cell.querySelector("[data-bm-card-id]")
+        ),
+        gapError: Math.max(0, ...gapErrors),
+        gridContainsButton: grid.contains(button),
+        footerGap:
+          button.getBoundingClientRect().top -
+          grid.getBoundingClientRect().bottom,
+      }
+    }, toggleSelector)
+  expect(geometry.cells).toBe(count)
+  expect(geometry.allCards).toBe(true)
+  expect(geometry.gapError).toBeLessThan(2)
+  expect(geometry.gridContainsButton).toBe(false)
+  expect(geometry.footerGap).toBeGreaterThanOrEqual(8)
+  expect(geometry.footerGap).toBeLessThan(28)
+  await expect(disclosure(page)).toHaveCount(1)
+}
+
+test("one disclosure follows an uninterrupted grid and supports keyboard use and group changes", async ({
   page,
 }) => {
   await start(page)
@@ -30,19 +69,21 @@ test("the disclosure stays put, supports keyboard navigation and resets for each
     "aria-controls",
     (await grid.getAttribute("id")) as string
   )
+  await checkContinuousGrid(page, 12)
   await toggle.focus()
-  const before = (await toggle.boundingBox())!
   await page.keyboard.press("Enter")
   await expect(grid.getByRole("link")).toHaveCount(40)
   await expect(toggle).toBeFocused()
-  expect(Math.abs((await toggle.boundingBox())!.y - before.y)).toBeLessThan(3)
-  await page.keyboard.press("Tab")
-  await expect(grid.getByRole("link").nth(12)).toBeFocused()
+  await checkContinuousGrid(page, 40)
   await page.keyboard.press("Shift+Tab")
+  await expect(grid.getByRole("link").last()).toBeFocused()
+  await page.keyboard.press("Tab")
+  await expect(toggle).toBeFocused()
   await page.keyboard.press("Space")
   await expect(toggle).toHaveAttribute("aria-expanded", "false")
   await expect(grid.locator("[data-bm-card-id]")).toHaveCount(12)
   await expect(toggle).toBeFocused()
+  await checkContinuousGrid(page, 12)
 
   await toggle.click()
   await page.locator("[data-tab-id]").nth(1).click()
@@ -52,22 +93,42 @@ test("the disclosure stays put, supports keyboard navigation and resets for each
   await expect(grid.getByRole("link")).toHaveCount(12)
 })
 
-test("the same pointer can reverse the reveal midway without a height jump", async ({
+test("the moving footer stays below the reveal edge and can reverse without a height jump", async ({
   page,
 }) => {
   await page.clock.install()
+  await page.setViewportSize({ width: 1280, height: 1080 })
   await start(page)
   await page.emulateMedia({ reducedMotion: "no-preference" })
   const toggle = page.locator(toggleSelector)
   await toggle.scrollIntoViewIfNeeded()
-  const box = (await toggle.boundingBox())!
-  const x = box.x + box.width / 2,
-    y = box.y + box.height / 2
+  const clickVisibleFooter = async () => {
+    await expect(disclosure(page)).toHaveCount(1)
+    const hit = await toggle.evaluate((button) => {
+      const box = button.getBoundingClientRect()
+      const x = box.x + box.width / 2,
+        y = box.y + box.height / 2
+      const clip = document
+        .querySelector("[data-bookmark-fold-viewport]")!
+        .getBoundingClientRect()
+      return {
+        x,
+        y,
+        gap: box.top - clip.bottom,
+        hit: button.contains(document.elementFromPoint(x, y)),
+      }
+    })
+    expect(hit.hit).toBe(true)
+    expect(hit.gap).toBeGreaterThanOrEqual(8)
+    expect(hit.gap).toBeLessThan(28)
+    await page.mouse.click(hit.x, hit.y)
+  }
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
   const clipped = page.locator("[data-bookmark-fold-viewport]")
   const initial = (await clipped.boundingBox())!.height
+  const initialFooter = (await toggle.boundingBox())!.y
   const h = () => clipped.evaluate((el) => el.getBoundingClientRect().height)
-  await page.mouse.click(x, y)
+  await clickVisibleFooter()
   await expect(toggle).toHaveAttribute("aria-expanded", "true")
   const full = await clipped.evaluate(
     (el) => el.firstElementChild!.getBoundingClientRect().height
@@ -76,7 +137,8 @@ test("the same pointer can reverse the reveal midway without a height jump", asy
   const current = await h()
   expect(current).toBeGreaterThan(initial + 10)
   expect(current).toBeLessThan(full - 10)
-  await page.mouse.click(x, y)
+  expect((await toggle.boundingBox())!.y).toBeGreaterThan(initialFooter + 6)
+  await clickVisibleFooter()
   await expect(toggle).toHaveAttribute("aria-expanded", "false")
   expect(Math.abs((await h()) - current)).toBeLessThan(2)
   const firstExtra = page.locator(gridSelector + " a").nth(12)
@@ -89,11 +151,11 @@ test("the same pointer can reverse the reveal midway without a height jump", asy
   await page.clock.runFor(80)
   const returning = await h()
   expect(returning).toBeLessThan(current - 2)
-  await page.mouse.click(x, y)
+  await clickVisibleFooter()
   expect(Math.abs((await h()) - returning)).toBeLessThan(2)
   await page.clock.runFor(96)
   expect(await h()).toBeGreaterThan(returning + 5)
-  await page.mouse.click(x, y)
+  await clickVisibleFooter()
   await expect(toggle).toHaveAttribute("aria-expanded", "false")
   // Changing the motion preference while closing must settle the grid immediately.
   await page.emulateMedia({ reducedMotion: "reduce" })
@@ -102,6 +164,40 @@ test("the same pointer can reverse the reveal midway without a height jump", asy
   await expect(page.locator(gridSelector + " [data-bm-card-id]")).toHaveCount(
     12
   )
+})
+
+test("a press held on the moving footer completes on release, and dragging away cancels it", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.setViewportSize({ width: 1280, height: 1250 })
+  await start(page)
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500))
+  const toggle = page.locator(toggleSelector)
+  const center = async () => {
+    const r = (await toggle.boundingBox())!
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+  }
+  const initial = await center()
+  await page.mouse.click(initial.x, initial.y)
+  await page.clock.runFor(96)
+  const opening = await center()
+  await page.mouse.move(opening.x, opening.y)
+  await page.mouse.down()
+  await page.clock.runFor(72)
+  expect(Math.abs((await center()).y - opening.y)).toBeGreaterThan(24)
+  await page.mouse.up()
+  await expect(toggle).toHaveAttribute("aria-expanded", "false")
+  await page.clock.runFor(64)
+  const closing = await center()
+  await page.mouse.move(closing.x, closing.y)
+  await page.mouse.down()
+  await page.mouse.move(closing.x + 120, closing.y)
+  await page.clock.runFor(64)
+  await page.mouse.up()
+  await expect(toggle).toHaveAttribute("aria-expanded", "false")
+  await expect(disclosure(page)).toHaveCount(1)
 })
 
 test("both disclosure labels travel and fade together", async ({ page }) => {
@@ -189,9 +285,9 @@ test("closing a long list from its end follows its height and restores disclosur
   const grid = page.locator(gridSelector)
   const toggle = page.locator(toggleSelector)
   await toggle.click()
-  const bottom = page.getByRole("button", { name: "从列表末尾收起书签" })
-  await bottom.scrollIntoViewIfNeeded()
-  await bottom.focus()
+  await expect(disclosure(page)).toHaveCount(1)
+  await toggle.scrollIntoViewIfNeeded()
+  await toggle.focus()
   await page.emulateMedia({ reducedMotion: "no-preference" })
   const samples = await page.evaluate(async (selector) => {
     const button = document.querySelector<HTMLButtonElement>(selector)!
@@ -199,9 +295,7 @@ test("closing a long list from its end follows its height and restores disclosur
       "[data-overlayscrollbars-viewport]"
     )!
     const measured = [viewport.scrollTop]
-    document
-      .querySelector<HTMLButtonElement>('[aria-label="从列表末尾收起书签"]')!
-      .click()
+    button.click()
     measured.push(viewport.scrollTop)
     for (let i = 0; i < 100; i++) {
       await new Promise(requestAnimationFrame)
@@ -224,10 +318,10 @@ test("closing a long list from its end follows its height and restores disclosur
   await expect(grid.getByRole("link")).toHaveCount(12)
   await expect(toggle).toBeFocused()
   await expect(toggle).toBeInViewport()
-  await expect(bottom).toHaveCount(0)
+  await checkContinuousGrid(page, 12)
 })
 
-test("expanded keyboard sorting crosses the disclosure row and survives reload", async ({
+test("expanded keyboard sorting crosses the twelfth bookmark and survives reload", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1366, height: 935 })
