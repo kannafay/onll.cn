@@ -48,7 +48,7 @@ import {
   getActiveBackgroundType,
   patchBackgroundPreset,
 } from "@/data/presets"
-import { useLocalStorage } from "@/hooks/useLocalStorage"
+import { mergeDraftItems, useLocalStorage } from "@/hooks/useLocalStorage"
 import {
   DEFAULT_CUSTOM_BACKGROUND,
   formatBytes,
@@ -64,6 +64,7 @@ import {
   resolveThemeMode,
 } from "@/lib/theme"
 import { createId, getHostname } from "@/lib/url"
+import { isPageShortcutBlocked } from "@/lib/pageShortcuts"
 import type {
   AuroraIntensity,
   BookmarkGroup,
@@ -281,13 +282,15 @@ export function App() {
     STORAGE_KEYS.bookmarks,
     DEFAULT_BOOKMARKS
   )
-  const [todos, setTodos] = useLocalStorage<TodoItem[]>(
+  const [todos, setTodos, todoSave] = useLocalStorage<TodoItem[]>(
     STORAGE_KEYS.todos,
-    DEFAULT_TODOS
+    DEFAULT_TODOS,
+    mergeDraftItems
   )
-  const [notes, setNotes] = useLocalStorage<NoteItem[]>(
+  const [notes, setNotes, noteSave] = useLocalStorage<NoteItem[]>(
     STORAGE_KEYS.notes,
-    DEFAULT_NOTES
+    DEFAULT_NOTES,
+    mergeDraftItems
   )
   const [weatherCity, setWeatherCity] = useLocalStorage<WeatherCity>(
     STORAGE_KEYS.weatherCity,
@@ -327,12 +330,17 @@ export function App() {
   const [customBgUploading, setCustomBgUploading] = useState(false)
   const commandBtnRef = useRef<HTMLButtonElement>(null)
   const notesBtnRef = useRef<HTMLButtonElement>(null)
-  const [playOpeningIntro] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false
-    return !(
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-    )
+  const [firstVisit] = useState(() => {
+    try {
+      return window.localStorage.getItem(STORAGE_KEYS.introSeen) === null
+    } catch {
+      return false
+    }
   })
+  const [playOpeningIntro] = useState(
+    () =>
+      firstVisit && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
   const introFinishRef = useRef<(() => void) | null>(null)
   const appRootRef = useRef<HTMLDivElement>(null)
   const themeRef = useRef<ThemeSettings>(theme)
@@ -612,6 +620,13 @@ export function App() {
     const root = appRootRef.current
     if (!root) return
 
+    if (firstVisit) {
+      try {
+        window.localStorage.setItem(STORAGE_KEYS.introSeen, "1")
+      } catch {
+        // The intro is optional when storage is unavailable.
+      }
+    }
     const reduceMotion =
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
     if (!playOpeningIntro || reduceMotion) {
@@ -820,8 +835,10 @@ export function App() {
       )
       let lastCardDelay = 300
       if (cards.length > 0) {
-        const cols =
-          window.innerWidth >= 1024 || window.innerWidth < 640 ? 4 : 3
+        const grid = cards[0].closest("[data-bookmark-grid]")
+        const cols = grid
+          ? getComputedStyle(grid).gridTemplateColumns.split(/\s+/).length
+          : 1
         cards.forEach((card, index) => {
           const row = Math.floor(index / cols)
           const col = index % cols
@@ -918,23 +935,30 @@ export function App() {
       }
       animations.length = 0
     }
-  }, [playOpeningIntro])
+  }, [firstVisit, playOpeningIntro])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault()
+      if (
+        !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey ||
+        event.repeat || event.isComposing || event.defaultPrevented
+      ) return
+      const key = event.key.toLowerCase()
+      if (key !== "k" && key !== ".") return
+      const alreadyOpen = key === "k" ? commandOpen : notesOpen
+      if (!alreadyOpen && isPageShortcutBlocked(event)) return
+      event.preventDefault()
+      if (key === "k") {
         setCommandAnchor(commandBtnRef.current)
         setCommandOpen((prev) => !prev)
-      } else if ((event.metaKey || event.ctrlKey) && event.key === ".") {
-        event.preventDefault()
+      } else {
         setNotesAnchor(notesBtnRef.current)
         setNotesOpen((prev) => !prev)
       }
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
+  }, [commandOpen, notesOpen])
 
   const pendingTodoCount = todos.filter((item) => !item.done).length
 
@@ -1851,6 +1875,9 @@ export function App() {
           notes={notes}
           onChangeTodos={setTodos}
           onChangeNotes={setNotes}
+          todoSave={todoSave}
+          noteSave={noteSave}
+          onExportBackup={handleExport}
         />
 
         <MorphSurface

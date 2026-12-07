@@ -14,6 +14,7 @@ import { EngineIcon } from "@/components/startpage/EngineIcon"
 import { MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import { SEARCH_ENGINES } from "@/data/presets"
+import { isPageShortcutBlocked } from "@/lib/pageShortcuts"
 import { looksLikeUrl, normalizeUrl } from "@/lib/url"
 import type { SearchEngine, ThemeMode } from "@/types/startpage"
 
@@ -132,13 +133,17 @@ export function SearchBar({
 
   useEffect(() => {
     const onGlobalKey = (event: KeyboardEvent) => {
+      if (
+        event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey ||
+        isPageShortcutBlocked(event)
+      ) return
       const target = event.target as HTMLElement | null
       const inEditable =
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target?.isContentEditable
 
-      if (!inEditable && event.key === "/" && !event.metaKey && !event.ctrlKey) {
+      if (!inEditable) {
         event.preventDefault()
         inputRef.current?.focus()
       }
@@ -147,24 +152,13 @@ export function SearchBar({
     return () => window.removeEventListener("keydown", onGlobalKey)
   }, [])
 
-  const selectEngineSmooth = (nextId: string, dir?: 1 | -1) => {
+  const selectEngineSmooth = (nextId: string) => {
     if (nextId === activeEngine.id) return
     if (!nameAnimReady) setNameAnimReady(true)
-    if (dir) {
-      setDirection(dir)
-    } else {
-      const curIdx = SEARCH_ENGINES.findIndex((e) => e.id === activeEngine.id)
-      const nextIdx = SEARCH_ENGINES.findIndex((e) => e.id === nextId)
-      setDirection(nextIdx >= curIdx ? 1 : -1)
-    }
+    const curIdx = SEARCH_ENGINES.findIndex((e) => e.id === activeEngine.id)
+    const nextIdx = SEARCH_ENGINES.findIndex((e) => e.id === nextId)
+    setDirection(nextIdx >= curIdx ? 1 : -1)
     onSelectEngine(nextId)
-  }
-
-  const cycleEngine = (dir: 1 | -1 = 1) => {
-    const index = SEARCH_ENGINES.findIndex((e) => e.id === activeEngine.id)
-    const nextIndex =
-      (index + dir + SEARCH_ENGINES.length) % SEARCH_ENGINES.length
-    selectEngineSmooth(SEARCH_ENGINES[nextIndex].id, dir)
   }
 
   const handleChange = (value: string) => {
@@ -182,13 +176,6 @@ export function SearchBar({
       ? normalizeUrl(trimmed)
       : activeEngine.urlTemplate.replace("{q}", encodeURIComponent(trimmed))
     window.open(targetUrl, "_blank", "noopener,noreferrer")
-  }
-
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Tab") {
-      event.preventDefault()
-      cycleEngine(event.shiftKey ? -1 : 1)
-    }
   }
 
   return (
@@ -222,7 +209,7 @@ export function SearchBar({
           }}
         />
         <SimpleTooltip
-          content="切换搜索引擎（输入框内按 Tab 快速轮换）"
+          content="切换搜索引擎"
           side="top"
           disabled={engineMenuOpen}
         >
@@ -230,7 +217,8 @@ export function SearchBar({
             type="button"
             data-morph-trigger
             aria-expanded={engineMenuOpen}
-            aria-haspopup="listbox"
+            aria-label={`切换搜索引擎，当前为 ${activeEngine.name}`}
+            aria-haspopup="dialog"
             onClick={(e) => {
               setEngineAnchorEl(e.currentTarget)
               setMenuAnimating(true)
@@ -379,9 +367,6 @@ export function SearchBar({
             className="flex items-center justify-between px-2 py-1.5 text-[11px] font-medium text-muted-foreground"
           >
             <span>切换搜索引擎</span>
-            <span className="hidden font-normal opacity-75 sm:inline">
-              Tab 轮换
-            </span>
           </div>
           {SEARCH_ENGINES.map((engine) => {
             const selected = engine.id === activeEngine.id
@@ -410,6 +395,7 @@ export function SearchBar({
                 >
                   <button
                     type="button"
+                    aria-pressed={selected}
                     onClick={() => {
                       selectEngineSmooth(engine.id)
                       setEngineMenuOpen(false)
@@ -452,9 +438,10 @@ export function SearchBar({
                 exit="exit"
                 transition={ENGINE_SPRING}
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-1.5 truncate text-sm text-muted-foreground/75 select-none sm:text-[15px]"
+                className="pointer-events-none absolute inset-x-1.5 truncate text-sm text-muted-foreground select-none sm:text-[15px]"
               >
-                {activeEngine.placeholder}
+                <span className="sm:hidden">搜索或输入网址</span>
+                <span className="hidden sm:inline">{activeEngine.placeholder}</span>
               </motion.span>
             )}
           </AnimatePresence>
@@ -465,7 +452,6 @@ export function SearchBar({
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             onChange={(e) => handleChange(e.target.value)}
-            onKeyDown={handleKeyDown}
             aria-label={activeEngine.placeholder}
             autoComplete="off"
             spellCheck={false}
@@ -507,7 +493,7 @@ export function SearchBar({
           whileHover={{ scale: 1.03 }}
           whileTap={{ scale: 0.94 }}
           transition={ENGINE_SPRING}
-          aria-label={isDirectUrl ? "直接访问网址" : "搜索"}
+          aria-label={!query.trim() ? "打开搜索与命令面板" : isDirectUrl ? "直接访问网址" : "搜索"}
           className={cn(
             "relative flex h-9 shrink-0 items-center justify-center overflow-hidden rounded-lg px-2.5 text-xs font-medium transition-colors duration-200 sm:h-10 sm:px-3",
             isDirectUrl || query.trim()
@@ -571,9 +557,9 @@ export function SearchBar({
             >
               <span className="inline-flex items-center gap-1">
                 <kbd className="rounded-sm bg-foreground/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground/90">
-                  Tab
+                  Shift + Tab
                 </kbd>
-                切换引擎
+                聚焦引擎按钮
               </span>
               <span className="opacity-35" aria-hidden="true">
                 ·
@@ -582,7 +568,7 @@ export function SearchBar({
                 <kbd className="rounded-sm bg-foreground/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground/90">
                   Enter
                 </kbd>
-                搜索或直达网址
+                {query.trim() ? (isDirectUrl ? "访问网址" : "搜索") : "打开命令面板"}
               </span>
             </motion.div>
           ) : (

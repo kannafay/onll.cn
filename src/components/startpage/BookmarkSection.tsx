@@ -216,6 +216,7 @@ function SortableGroupRow({
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
@@ -265,21 +266,18 @@ function SortableGroupRow({
         >
           <div
             data-group-chip={group.id}
-            {...attributes}
-            {...listeners}
-            className={cn(
-              "group/row relative z-10 flex h-10 touch-none items-center gap-2 rounded-lg px-2.5 select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
-              isDragging ? "cursor-grabbing" : "cursor-grab"
-            )}
+            className="relative z-10 flex min-h-11 items-center gap-1 rounded-lg pr-1 [touch-action:pan-y_pinch-zoom]"
           >
-            <GripVerticalIcon
-              className={cn(
-                "size-3.5 shrink-0 transition-colors",
-                isDragging
-                  ? "text-foreground/85"
-                  : "text-muted-foreground/45 group-hover/row:text-muted-foreground/90"
-              )}
-            />
+            <button
+              ref={setActivatorNodeRef}
+              type="button"
+              {...attributes}
+              {...listeners}
+              aria-label={`调整分组 ${group.name} 的顺序`}
+              className="flex size-11 shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/10 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+            >
+              <GripVerticalIcon className="size-4" />
+            </button>
             <span
               className={cn(
                 "flex size-6 shrink-0 items-center justify-center rounded-md text-foreground/85",
@@ -312,7 +310,7 @@ function SortableGroupRow({
                     onEdit()
                   }}
                   aria-label={`编辑分组 ${group.name}`}
-                  className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
                 >
                   <PencilIcon className="size-3" />
                 </button>
@@ -326,7 +324,7 @@ function SortableGroupRow({
                       onDelete()
                     }}
                     aria-label={`删除分组 ${group.name}`}
-                    className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+                    className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
                   >
                     <Trash2Icon className="size-3" />
                   </button>
@@ -348,13 +346,6 @@ const CARD_EXIT_HOLD_MS = 150
 // 12 is the LCM of 3-col (tablet) and 4-col (desktop/mobile) grids so the
 // collapsed overview always renders complete rows and fits cleanly above the fold.
 const COLLAPSED_BOOKMARK_LIMIT = 12
-
-const BADGE_SPRING = {
-  type: "spring" as const,
-  stiffness: 520,
-  damping: 26,
-  mass: 0.65,
-}
 
 const SWITCH_SPRING = {
   type: "spring" as const,
@@ -382,11 +373,6 @@ type CardEnterMode =
 
 const FOLD_CARD_EXIT_DURATION = 0.085
 const FOLD_COLLAPSE_LEAD_MS = 32
-
-function getBookmarkGridCols() {
-  if (typeof window === "undefined") return 4
-  return window.innerWidth >= 1024 || window.innerWidth < 640 ? 4 : 3
-}
 
 function getFoldDuration(extraRows: number) {
   return Math.min(0.42, Math.max(0.26, 0.2 + extraRows * 0.032))
@@ -419,7 +405,6 @@ function SortableBookmarkCard({
   cardEditMode,
   cardMotionArmed,
   disableLayoutAnim,
-  shouldBlockLinkClick,
   onEditBookmark,
   onDeleteBookmark,
 }: {
@@ -434,7 +419,6 @@ function SortableBookmarkCard({
   cardEditMode: boolean
   cardMotionArmed: boolean
   disableLayoutAnim: boolean
-  shouldBlockLinkClick: () => boolean
   onEditBookmark: (bookmark: BookmarkItem, anchorEl?: HTMLElement | null) => void
   onDeleteBookmark: (bookmark: BookmarkItem) => void
 }) {
@@ -442,10 +426,11 @@ function SortableBookmarkCard({
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: item.id })
+  } = useSortable({ id: item.id, disabled: !cardEditMode })
 
   const isDark = themeMode === "dark"
   const hostname = getHostname(item.url)
@@ -507,18 +492,10 @@ function SortableBookmarkCard({
   )
   const skipEnterDelay =
     mountMotion.mountedDuringIntro || isDragging || disableLayoutAnim
-  const jiggleClass =
-    cardEditMode && !isDragging
-      ? index % 2 === 0
-        ? "onll-card-jiggle-a"
-        : "onll-card-jiggle-b"
-      : undefined
-  const jiggleDelayMs = -((index * 73) % 270)
-
   return (
     <motion.div
       ref={ref}
-      layout={disableLayoutAnim ? false : "position"}
+      layout={disableLayoutAnim || cardEditMode ? false : "position"}
       variants={exitVariants}
       exit="exit"
       transition={CARD_LAYOUT_TRANSITION}
@@ -529,206 +506,144 @@ function SortableBookmarkCard({
           transform: DndCSS.Transform.toString(transform),
           transition,
         }}
-        className={cn(
-          "relative h-full",
-          cardEditMode ? "touch-none" : "[touch-action:pan-y_pinch-zoom]"
-        )}
-        {...attributes}
-        {...listeners}
+        className="relative h-full [touch-action:pan-y_pinch-zoom]"
       >
         <div
-          data-bm-card-wrap
-          className={cn("relative h-full", jiggleClass)}
-          style={
-            jiggleClass
-              ? { animationDelay: `${jiggleDelayMs}ms` }
-              : undefined
-          }
+          className={cn(
+            "h-full transition-transform duration-200 ease-out",
+            !cardEditMode &&
+              !isDragging &&
+              "hover:-translate-y-0.5 active:scale-[0.988]"
+          )}
         >
-          <div
-            className={cn(
-              "h-full transition-transform duration-200 ease-out",
-              !cardEditMode &&
-                !isDragging &&
-                "hover:-translate-y-0.5 active:scale-[0.988]"
-            )}
-          >
-            <MotionSpotlightCard
-              material="glass"
-              data-intro="bm-card"
-              data-bm-card-id={item.id}
-              data-editing={cardEditMode ? "true" : undefined}
-              theme={themeMode}
-              spotlightColor={spotlightColor}
-              intensity={isDark ? 0.14 : 0.42}
-              borderGlow={isDark ? 0.52 : 0.65}
-              spotlightSize={220}
-              softness={0.85}
-              proximity={56}
-              initial={
-                cardMotionArmed ? { opacity: 0, scale: 0.84, y: 10 } : false
-              }
-              animate={
-                cardMotionArmed
-                  ? {
-                      opacity: isDragging ? 0.3 : 1,
-                      scale: 1,
-                      y: 0,
-                      transition: skipEnterDelay
-                        ? {
-                            scale: { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
-                            y: { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
-                            opacity: {
-                              duration: isDragging ? 0.12 : 0.14,
-                              ease: [0.22, 1, 0.36, 1],
-                            },
-                          }
-                        : {
-                            scale: {
-                              type: "spring",
-                              stiffness: 420,
-                              damping: 20,
-                              mass: 0.78,
-                              delay: mountMotion.enterDelay,
-                            },
-                            y: {
-                              type: "spring",
-                              stiffness: 380,
-                              damping: 22,
-                              mass: 0.82,
-                              delay: mountMotion.enterDelay,
-                            },
-                            opacity: {
-                              duration: 0.18,
-                              ease: [0.22, 1, 0.36, 1],
-                              delay: mountMotion.opacityDelay,
-                            },
+          <MotionSpotlightCard
+            material="glass"
+            data-intro="bm-card"
+            data-bm-card-id={item.id}
+            data-editing={cardEditMode ? "true" : undefined}
+            theme={themeMode}
+            spotlightColor={spotlightColor}
+            intensity={isDark ? 0.14 : 0.42}
+            borderGlow={isDark ? 0.52 : 0.65}
+            spotlightSize={220}
+            softness={0.85}
+            proximity={56}
+            initial={
+              cardMotionArmed ? { opacity: 0, scale: 0.84, y: 10 } : false
+            }
+            animate={
+              cardMotionArmed
+                ? {
+                    opacity: isDragging ? 0.3 : 1,
+                    scale: 1,
+                    y: 0,
+                    transition: skipEnterDelay
+                      ? {
+                          scale: { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
+                          y: { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
+                          opacity: {
+                            duration: isDragging ? 0.12 : 0.14,
+                            ease: [0.22, 1, 0.36, 1],
                           },
-                    }
-                  : undefined
-              }
-              className={cn(
-                "group/card h-full rounded-2xl p-0 sm:rounded-xl",
-                cardEditMode && (isDragging ? "cursor-grabbing" : "cursor-grab")
-              )}
-              style={
-                {
-                  "--spotlight-card-border": cardEditMode
-                    ? isDark
-                      ? "color-mix(in srgb, var(--ring) 32%, var(--glass-card-border))"
-                      : "color-mix(in srgb, var(--ring) 28%, var(--glass-card-border))"
-                    : "var(--glass-card-border)",
-                  "--spotlight-card-shadow": "var(--glass-card-shadow)",
-                } as React.CSSProperties
-              }
-            >
+                        }
+                      : {
+                          scale: {
+                            type: "spring",
+                            stiffness: 420,
+                            damping: 20,
+                            mass: 0.78,
+                            delay: mountMotion.enterDelay,
+                          },
+                          y: {
+                            type: "spring",
+                            stiffness: 380,
+                            damping: 22,
+                            mass: 0.82,
+                            delay: mountMotion.enterDelay,
+                          },
+                          opacity: {
+                            duration: 0.18,
+                            ease: [0.22, 1, 0.36, 1],
+                            delay: mountMotion.opacityDelay,
+                          },
+                        },
+                  }
+                : undefined
+            }
+            className={cn(
+              "group/card h-full rounded-2xl p-0 sm:rounded-xl",
+              isDragging && "cursor-grabbing"
+            )}
+            style={
+              {
+                "--spotlight-card-border": cardEditMode
+                  ? isDark
+                    ? "color-mix(in srgb, var(--ring) 32%, var(--glass-card-border))"
+                    : "color-mix(in srgb, var(--ring) 28%, var(--glass-card-border))"
+                  : "var(--glass-card-border)",
+                "--spotlight-card-shadow": "var(--glass-card-shadow)",
+              } as React.CSSProperties
+            }
+          >
+            {cardEditMode ? (
+              <div className="flex min-h-14 items-center gap-1 p-1 text-foreground">
+                <SimpleTooltip content="拖动排序，也可按空格后用方向键移动" side="top">
+                  <button
+                    ref={setActivatorNodeRef}
+                    type="button"
+                    {...attributes}
+                    {...listeners}
+                    aria-label={`调整 ${item.title} 的顺序`}
+                    className="flex size-11 shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/10 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <GripVerticalIcon className="size-4" />
+                  </button>
+                </SimpleTooltip>
+                <span className={cn("inline-flex shrink-0", index % 2 === 0 ? "onll-card-jiggle-a" : "onll-card-jiggle-b")}>
+                  <SiteFavicon url={item.url} title={item.title} icon={item.icon} iconColor={item.iconColor} themeMode={themeMode} />
+                </span>
+                <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{item.title}</span>
+                <SimpleTooltip content="编辑书签" side="top">
+                  <button
+                    type="button"
+                    aria-label={`编辑 ${item.title}`}
+                    className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                    onClick={(e) => onEditBookmark(item, e.currentTarget)}
+                  >
+                    <PencilIcon className="size-4" />
+                  </button>
+                </SimpleTooltip>
+                <SimpleTooltip content="删除书签" side="top">
+                  <button
+                    type="button"
+                    aria-label={`删除 ${item.title}`}
+                    className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-destructive hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-ring"
+                    onClick={() => onDeleteBookmark(item)}
+                  >
+                    <Trash2Icon className="size-4" />
+                  </button>
+                </SimpleTooltip>
+              </div>
+            ) : (
               <a
                 href={item.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 draggable={false}
-                onClick={(e) => {
-                  if (cardEditMode || shouldBlockLinkClick()) {
-                    e.preventDefault()
-                  }
-                }}
-                className={cn(
-                  "flex h-full flex-col items-center justify-center gap-1.5 px-1.5 py-2.5 text-center select-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:flex-row sm:justify-start sm:gap-3.5 sm:px-3.5 sm:py-3.5 sm:text-left",
-                  cardEditMode && "cursor-grab active:cursor-grabbing"
-                )}
+                className="flex h-full flex-col items-center justify-center gap-1.5 px-1.5 py-2.5 text-center select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:flex-row sm:justify-start sm:gap-3.5 sm:px-3.5 sm:py-3.5 sm:text-left"
               >
-                <SiteFavicon
-                  url={item.url}
-                  title={item.title}
-                  icon={item.icon}
-                  iconColor={item.iconColor}
-                  themeMode={themeMode}
-                />
+                <SiteFavicon url={item.url} title={item.title} icon={item.icon} iconColor={item.iconColor} themeMode={themeMode} />
                 <div className="flex w-full min-w-0 flex-col items-center sm:h-9 sm:w-auto sm:flex-1 sm:items-stretch sm:justify-between">
                   <div className="flex max-w-full min-w-0 items-center justify-center gap-1 sm:justify-start">
-                    <TruncatedText
-                      text={item.title}
-                      side="top"
-                      className="text-[11px] leading-[15px] font-medium text-foreground sm:text-[13.5px] sm:leading-[18px]"
-                    />
-                    {!cardEditMode && (
-                      <ArrowUpRightIcon className="hidden size-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-150 group-hover/card:translate-x-0.5 group-hover/card:-translate-y-0.5 group-hover/card:opacity-80 sm:block" />
-                    )}
+                    <TruncatedText text={item.title} side="top" className="text-xs leading-4 font-medium sm:text-[13.5px] sm:leading-[18px]" />
+                    <ArrowUpRightIcon className="hidden size-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-150 group-hover/card:translate-x-0.5 group-hover/card:-translate-y-0.5 group-hover/card:opacity-80 sm:block" />
                   </div>
-                  <TruncatedText
-                    text={item.description?.trim() || hostname}
-                    side="bottom"
-                    className="hidden text-xs leading-[16px] text-muted-foreground/85 sm:block"
-                  />
+                  <TruncatedText text={item.description?.trim() || hostname} side="bottom" className="hidden text-xs leading-[16px] text-muted-foreground/85 sm:block" />
                 </div>
-                {activeGroupId === "all" && groupLabel && (
-                  <span className="sr-only">{groupLabel}</span>
-                )}
+                {activeGroupId === "all" && groupLabel && <span className="sr-only">{groupLabel}</span>}
               </a>
-            </MotionSpotlightCard>
-          </div>
-
-          <AnimatePresence>
-            {cardEditMode && !isDragging && (
-              <div
-                key="edit-badges"
-                onPointerDown={(e) => e.stopPropagation()}
-                className="absolute -top-1.5 -right-1 z-20 flex items-center gap-0.5 sm:-top-2 sm:-right-1.5 sm:gap-1"
-              >
-                <SimpleTooltip content="编辑书签" side="top">
-                  <motion.button
-                    type="button"
-                    initial={{ opacity: 0, scale: 0.45 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.45 }}
-                    transition={BADGE_SPRING}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      const cardEl =
-                        e.currentTarget
-                          .closest<HTMLElement>("[data-bm-card-wrap]")
-                          ?.querySelector<HTMLElement>("[data-bm-card-id]") ??
-                        e.currentTarget
-                      onEditBookmark(item, cardEl)
-                    }}
-                    aria-label={`编辑 ${item.title}`}
-                    className={cn(
-                      "glass-material glass-material-panel flex size-5 items-center justify-center rounded-full border shadow-md transition-transform duration-150 hover:scale-110 active:scale-92 focus-visible:outline-2 focus-visible:outline-ring sm:size-6",
-                      isDark
-                        ? "border-white/18 text-foreground/90 hover:border-white/30 hover:text-white"
-                        : "border-slate-900/12 text-slate-700 hover:border-slate-900/22 hover:text-slate-950"
-                    )}
-                  >
-                    <PencilIcon className="size-2.5 sm:size-3" />
-                  </motion.button>
-                </SimpleTooltip>
-                <SimpleTooltip content="删除书签" side="top">
-                  <motion.button
-                    type="button"
-                    initial={{ opacity: 0, scale: 0.45 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.45 }}
-                    transition={BADGE_SPRING}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      onDeleteBookmark(item)
-                    }}
-                    aria-label={`删除 ${item.title}`}
-                    className={cn(
-                      "glass-material glass-material-panel flex size-5 items-center justify-center rounded-full border shadow-md transition-colors duration-150 hover:scale-110 active:scale-92 focus-visible:outline-2 focus-visible:outline-ring sm:size-6",
-                      isDark
-                        ? "border-rose-400/32 text-rose-300 hover:border-rose-400/55 hover:text-rose-200"
-                        : "border-rose-500/24 text-rose-700 hover:border-rose-500/45 hover:text-rose-800"
-                    )}
-                  >
-                    <Trash2Icon className="size-2.5 sm:size-3" />
-                  </motion.button>
-                </SimpleTooltip>
-              </div>
             )}
-          </AnimatePresence>
+          </MotionSpotlightCard>
         </div>
       </div>
     </motion.div>
@@ -787,8 +702,11 @@ export function BookmarkSection({
   const gridTransitionTweenRef = useRef<gsap.core.Tween | null>(null)
   const gridScrollCleanupRef = useRef<(() => void) | null>(null)
   const gridRafClampRef = useRef<number>(0)
-  const lastCardDragEndAtRef = useRef<number>(0)
-  const lastLongPressEnterAtRef = useRef<number>(0)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const longPressRef = useRef<{ timer: number; x: number; y: number } | null>(null)
+  const suppressPressClickRef = useRef(false)
+  const pressedCardRef = useRef<{ id: string; top: number } | null>(null)
+  const manageButtonRef = useRef<HTMLButtonElement>(null)
   const suppressLayoutTimerRef = useRef<number | null>(null)
 
   const dndSensors = useSensors(
@@ -800,26 +718,53 @@ export function BookmarkSection({
     })
   )
 
-  const idleCardDndSensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        delay: LONG_PRESS_MS,
-        tolerance: LONG_PRESS_MOVE_TOLERANCE,
-      },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
-  )
+  const cancelLongPress = useCallback(() => {
+    if (longPressRef.current) {
+      window.clearTimeout(longPressRef.current.timer)
+      longPressRef.current = null
+    }
+  }, [])
 
-  const editCardDndSensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: { distance: 4 },
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
+  useEffect(() => cancelLongPress, [cancelLongPress, activeGroupId, cardEditMode])
+
+  const beginLongPress = (e: React.PointerEvent<HTMLDivElement>) => {
+    cancelLongPress()
+    suppressPressClickRef.current = false
+    if (cardEditMode || !e.isPrimary || e.button !== 0 || !(e.target instanceof Element)) return
+    const card = e.target.closest("a")?.closest<HTMLElement>("[data-bm-card-id]")
+    const id = card?.dataset.bmCardId
+    if (!id || !card) return
+    const timer = window.setTimeout(() => {
+      longPressRef.current = null
+      suppressPressClickRef.current = true
+      pressedCardRef.current = { id, top: card.getBoundingClientRect().top }
+      onIntroInterrupt?.()
+      setUserInteracted(true)
+      setCardEditMode(true)
+    }, LONG_PRESS_MS)
+    longPressRef.current = { timer, x: e.clientX, y: e.clientY }
+  }
+
+  // Keep the pressed bookmark in view as the compact grid changes into editable rows.
+  useLayoutEffect(() => {
+    const pressed = pressedCardRef.current
+    pressedCardRef.current = null
+    if (!pressed || !cardEditMode) return
+    const grid = gridRef.current
+    const card = grid?.querySelector<HTMLElement>(`[data-bm-card-id="${CSS.escape(pressed.id)}"]`)
+    const viewport = grid?.closest<HTMLElement>("[data-overlayscrollbars-viewport]")
+    if (card && viewport) viewport.scrollTop += card.getBoundingClientRect().top - pressed.top
+  }, [cardEditMode])
+
+  const leaveCardEditMode = useCallback(() => {
+    const activeId = document.activeElement?.closest<HTMLElement>("[data-bm-card-id]")?.dataset.bmCardId
+    setCardEditMode(false)
+    window.requestAnimationFrame(() => {
+      const link = activeId && gridRef.current?.querySelector<HTMLElement>(`[data-bm-card-id="${CSS.escape(activeId)}"] a`)
+      if (link) link.focus()
+      else manageButtonRef.current?.focus({ preventScroll: true })
     })
-  )
+  }, [])
 
   const cancelGridHeightTransition = useCallback(() => {
     if (gridTransitionTimerRef.current !== null) {
@@ -861,16 +806,16 @@ export function BookmarkSection({
   }, [cancelGridHeightTransition])
 
   useEffect(() => {
-    if (!cardEditMode) return
+    if (!cardEditMode || activeDragBookmarkId) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return
       if (document.querySelector('[data-slot="morph-surface-shell"]')) return
       event.preventDefault()
-      setCardEditMode(false)
+      leaveCardEditMode()
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [cardEditMode])
+  }, [cardEditMode, activeDragBookmarkId, leaveCardEditMode])
 
   const handleBookmarkDragStart = useCallback((event: DragStartEvent) => {
     if (suppressLayoutTimerRef.current !== null) {
@@ -879,14 +824,11 @@ export function BookmarkSection({
     }
     onIntroInterrupt?.()
     setUserInteracted(true)
-    lastLongPressEnterAtRef.current = performance.now()
-    setCardEditMode(true)
     setActiveDragBookmarkId(String(event.active.id))
     setSuppressCardLayout(true)
   }, [onIntroInterrupt])
 
   const finishBookmarkDrag = useCallback(() => {
-    lastCardDragEndAtRef.current = performance.now()
     setActiveDragBookmarkId(null)
     if (suppressLayoutTimerRef.current !== null) {
       window.clearTimeout(suppressLayoutTimerRef.current)
@@ -906,13 +848,6 @@ export function BookmarkSection({
       finishBookmarkDrag()
     },
     [onReorderBookmarks, finishBookmarkDrag]
-  )
-
-  const shouldBlockCardLinkClick = useCallback(
-    () =>
-      performance.now() - lastCardDragEndAtRef.current < 180 ||
-      performance.now() - lastLongPressEnterAtRef.current < 500,
-    []
   )
 
   const updateTabScrollEdges = useCallback(() => {
@@ -1056,7 +991,9 @@ export function BookmarkSection({
     gridTransitionKindRef.current = "fold"
     lockGridHeightBeforeChange()
     setUserInteracted(true)
-    const cols = getBookmarkGridCols()
+    const cols = gridRef.current
+      ? getComputedStyle(gridRef.current).gridTemplateColumns.split(" ").length
+      : 1
     const extraCount = Math.max(
       0,
       filteredBookmarks.length - COLLAPSED_BOOKMARK_LIMIT
@@ -1320,7 +1257,12 @@ export function BookmarkSection({
       aria-label="书签分组与快捷卡片"
       className="mx-auto flex w-full max-w-[60rem] flex-col gap-3.5 sm:gap-5"
     >
-      <div className="flex items-center justify-between gap-2 sm:gap-3">
+      <div
+        className={cn(
+          "flex items-center justify-between gap-2 sm:gap-3",
+          cardEditMode && "sticky top-[max(0.5rem,env(safe-area-inset-top))] z-20"
+        )}
+      >
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial">
           <LayoutGroup id="bookmark-group-tabs">
             <SpotlightCard
@@ -1477,6 +1419,7 @@ export function BookmarkSection({
           >
             <div className="inline-flex h-9 items-center">
               <button
+                ref={manageButtonRef}
                 type="button"
                 data-morph-trigger
                 aria-expanded={manageOpen}
@@ -1512,7 +1455,7 @@ export function BookmarkSection({
                     <button
                       type="button"
                       onClick={() => {
-                        setCardEditMode(false)
+                        leaveCardEditMode()
                         setManageOpen(false)
                       }}
                       aria-label="完成书签编辑"
@@ -1747,7 +1690,7 @@ export function BookmarkSection({
                 <span>编辑卡片布局</span>
               </button>
               <span className="text-[10.5px] text-muted-foreground/75">
-                {cardEditMode ? "拖拽排序 · 点击完成" : "长按卡片亦可进入"}
+                {cardEditMode ? "拖动手柄排序" : "也可长按卡片进入"}
               </span>
             </div>
           </MorphSurface>
@@ -1788,7 +1731,7 @@ export function BookmarkSection({
       <div ref={gridOuterRef} className="relative">
         <div ref={gridInnerRef} className="relative">
           <DndContext
-            sensors={cardEditMode ? editCardDndSensors : idleCardDndSensors}
+            sensors={dndSensors}
             collisionDetection={closestCenter}
             onDragStart={handleBookmarkDragStart}
             onDragEnd={handleBookmarkDragEnd}
@@ -1798,7 +1741,28 @@ export function BookmarkSection({
               items={visibleBookmarks.map((b) => b.id)}
               strategy={rectSortingStrategy}
             >
-              <div className="relative grid grid-cols-4 gap-x-2.5 gap-y-3 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
+              <div
+                ref={gridRef}
+                data-bookmark-grid
+                onPointerDown={beginLongPress}
+                onPointerMove={(e) => {
+                  const press = longPressRef.current
+                  if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > LONG_PRESS_MOVE_TOLERANCE) cancelLongPress()
+                }}
+                onPointerUp={cancelLongPress}
+                onPointerCancel={cancelLongPress}
+                onPointerLeave={cancelLongPress}
+                onClickCapture={(e) => {
+                  if (suppressPressClickRef.current && e.detail !== 0) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    suppressPressClickRef.current = false
+                  }
+                }}
+                className={cn("relative grid gap-x-2.5 gap-y-3 sm:gap-3", cardEditMode
+                  ? "grid-cols-1 md:grid-cols-2"
+                  : "grid-cols-3 min-[360px]:grid-cols-4 sm:grid-cols-3 lg:grid-cols-4")}
+              >
                 <AnimatePresence
                   mode="popLayout"
                   initial={false}
@@ -1819,7 +1783,6 @@ export function BookmarkSection({
                       disableLayoutAnim={
                         suppressCardLayout || activeDragBookmarkId !== null
                       }
-                      shouldBlockLinkClick={shouldBlockCardLinkClick}
                       onEditBookmark={onEditBookmark}
                       onDeleteBookmark={handleDeleteBookmarkCard}
                     />
@@ -1835,7 +1798,6 @@ export function BookmarkSection({
                       (b) => b.id === activeDragBookmarkId
                     )
                     if (!activeItem) return null
-                    const activeHostname = getHostname(activeItem.url)
                     return (
                       <SpotlightCard
                         material="panel"
@@ -1858,7 +1820,10 @@ export function BookmarkSection({
                           } as React.CSSProperties
                         }
                       >
-                        <div className="flex h-full flex-col items-center justify-center gap-1.5 px-1.5 py-2.5 text-center select-none sm:flex-row sm:justify-start sm:gap-3.5 sm:px-3.5 sm:py-3.5 sm:text-left">
+                        <div className="flex h-full min-h-14 items-center gap-1 p-1 text-foreground">
+                          <span className="inline-flex size-11 shrink-0 items-center justify-center text-muted-foreground">
+                            <GripVerticalIcon className="size-4" />
+                          </span>
                           <SiteFavicon
                             url={activeItem.url}
                             title={activeItem.title}
@@ -1866,14 +1831,9 @@ export function BookmarkSection({
                             iconColor={activeItem.iconColor}
                             themeMode={themeMode}
                           />
-                          <div className="flex w-full min-w-0 flex-col items-center sm:h-9 sm:w-auto sm:flex-1 sm:items-stretch sm:justify-between">
-                            <span className="block max-w-full truncate text-[11px] leading-[15px] font-medium text-foreground sm:text-[13.5px] sm:leading-[18px]">
-                              {activeItem.title}
-                            </span>
-                            <span className="hidden truncate text-xs leading-[16px] text-muted-foreground/85 sm:block">
-                              {activeItem.description?.trim() || activeHostname}
-                            </span>
-                          </div>
+                          <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">
+                            {activeItem.title}
+                          </span>
                         </div>
                       </SpotlightCard>
                     )

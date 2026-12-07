@@ -648,7 +648,7 @@ function BookmarkForm({
               placeholder="例如 github.com 或 https://reactbits.dev"
               aria-invalid={urlError || undefined}
               className={GLASS_INPUT_INNER}
-              autoFocus
+              data-morph-autofocus
             />
           </GlassFieldCard>
           {urlError && (
@@ -1124,7 +1124,7 @@ function GroupForm({
               placeholder="例如：工作、阅读、影音"
               aria-invalid={invalid || undefined}
               className={GLASS_INPUT_INNER}
-              autoFocus
+              data-morph-autofocus
             />
           </GlassFieldCard>
           {invalid && (

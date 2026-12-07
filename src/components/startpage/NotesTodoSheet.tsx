@@ -30,6 +30,7 @@ import { toast } from "sonner"
 import SpotlightCard from "@/components/SpotlightCard"
 import { MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
+import { isUnsaved, type LocalSaveState } from "@/hooks/useLocalStorage"
 import { useSmoothHorizontalScroll } from "@/hooks/useSmoothHorizontalScroll"
 import { EASE_AURORA_EXPO, gsap } from "@/lib/gsap"
 import { extractNotePlainText, getNoteStats } from "@/lib/noteContent"
@@ -48,6 +49,9 @@ interface NotesTodoSheetProps {
   spotlightColor: string
   todos: TodoItem[]
   notes: NoteItem[]
+  noteSave: LocalSaveState
+  todoSave: LocalSaveState
+  onExportBackup: () => void
   onChangeTodos: (
     updater: TodoItem[] | ((prev: TodoItem[]) => TodoItem[])
   ) => void
@@ -216,6 +220,9 @@ export function NotesTodoSheet({
   spotlightColor,
   todos,
   notes,
+  noteSave,
+  todoSave,
+  onExportBackup,
   onChangeTodos,
   onChangeNotes,
 }: NotesTodoSheetProps) {
@@ -229,6 +236,21 @@ export function NotesTodoSheet({
     kind: "switch",
   })
   const [copiedNoteId, setCopiedNoteId] = useState<string | null>(null)
+  const [deletedNotes, setDeletedNotes] = useState<{ note: NoteItem; index: number }[]>([])
+  const lastDeleted = deletedNotes.at(-1)
+  const unsavedNotes = isUnsaved(noteSave.status)
+  const unsavedTodos = isUnsaved(todoSave.status)
+  const hasUnsaved = unsavedNotes || unsavedTodos
+  const memoryOnly = noteSave.status === "memory-draft" || todoSave.status === "memory-draft"
+  useEffect(() => {
+    if (!hasUnsaved) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = "改动尚未保存"
+    }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [hasUnsaved])
   const noteChipsRef = useRef<HTMLDivElement>(null)
   const [noteScrollEdges, setNoteScrollEdges] = useState({
     left: false,
@@ -445,13 +467,29 @@ export function NotesTodoSheet({
   }
 
   const handleDeleteNote = (id: string) => {
+    const index = notes.findIndex((note) => note.id === id)
+    if (index < 0) return
+    setDeletedNotes((prev) => [...prev, { note: notes[index], index }])
     const rest = notes.filter((n) => n.id !== id)
     setNoteMotion({ dir: 1, kind: "delete" })
     if (activeNoteId === id) {
       setActiveNoteId(rest[0]?.id ?? "")
     }
     onChangeNotes((prev) => prev.filter((n) => n.id !== id))
-    toast.success("已删除便签")
+  }
+
+  const undoDeleteNote = () => {
+    if (!lastDeleted) return
+    const { note, index } = lastDeleted
+    onChangeNotes((prev) => {
+      if (prev.some((item) => item.id === note.id)) return prev
+      const next = [...prev]
+      next.splice(Math.min(index, next.length), 0, note)
+      return next
+    })
+    setDeletedNotes((prev) => prev.slice(0, -1))
+    setNoteMotion({ dir: -1, kind: "create" })
+    setActiveNoteId(note.id)
   }
 
   const handleCopyNote = async () => {
@@ -744,6 +782,68 @@ export function NotesTodoSheet({
           </div>
 
           <div data-morph-stagger className="flex min-h-0 flex-1 flex-col">
+            {hasUnsaved && (
+              <div className="mt-3 shrink-0 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-foreground">
+                <p role="alert" className="font-medium">
+                  {unsavedNotes && unsavedTodos
+                    ? "便签和待办"
+                    : unsavedNotes
+                      ? "便签"
+                      : "待办"}
+                  未保存到本机
+                </p>
+                <p className="mt-1 leading-relaxed">
+                  {memoryOnly
+                    ? "草稿仅在内存中。请先导出备份，再离开页面。"
+                    : "草稿已暂存在此标签页。关闭前请重试或导出备份。"}
+                </p>
+                <div className="mt-1 flex gap-2">
+                  <button
+                    type="button"
+                    className="min-h-9 rounded-md px-2 font-semibold hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring"
+                    onClick={() => {
+                      const notesSaved = !unsavedNotes || noteSave.retry()
+                      const todosSaved = !unsavedTodos || todoSave.retry()
+                      if (!notesSaved || !todosSaved) {
+                        toast.error("保存仍然失败，请检查浏览器存储权限或释放空间后重试")
+                      }
+                    }}
+                  >
+                    重试保存
+                  </button>
+                  <button
+                    type="button"
+                    className="min-h-9 rounded-md px-2 hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring"
+                    onClick={onExportBackup}
+                  >
+                    导出备份
+                  </button>
+                </div>
+              </div>
+            )}
+            {activeTab === "notes" && lastDeleted && (
+              <div className="mt-3 flex shrink-0 items-center gap-2 rounded-lg bg-foreground/5 px-2.5 text-xs">
+                <span role="status" className="min-w-0 flex-1 truncate">
+                  已删除「{lastDeleted.note.title || "无标题便签"}」
+                </span>
+                <button
+                  type="button"
+                  aria-label="撤销删除便签"
+                  onClick={undoDeleteNote}
+                  className="min-h-10 rounded-md px-2 font-semibold hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  撤销
+                </button>
+                <button
+                  type="button"
+                  aria-label="关闭删除提示"
+                  onClick={() => setDeletedNotes([])}
+                  className="grid size-10 place-items-center rounded-md text-muted-foreground hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <XIcon className="size-3.5" />
+                </button>
+              </div>
+            )}
             <AnimatePresence mode="wait" initial={false} custom={tabDirection}>
               {activeTab === "todo" ? (
                 <motion.div
@@ -1381,7 +1481,7 @@ export function NotesTodoSheet({
                               type="button"
                               onClick={() => void handleCopyNote()}
                               aria-label="复制便签内容"
-                              className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+                              className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                             >
                               {copiedNoteId === currentNote.id ? (
                                 <CheckIcon className="size-3.5 text-foreground" />
@@ -1395,7 +1495,7 @@ export function NotesTodoSheet({
                               type="button"
                               onClick={() => handleDeleteNote(currentNote.id)}
                               aria-label="删除便签"
-                              className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+                              className="ml-1 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"
                             >
                               <Trash2Icon className="size-3.5" />
                             </button>
@@ -1430,14 +1530,20 @@ export function NotesTodoSheet({
                           <span className="inline-flex items-center gap-1.5 tabular-nums">
                             <span
                               aria-hidden="true"
-                              className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]"
+                              className={cn(
+                                "size-1.5 rounded-full",
+                                unsavedNotes ? "bg-amber-500" : noteSave.status === "saved" ? "bg-emerald-500" : "bg-muted-foreground/55"
+                              )}
                             />
                             <span>
-                              已自动保存 ·{" "}
-                              {new Intl.DateTimeFormat("zh-CN", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              }).format(new Date(currentNote.updatedAt))}
+                              {unsavedNotes
+                                ? "尚未保存"
+                                : noteSave.status === "saved"
+                                  ? `已自动保存 · ${new Intl.DateTimeFormat("zh-CN", {
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    }).format(new Date(currentNote.updatedAt))}`
+                                  : "编辑后自动保存"}
                             </span>
                           </span>
                         </div>

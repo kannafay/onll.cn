@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react"
 import { createPortal } from "react-dom"
@@ -18,6 +19,7 @@ import {
   gsap,
 } from "@/lib/gsap"
 import type { ThemeMode } from "@/types/startpage"
+import { useMorphFocus } from "./use-morph-focus"
 
 export type MorphSurfacePlacement =
   | "center"
@@ -379,6 +381,8 @@ export function MorphSurface({
   const onClosedRef = useRef(onClosed)
   const resolveCollapsedRectRef = useRef(resolveCollapsedRect)
 
+  useMorphFocus(open && rendered, hasBackdrop, frameRef, anchorEl)
+
   useEffect(() => {
     onClosedRef.current = onClosed
   }, [onClosed])
@@ -571,18 +575,22 @@ export function MorphSurface({
     [fixedHeight, isPopover, maxWidth, offsetY, placement, topVh]
   )
 
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return
-      if (document.querySelector('[data-slot="select-content"]')) return
-      event.preventDefault()
-      event.stopPropagation()
-      onOpenChangeRef.current(false)
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
+  const dismissOnEscape = useCallback((event: KeyboardEvent | ReactKeyboardEvent) => {
+    if (!open || event.key !== "Escape" || event.defaultPrevented) return
+    const native = "nativeEvent" in event ? event.nativeEvent : event
+    if (native.isComposing || native.keyCode === 229) return
+    if (document.querySelector('[data-slot="select-content"]')) return
+    event.preventDefault()
+    event.stopPropagation()
+    onOpenChangeRef.current(false)
   }, [open])
+
+  useEffect(() => {
+    // A non-modal popover can also be dismissed from its trigger.
+    if (!open || hasBackdrop) return
+    window.addEventListener("keydown", dismissOnEscape)
+    return () => window.removeEventListener("keydown", dismissOnEscape)
+  }, [open, hasBackdrop, dismissOnEscape])
 
   useEffect(() => {
     if (!open || hasBackdrop) return
@@ -1667,6 +1675,7 @@ export function MorphSurface({
     <div
       ref={rootRef}
       data-slot="morph-surface-root"
+      inert={!open}
       style={{
         padding: "env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px)",
       }}
@@ -1692,9 +1701,12 @@ export function MorphSurface({
       <div
         ref={frameRef}
         role="dialog"
+        tabIndex={-1}
+        data-state={open ? "open" : "closed"}
         aria-modal={hasBackdrop || undefined}
         aria-label={ariaLabel}
         data-slot="morph-surface-shell"
+        onKeyDownCapture={dismissOnEscape}
         className={cn(
           "pointer-events-auto fixed top-0 left-0 z-10 outline-none",
           !open && "pointer-events-none"
@@ -1753,6 +1765,7 @@ export function MorphSurface({
           <div
             ref={collapsedRef}
             aria-hidden="true"
+            inert
             className={cn(
               "pointer-events-none absolute flex items-center",
               placement === "anchor-end"
@@ -1779,6 +1792,7 @@ export function MorphSurface({
         <div
           ref={floatingBadgeHostRef}
           aria-hidden="true"
+          inert
           className="pointer-events-none absolute inset-0 z-30"
         />
       </div>

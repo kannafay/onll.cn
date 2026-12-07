@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import {
   ArrowUpRightIcon,
   BookmarkIcon,
@@ -83,18 +83,6 @@ export function CommandPalette({
   onCreateGroup,
 }: CommandPaletteProps) {
   const [search, setSearch] = useState("")
-  const commandWrapRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const timer = window.setTimeout(() => {
-      const input = commandWrapRef.current?.querySelector<HTMLInputElement>(
-        'input[data-slot="command-input"]'
-      )
-      input?.focus({ preventScroll: true })
-    }, 60)
-    return () => window.clearTimeout(timer)
-  }, [open])
 
   const groupMap = new Map(groups.map((g) => [g.id, g]))
   const activeEngine =
@@ -132,10 +120,11 @@ export function CommandPalette({
           background: `radial-gradient(ellipse 80% 100% at 50% 0%, ${spotlightColor}22 0%, transparent 72%)`,
         }}
       />
-      <div ref={commandWrapRef}>
+      <div>
       <Command className="bg-transparent">
         <div data-morph-stagger>
           <CommandInput
+            data-morph-autofocus
             value={search}
             onValueChange={setSearch}
             placeholder="搜索书签、输入网址或执行指令…"

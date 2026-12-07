@@ -13,6 +13,7 @@ import type {
 } from "@/types/startpage"
 
 export const STORAGE_KEYS = {
+  introSeen: "onll:intro-seen:v1",
   theme: "onll:theme:v1",
   engine: "onll:engine:v1",
   groups: "onll:groups:v1",
@@ -611,7 +612,7 @@ export const DEFAULT_NOTES: NoteItem[] = [
     id: "note-welcome",
     title: "快捷提示",
     content:
-      "<ul><li><p>搜索框聚焦时按 <code>Tab</code> 可快速切换搜索引擎，直接输入网址可回车访问。</p></li><li><p>按 <code>Ctrl + K</code>（macOS 为 <code>⌘ + K</code>）随时唤起全局命令面板。</p></li><li><p>便签支持 <code>-</code> 列表、<code>[]</code> 任务清单、<code>##</code> 标题与代码块（输入后按空格触发），自动保存并可在右上角一键备份。</p></li></ul>",
+      "<ul><li><p>用搜索框左侧的按钮切换搜索引擎，输入网址后按回车可直接访问。</p></li><li><p>在首页按 <code>Ctrl + K</code>（macOS 为 <code>⌘ + K</code>）可打开命令面板。</p></li><li><p>便签支持 <code>-</code> 列表、<code>[]</code> 任务清单、<code>##</code> 标题与代码块（输入后按空格触发），可在右上角的主题设置中备份。</p></li></ul>",
     updatedAt: Date.now(),
   },
 ]
