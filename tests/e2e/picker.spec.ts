@@ -12,6 +12,45 @@ const selectedId = (page: Page) =>
     .locator('[data-background-option][aria-pressed="true"]')
     .getAttribute("data-background-option")
 
+test("自定义图片整行悬停和移出都有过渡，减少动态时不移动", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await show(page)
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  const row = page.getByRole("button", { name: "自定义图片" })
+  const arrow = row.locator(".background-style-custom-arrow")
+  const midpoints = await arrow.evaluateHandle((el) => {
+    const values: number[] = []
+    el.addEventListener("transitionrun", () => {
+      const animation = el.getAnimations().find((a) => a instanceof CSSTransition)
+      if (!animation?.effect) return
+      animation.currentTime = Number(animation.effect.getTiming().duration) / 2
+      values.push(new DOMMatrixReadOnly(getComputedStyle(el).transform).m41)
+    })
+    return values
+  })
+  const restColor = await row.evaluate((el) => getComputedStyle(el).backgroundColor)
+  await row.hover()
+  await expect(arrow).toHaveCSS("transform", "matrix(1, 0, 0, 1, 3, 0)")
+  await expect(row).not.toHaveCSS("background-color", restColor)
+  await expect(row).toHaveAttribute("aria-pressed", "false")
+  await page.mouse.move(1, 1)
+  await expect(arrow).toHaveCSS("transform", "none")
+  await expect(row).toHaveCSS("background-color", restColor)
+  const samples = await midpoints.jsonValue()
+  expect(samples).toHaveLength(2)
+  for (const value of samples) {
+    expect(value).toBeGreaterThan(0)
+    expect(value).toBeLessThan(3)
+  }
+  await midpoints.dispose()
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await row.hover()
+  await expect(arrow).toHaveCSS("transform", "none")
+  await expect(row).not.toHaveCSS("background-color", restColor)
+  await row.click()
+  await expect(row).toHaveAttribute("aria-pressed", "true")
+})
+
 for (const [width, height] of [
   [1366, 935],
   [390, 844],

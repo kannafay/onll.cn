@@ -1,5 +1,11 @@
 import { GlassActionButton, GlassCloseButton } from "@/components/ui/glass-action-button"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
 import {
   CheckIcon,
@@ -54,6 +60,14 @@ const PILL_SPRING = {
   stiffness: 420,
   damping: 28,
   mass: 0.78,
+}
+
+const motionPreference = "(prefers-reduced-motion: reduce)"
+const prefersReducedMotion = () => window.matchMedia(motionPreference).matches
+function subscribeMotionPreference(update: () => void) {
+  const media = window.matchMedia(motionPreference)
+  media.addEventListener("change", update)
+  return () => media.removeEventListener("change", update)
 }
 
 const SECTION_HEIGHT_TRANSITION = "height 280ms cubic-bezier(0.16, 1, 0.3, 1)"
@@ -223,6 +237,10 @@ export function ThemeSettingsPopover({
   onRequestReset,
 }: ThemeSettingsPopoverProps) {
   const [open, setOpen] = useState(false)
+  const reduceMotion = useSyncExternalStore(
+    subscribeMotionPreference,
+    prefersReducedMotion
+  )
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -232,6 +250,7 @@ export function ThemeSettingsPopover({
   const currentPointerTab = resolvePointerStrengthTab(theme.pointerStrength)
   const customBgSettings = normalizeCustomBackground(theme.customBackground)
   const isCustomImage = backgroundType === "custom-image"
+  const flowLabel = theme.auroraPaused ? "已暂停" : "流动中"
   const isDark = theme.mode === "dark"
 
   const handleOpenPanel = (el: HTMLElement) => {
@@ -308,10 +327,13 @@ export function ThemeSettingsPopover({
                 {!isCustomImage && (
                   <motion.div
                     key="flow-toggle"
+                    tabIndex={-1}
+                    className="[&_[data-glass-action-frame]:active]:scale-100"
                     initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.9 }}
-                    transition={PILL_SPRING}
+                    whileTap={reduceMotion ? undefined : { scale: 0.94 }}
+                    transition={reduceMotion ? { duration: 0 } : PILL_SPRING}
                   >
                     <SimpleTooltip
                       content={
@@ -337,14 +359,43 @@ export function ThemeSettingsPopover({
                       >
                         <span
                           aria-hidden="true"
-                          className={cn(
-                            "size-1.5 shrink-0 rounded-full transition-colors motion-reduce:transition-none",
-                            theme.auroraPaused
-                              ? "bg-muted-foreground"
-                              : "bg-emerald-500 dark:bg-emerald-400"
+                          className="relative flex size-1.5 shrink-0 items-center justify-center"
+                        >
+                          {!theme.auroraPaused && !reduceMotion && (
+                            <motion.span
+                              animate={{ scale: [1, 2.3], opacity: [0.55, 0] }}
+                              transition={{
+                                duration: 1.8,
+                                repeat: Infinity,
+                                ease: "easeOut",
+                              }}
+                              className="absolute inset-0 rounded-full bg-emerald-400"
+                            />
                           )}
-                        />
-                        {theme.auroraPaused ? "已暂停" : "流动中"}
+                          <span
+                            className={cn(
+                              "relative size-full rounded-full transition-[background-color,box-shadow] duration-300 motion-reduce:transition-none",
+                              theme.auroraPaused
+                                ? "bg-muted-foreground"
+                                : "bg-emerald-500 shadow-[0_0_8px_rgba(52,211,153,0.75)] dark:bg-emerald-400"
+                            )}
+                          />
+                        </span>
+                        <span className="relative inline-flex whitespace-nowrap">
+                          {reduceMotion ? flowLabel : (
+                            <AnimatePresence mode="popLayout" initial={false}>
+                              <motion.span
+                                key={flowLabel}
+                                initial={{ opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -6 }}
+                                transition={PILL_SPRING}
+                              >
+                                {flowLabel}
+                              </motion.span>
+                            </AnimatePresence>
+                          )}
+                        </span>
                       </GlassActionButton>
                     </SimpleTooltip>
                   </motion.div>

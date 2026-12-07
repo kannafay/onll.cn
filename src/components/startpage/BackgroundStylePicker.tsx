@@ -305,9 +305,9 @@ export function BackgroundStylePicker({
         onClick={() => {
           if (backgroundType !== customImage.id) onSelectStyle(customImage.id)
         }}
-        className="background-style-custom flex min-h-9 items-center gap-2 rounded-lg border border-foreground/10 px-2 py-1 text-start hover:bg-foreground/5"
+        className="background-style-custom flex min-h-9 items-center gap-2 rounded-lg border border-foreground/10 px-2 py-1 text-start"
       >
-        <span className="flex h-6 w-9 shrink-0 items-center justify-center overflow-hidden rounded bg-foreground/6 text-muted-foreground">
+        <span className="background-style-custom-preview flex h-6 w-9 shrink-0 items-center justify-center overflow-hidden rounded bg-foreground/6 text-muted-foreground">
           {customBgImage ? (
             <img
               src={customBgImage}
@@ -329,7 +329,7 @@ export function BackgroundStylePicker({
         {backgroundType === customImage.id ? (
           <CheckIcon className="size-3.5 shrink-0" />
         ) : (
-          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          <ChevronRightIcon className="background-style-custom-arrow size-3.5 shrink-0 text-muted-foreground" />
         )}
       </button>
     </section>
