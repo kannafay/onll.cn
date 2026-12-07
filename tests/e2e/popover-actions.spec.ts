@@ -1,0 +1,137 @@
+import { expect, test, type Locator, type Page } from "@playwright/test"
+import { DEFAULT_THEME, STORAGE_KEYS } from "../../src/data/presets"
+
+async function openPage(page: Page, mode: "dark" | "light") {
+  await page.addInitScript(
+    ({ keys, theme }) => {
+      localStorage.setItem(keys.theme, JSON.stringify(theme))
+      localStorage.setItem(keys.introSeen, "1")
+    },
+    {
+      keys: STORAGE_KEYS,
+      theme: {
+        ...DEFAULT_THEME,
+        mode,
+        modePreference: mode,
+        backgroundType: "dot-grid",
+        auroraPaused: true,
+      },
+    }
+  )
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+}
+
+function material(action: Locator) {
+  return action.evaluate((el) => {
+    const card = getComputedStyle(el.closest("[data-glass-action-frame]")!)
+    return [
+      card.backgroundColor,
+      card.backgroundImage,
+      card.borderRadius,
+      card.boxShadow,
+      card.getPropertyValue("--spotlight-card-border").trim(),
+    ]
+  })
+}
+
+function iconStyle(icon: Locator) {
+  return icon.evaluate((el) => {
+    const css = getComputedStyle(el)
+    return [
+      css.backgroundColor,
+      css.color,
+      css.width,
+      css.height,
+      css.borderRadius,
+    ]
+  })
+}
+
+for (const mode of ["dark", "light"] as const) {
+  test(`popover actions share the dialog material in ${mode} mode`, async ({
+    page,
+  }) => {
+    await openPage(page, mode)
+    await page.getByRole("button", { name: "背景主题与备份设置" }).click()
+    const settings = page.getByRole("dialog", { name: "背景与主题" })
+    const output = settings.getByRole("button", {
+      name: "导出备份",
+      exact: true,
+    })
+    const input = settings.getByRole("button", {
+      name: "导入备份",
+      exact: true,
+    })
+    const reset = settings.getByRole("button", { name: "恢复默认书签与设置" })
+    const close = settings.getByRole("button", { name: "收起主题面板" })
+    await expect(output).toBeVisible()
+    await expect(output).toHaveCSS("height", "32px")
+    expect(await material(output)).toEqual(await material(input))
+    const secondary = await material(output)
+    const danger = await material(reset)
+    expect(danger).not.toEqual(secondary)
+    const resting = await iconStyle(close)
+    const defaultColor = await reset.evaluate(
+      (el) => getComputedStyle(el).color
+    )
+    await reset.hover()
+    await expect
+      .poll(() => reset.evaluate((el) => getComputedStyle(el).color))
+      .not.toBe(defaultColor)
+    await page.mouse.move(1, 1)
+    await input.focus()
+    await page.keyboard.press("Tab")
+    await expect(reset).toBeFocused()
+    await expect(reset.locator("..")).toHaveCSS("outline-style", "solid")
+    await expect(reset.locator("..")).toHaveCSS("outline-width", "2px")
+    await page.keyboard.press("Enter")
+    const dialog = page.getByRole("dialog", { name: "确认恢复默认设置" })
+    const confirm = dialog.getByRole("button", { name: "确认重置" })
+    const cancel = dialog.getByRole("button", { name: "取消" })
+    await expect(confirm).toBeVisible()
+    await expect(confirm).toHaveCSS("height", "36px")
+    expect(await material(confirm)).toEqual(danger)
+    expect(await material(cancel)).toEqual(secondary)
+    const dialogClose = dialog.getByRole("button", { name: "关闭弹窗" })
+    expect(await iconStyle(dialogClose)).toEqual(resting)
+    await dialogClose.hover()
+    await expect.poll(() => iconStyle(dialogClose)).not.toEqual(resting)
+    await cancel.click()
+    await expect(dialog).toHaveCount(0)
+    await expect(settings).toBeVisible()
+    await close.click()
+    await expect(settings).toHaveCount(0)
+  })
+}
+
+test("group, appearance and weather popovers use the shared action roles", async ({
+  page,
+}) => {
+  await openPage(page, "dark")
+  await page.getByRole("button", { name: "分组与书签管理" }).click()
+  const groups = page.getByRole("dialog", { name: "分组排序与管理" })
+  const create = groups.getByRole("button", { name: "新建", exact: true })
+  await expect(create.locator("..")).toHaveAttribute(
+    "data-glass-action-frame",
+    "primary"
+  )
+  await expect(
+    groups.getByRole("button", { name: /删除分组/ }).first()
+  ).toHaveAttribute("data-glass-icon", "destructive")
+  const close = groups.getByRole("button", { name: "收起分组管理" })
+  const base = await iconStyle(close)
+  await close.click()
+  await page.getByRole("button", { name: "切换外观模式" }).click()
+  const modeClose = page.getByRole("button", { name: "收起外观模式面板" })
+  await expect(modeClose).toBeVisible()
+  expect(await iconStyle(modeClose)).toEqual(base)
+  await modeClose.click()
+  await page.getByRole("button", { name: /^查看 .* 天气详情$/ }).click()
+  const weatherClose = page.getByRole("button", { name: "收起天气卡片" })
+  await expect(weatherClose).toBeVisible()
+  expect(await iconStyle(weatherClose)).toEqual(base)
+  await expect(
+    page.getByRole("button", { name: "定位当前位置" })
+  ).toHaveAttribute("data-glass-icon", "secondary")
+  await weatherClose.click()
+})

@@ -1,3 +1,4 @@
+import { GlassActionButton, GlassCloseButton, GlassIconButton } from "@/components/ui/glass-action-button"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
@@ -25,7 +26,6 @@ import {
 } from "lucide-react"
 import { cn } from "cn"
 import SpotlightCard from "@/components/SpotlightCard"
-import { Button } from "@/components/ui/button"
 import { MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import { useSmoothHorizontalScroll } from "@/hooks/useSmoothHorizontalScroll"
@@ -1116,10 +1116,7 @@ export function WeatherPill({
 
                         <div className="flex items-center gap-0.5">
                           <SimpleTooltip content="定位当前位置" side="top">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
+                            <GlassIconButton
                               onClick={handleLocate}
                               disabled={locating}
                               aria-label="定位当前位置"
@@ -1129,13 +1126,10 @@ export function WeatherPill({
                               ) : (
                                 <NavigationIcon />
                               )}
-                            </Button>
+                            </GlassIconButton>
                           </SimpleTooltip>
                           <SimpleTooltip content="刷新天气" side="top">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
+                            <GlassIconButton
                               onClick={() => void fetchWeather(city)}
                               disabled={loading}
                               aria-label="刷新天气"
@@ -1145,17 +1139,14 @@ export function WeatherPill({
                                   isUpdatingCity ? "animate-spin" : undefined
                                 }
                               />
-                            </Button>
+                            </GlassIconButton>
                           </SimpleTooltip>
                           <SimpleTooltip content="收起" side="top">
-                            <button
-                              type="button"
+                            <GlassCloseButton
                               onClick={closeCard}
                               aria-label="收起天气卡片"
-                              className="ml-0.5 flex size-7 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors hover:bg-foreground/12 hover:text-foreground"
-                            >
-                              <XIcon className="size-3.5" />
-                            </button>
+                              className="ml-0.5"
+                            />
                           </SimpleTooltip>
                         </div>
                       </div>
@@ -1425,25 +1416,26 @@ export function WeatherPill({
                       className="flex h-full flex-col gap-2"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <button
+                        <GlassActionButton
+                          themeMode={themeMode}
+                          spotlightColor={spotlightColor}
+                          density="compact"
                           type="button"
                           onClick={() => {
                             setRegionMenuOpen(false)
                             setView("weather")
                           }}
-                          className="-ml-1.5 inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
                         >
                           <ChevronLeftIcon className="size-3.5" />
                           <span>返回天气</span>
-                        </button>
+                        </GlassActionButton>
                         <div className="flex items-center gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
+                          <GlassActionButton
+                            themeMode={themeMode}
+                            spotlightColor={spotlightColor}
+                            density="compact"
                             onClick={handleLocate}
                             disabled={locating}
-                            className="h-7 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground"
                           >
                             {locating ? (
                               <Loader2Icon
@@ -1454,16 +1446,13 @@ export function WeatherPill({
                               <NavigationIcon data-icon="inline-start" />
                             )}
                             定位当前
-                          </Button>
+                          </GlassActionButton>
                           <SimpleTooltip content="收起" side="top">
-                            <button
-                              type="button"
+                            <GlassCloseButton
                               onClick={closeCard}
                               aria-label="收起天气卡片"
-                              className="ml-0.5 flex size-7 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors hover:bg-foreground/12 hover:text-foreground"
-                            >
-                              <XIcon className="size-3.5" />
-                            </button>
+                              className="ml-0.5"
+                            />
                           </SimpleTooltip>
                         </div>
                       </div>

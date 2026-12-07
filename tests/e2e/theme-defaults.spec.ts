@@ -6,6 +6,20 @@ async function openSettings(page: Page) {
   return page.getByRole("dialog", { name: "背景与主题" })
 }
 
+test("背景播放按钮只显示一个状态标记，键盘可以暂停和继续", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  const settings = await openSettings(page)
+  const running = settings.getByRole("button", { name: "流动中，暂停背景流动" })
+  const paused = settings.getByRole("button", { name: "已暂停，恢复背景流动" })
+  await expect(running.locator('[aria-hidden="true"], svg')).toHaveCount(1)
+  await running.focus()
+  await page.keyboard.press("Space")
+  await expect(paused).toBeFocused()
+  await expect(paused.locator('[aria-hidden="true"], svg')).toHaveCount(1)
+  await page.keyboard.press("Enter")
+  await expect(running).toBeFocused()
+})
+
 test("默认光效为明亮和强烈，用户选择可保留，确认重置后恢复默认", async ({
   page,
 }) => {

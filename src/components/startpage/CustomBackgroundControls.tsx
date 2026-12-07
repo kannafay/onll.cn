@@ -1,3 +1,4 @@
+import { GlassActionButton, GlassIconButton } from "@/components/ui/glass-action-button"
 import { useEffect, useRef, useState } from "react"
 import { motion } from "motion/react"
 import {
@@ -440,15 +441,18 @@ export function CustomBackgroundControls({
             {formatBytes(MAX_CUSTOM_BG_DATA_URL_BYTES)}
           </span>
         </div>
-        <button
+        <GlassActionButton
+          themeMode={themeMode}
+          spotlightColor={accentColor}
+          density="compact"
+          variant="primary"
           type="button"
           disabled={uploading}
           onClick={() => fileInputRef.current?.click()}
-          className="mt-0.5 inline-flex h-7 items-center gap-1.5 rounded-full border border-foreground/14 bg-foreground/[0.06] px-3 text-[11.5px] font-medium text-foreground transition-colors hover:bg-foreground/[0.12] disabled:opacity-50"
         >
           <ImagePlusIcon className="size-3.5" />
           <span>选择图片</span>
-        </button>
+        </GlassActionButton>
       </div>
     )
   }
@@ -490,7 +494,7 @@ export function CustomBackgroundControls({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <SimpleTooltip content="重置位置与调节参数" side="top">
-            <button
+            <GlassIconButton
               type="button"
               onClick={() => {
                 triggerCustomBackgroundTransition()
@@ -504,31 +508,31 @@ export function CustomBackgroundControls({
                 })
               }}
               aria-label="重置自定义壁纸参数"
-              className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+              className="size-7 [&>svg]:size-3.5"
             >
               <RotateCcwIcon className="size-3" />
-            </button>
+            </GlassIconButton>
           </SimpleTooltip>
           <SimpleTooltip content="更换本地图片" side="top">
-            <button
+            <GlassIconButton
               type="button"
               disabled={uploading}
               onClick={() => fileInputRef.current?.click()}
               aria-label="更换自定义壁纸"
-              className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground disabled:opacity-50"
+              className="size-7 [&>svg]:size-3.5"
             >
               <ImagePlusIcon className="size-3.5" />
-            </button>
+            </GlassIconButton>
           </SimpleTooltip>
           <SimpleTooltip content="移除当前图片" side="top">
-            <button
+            <GlassIconButton variant="destructive"
               type="button"
               onClick={onRemoveImage}
               aria-label="移除自定义壁纸"
-              className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-rose-500/15 hover:text-rose-500 dark:hover:text-rose-400"
+              className="size-7 [&>svg]:size-3.5"
             >
               <Trash2Icon className="size-3.5" />
-            </button>
+            </GlassIconButton>
           </SimpleTooltip>
         </div>
       </div>

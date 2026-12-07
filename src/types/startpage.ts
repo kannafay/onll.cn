@@ -1,7 +1,19 @@
 export type ThemeMode = "dark" | "light"
 export type ThemePreference = "system" | "light" | "dark" | "schedule"
 export type AuroraIntensity = "subtle" | "soft" | "vivid"
+export const GALLERY_BACKGROUND_IDS = [
+  "grainient",
+  "gradient-waves",
+  "particles",
+  "shape-grid",
+  "side-rays",
+  "grid-scan",
+  "iridescence",
+  "ghost-fibers",
+] as const
+export type GalleryBackgroundType = (typeof GALLERY_BACKGROUND_IDS)[number]
 export type BackgroundType =
+  | GalleryBackgroundType
   | "color-bends"
   | "aurora"
   | "dot-grid"

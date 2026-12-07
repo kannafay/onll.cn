@@ -1,3 +1,4 @@
+import { GlassActionButton } from "@/components/ui/glass-action-button"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
@@ -131,78 +132,6 @@ function GlassFieldCard({
       style={GLASS_CARD_STYLE}
     >
       {children}
-    </SpotlightCard>
-  )
-}
-
-export function GlassDialogButton({
-  themeMode,
-  spotlightColor,
-  variant = "secondary",
-  type = "button",
-  className,
-  onClick,
-  children,
-}: {
-  themeMode: ThemeMode
-  spotlightColor: string
-  variant?: "secondary" | "primary" | "destructive"
-  type?: "button" | "submit"
-  className?: string
-  onClick?: () => void
-  children: React.ReactNode
-}) {
-  const isDark = themeMode === "dark"
-  const isPrimary = variant === "primary"
-  const isDestructive = variant === "destructive"
-  const accentColor = isDestructive ? "#F43F5E" : spotlightColor
-  const isTinted = isPrimary || isDestructive
-
-  return (
-    <SpotlightCard
-      theme={themeMode}
-      spotlightColor={accentColor}
-      intensity={isTinted ? (isDark ? 0.24 : 0.36) : isDark ? 0.14 : 0.32}
-      borderGlow={isTinted ? (isDark ? 0.68 : 0.72) : isDark ? 0.46 : 0.56}
-      spotlightSize={150}
-      softness={0.85}
-      proximity={44}
-      className="rounded-full p-0 transition-transform duration-150 active:scale-[0.96]"
-      style={
-        (isTinted
-          ? {
-              "--spotlight-card-surface": isDark
-                ? `color-mix(in srgb, ${accentColor} ${isDestructive ? 22 : 20}%, rgba(255, 255, 255, 0.07))`
-                : `color-mix(in srgb, ${accentColor} ${isDestructive ? 16 : 18}%, rgba(255, 255, 255, 0.86))`,
-              "--spotlight-card-border": isDark
-                ? `color-mix(in srgb, ${accentColor} 52%, rgba(255, 255, 255, 0.18))`
-                : `color-mix(in srgb, ${accentColor} 46%, rgba(15, 23, 42, 0.14))`,
-              "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-              "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-              "--spotlight-card-shadow": isDark
-                ? `0 8px 22px -10px color-mix(in srgb, ${accentColor} 48%, transparent)`
-                : `0 8px 20px -10px color-mix(in srgb, ${accentColor} 36%, rgba(15, 23, 42, 0.1))`,
-            }
-          : GLASS_CARD_STYLE) as React.CSSProperties
-      }
-    >
-      <button
-        type={type}
-        onClick={onClick}
-        className={cn(
-          "relative z-10 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full px-4.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-          isDestructive
-            ? isDark
-              ? "text-rose-200 hover:text-rose-100"
-              : "text-rose-700 hover:text-rose-800"
-            : isPrimary
-              ? "text-foreground"
-              : "text-foreground/78 hover:text-foreground",
-          className
-        )}
-      >
-        {children}
-      </button>
     </SpotlightCard>
   )
 }
@@ -1016,22 +945,22 @@ function BookmarkForm({
         data-morph-stagger
         className="flex flex-col-reverse gap-2 border-t border-foreground/[0.07] pt-4 sm:flex-row sm:justify-end"
       >
-        <GlassDialogButton
+        <GlassActionButton
           themeMode={themeMode}
           spotlightColor={spotlightColor}
           variant="secondary"
           onClick={onClose}
         >
           取消
-        </GlassDialogButton>
-        <GlassDialogButton
+        </GlassActionButton>
+        <GlassActionButton
           themeMode={themeMode}
           spotlightColor={spotlightColor}
           variant="primary"
           type="submit"
         >
           {initialBookmark ? "保存修改" : "添加书签"}
-        </GlassDialogButton>
+        </GlassActionButton>
       </div>
     </form>
   )
@@ -1251,22 +1180,22 @@ function GroupForm({
         data-morph-stagger
         className="flex flex-col-reverse gap-2 border-t border-foreground/[0.07] pt-4 sm:flex-row sm:justify-end"
       >
-        <GlassDialogButton
+        <GlassActionButton
           themeMode={themeMode}
           spotlightColor={spotlightColor}
           variant="secondary"
           onClick={onClose}
         >
           取消
-        </GlassDialogButton>
-        <GlassDialogButton
+        </GlassActionButton>
+        <GlassActionButton
           themeMode={themeMode}
           spotlightColor={spotlightColor}
           variant="primary"
           type="submit"
         >
           {initialGroup ? "保存分组" : "创建分组"}
-        </GlassDialogButton>
+        </GlassActionButton>
       </div>
     </form>
   )

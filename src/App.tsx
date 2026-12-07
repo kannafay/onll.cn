@@ -1,3 +1,4 @@
+import { GlassActionButton } from "@/components/ui/glass-action-button"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { AnimatePresence, MotionConfig, motion } from "motion/react"
@@ -15,9 +16,9 @@ import Aurora from "@/components/Aurora"
 import ColorBends from "@/components/ColorBends"
 import DotGrid from "@/components/DotGrid"
 import GradientASCII from "@/components/GradientASCII"
+import GalleryBackground from "@/components/backgrounds/GalleryBackground"
 import {
   BookmarkDialog,
-  GlassDialogButton,
   GroupDialog,
 } from "@/components/startpage/BookmarkDialogs"
 import { BookmarkSection } from "@/components/startpage/BookmarkSection"
@@ -46,6 +47,7 @@ import {
   STORAGE_KEYS,
   getActiveBackgroundPreset,
   getActiveBackgroundType,
+  isGalleryBackground,
   patchBackgroundPreset,
 } from "@/data/presets"
 import { mergeDraftItems, useLocalStorage } from "@/hooks/useLocalStorage"
@@ -71,6 +73,7 @@ import type {
   BookmarkItem,
   ExportBundle,
   NoteItem,
+  BackgroundType,
   ThemeSettings,
   TodoItem,
   WeatherCity,
@@ -345,13 +348,13 @@ export function App() {
   const themeRef = useRef<ThemeSettings>(theme)
   const themeSwitchTokenRef = useRef(0)
   const activeViewTransitionRef = useRef<ViewTransition | null>(null)
-  const auroraClockRef = useRef<number>(theme.pausedTime?.aurora ?? 0)
-  const colorBendsClockRef = useRef<number>(
-    theme.pausedTime?.["color-bends"] ?? 6
-  )
-  const dotGridClockRef = useRef<number>(theme.pausedTime?.["dot-grid"] ?? 0)
-  const gradientAsciiClockRef = useRef<number>(
-    theme.pausedTime?.["gradient-ascii"] ?? 0
+  const [backgroundClocks] = useState(() =>
+    Object.fromEntries(
+      BACKGROUND_STYLES.map(({ id }) => [
+        id,
+        { current: theme.pausedTime?.[id] ?? (id === "color-bends" ? 6 : 0) },
+      ])
+    ) as Record<BackgroundType, { current: number }>
   )
   const [systemDark, setSystemDark] = useState<boolean>(() =>
     getSystemPrefersDark()
@@ -398,14 +401,7 @@ export function App() {
 
       if (next.auroraPaused && !prev.auroraPaused) {
         const activeBg = getActiveBackgroundType(next)
-        const rawTime =
-          activeBg === "color-bends"
-            ? colorBendsClockRef.current
-            : activeBg === "aurora"
-              ? auroraClockRef.current
-              : activeBg === "dot-grid"
-                ? dotGridClockRef.current
-                : gradientAsciiClockRef.current
+        const rawTime = backgroundClocks[activeBg].current
         const snapshotTime = Number(rawTime.toFixed(3))
         next = {
           ...next,
@@ -460,7 +456,7 @@ export function App() {
         window.requestAnimationFrame(cleanup)
       }
     },
-    [setTheme]
+    [backgroundClocks, setTheme]
   )
 
   useEffect(() => {
@@ -1396,7 +1392,7 @@ export function App() {
                       autoRotate={1.4}
                       speed={0.18}
                       initialTime={theme.pausedTime?.["color-bends"] ?? 6}
-                      clockRef={colorBendsClockRef}
+                      clockRef={backgroundClocks["color-bends"]}
                       scale={1.08}
                       frequency={1.05}
                       warpStrength={1}
@@ -1433,7 +1429,7 @@ export function App() {
                       blend={0.65}
                       speed={0.45}
                       initialTime={theme.pausedTime?.aurora ?? 0}
-                      clockRef={auroraClockRef}
+                      clockRef={backgroundClocks.aurora}
                       height={bgIntensity.aurora.height}
                       layers={2}
                       glow={bgIntensity.aurora.glow}
@@ -1486,7 +1482,7 @@ export function App() {
                       }
                       ambientWave={bgIntensity.dotGrid.ambientWave}
                       initialTime={theme.pausedTime?.["dot-grid"] ?? 0}
-                      clockRef={dotGridClockRef}
+                      clockRef={backgroundClocks["dot-grid"]}
                       intro={false}
                       mouseInteraction={pointerEnabled}
                       clickShock={pointerEnabled}
@@ -1533,8 +1529,32 @@ export function App() {
                       lightMode={theme.mode === "light"}
                       paused={theme.auroraPaused}
                       initialTime={theme.pausedTime?.["gradient-ascii"] ?? 0}
-                      clockRef={gradientAsciiClockRef}
+                      clockRef={backgroundClocks["gradient-ascii"]}
                       dpr={1}
+                    />
+                  </motion.div>
+                )}
+                {isGalleryBackground(backgroundType) && (
+                  <motion.div
+                    key="gallery-background"
+                    data-background={backgroundType}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.45, ease: "easeOut" }}
+                    className="absolute inset-0"
+                  >
+                    <GalleryBackground
+                      type={backgroundType}
+                      colors={activeStops}
+                      lightMode={theme.mode === "light"}
+                      paused={theme.auroraPaused}
+                      pointerStrength={pointerStrength}
+                      intensity={
+                        theme.auroraIntensity ?? DEFAULT_THEME.auroraIntensity
+                      }
+                      initialTime={theme.pausedTime?.[backgroundType] ?? 0}
+                      clockRef={backgroundClocks[backgroundType]}
                     />
                   </motion.div>
                 )}
@@ -1920,7 +1940,7 @@ export function App() {
             data-morph-stagger
             className="flex items-center justify-between gap-2 border-t border-foreground/[0.07] pt-4"
           >
-            <GlassDialogButton
+            <GlassActionButton
               themeMode={theme.mode}
               spotlightColor={activePreset.spotlight}
               variant="secondary"
@@ -1929,10 +1949,10 @@ export function App() {
             >
               <DownloadIcon className="size-3.5" />
               <span>先导出备份</span>
-            </GlassDialogButton>
+            </GlassActionButton>
 
             <div className="flex items-center gap-2">
-              <GlassDialogButton
+              <GlassActionButton
                 themeMode={theme.mode}
                 spotlightColor={activePreset.spotlight}
                 variant="secondary"
@@ -1940,8 +1960,8 @@ export function App() {
                 onClick={() => setResetConfirmOpen(false)}
               >
                 取消
-              </GlassDialogButton>
-              <GlassDialogButton
+              </GlassActionButton>
+              <GlassActionButton
                 themeMode={theme.mode}
                 spotlightColor={activePreset.spotlight}
                 variant="destructive"
@@ -1950,7 +1970,7 @@ export function App() {
               >
                 <RotateCcwIcon className="size-3.5" />
                 <span>确认重置</span>
-              </GlassDialogButton>
+              </GlassActionButton>
             </div>
           </div>
         </MorphSurface>

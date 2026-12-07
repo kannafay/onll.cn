@@ -2,6 +2,14 @@
 
 用 React、TypeScript 和 Vite 构建的个人起始页。运行 `pnpm dev` 启动本地开发。
 
+## 背景
+
+「背景与主题」里有 12 种动态背景，每页按两行两列展示。翻页浏览或直接跳到目标页，自定义图片的入口始终在轮播下方。缩略图使用默认配色，随深浅主题切换。选中的动态背景跟随实际配色、亮度、光标动效和暂停设置。
+
+调整背景效果后，可在开发服务运行时执行 `node scripts/capture-background-previews.mjs` 重新截取深浅主题缩略图。也可以在命令末尾加背景 ID，只更新指定款式。
+
+动态背景基于 [React Bits](https://reactbits.dev/)。项目中随附了[上游许可证](public/licenses/react-bits.txt)。
+
 ## 交互回归测试
 
 首次运行前用 `pnpm exec playwright install chromium webkit` 安装测试浏览器，然后运行 `pnpm test:e2e`。测试会构建项目、启动本地生产预览，并在隔离的浏览器会话中检查搜索、书签、便签和弹层。若要测试已运行的本地实例，可设置 `PLAYWRIGHT_BASE_URL`。

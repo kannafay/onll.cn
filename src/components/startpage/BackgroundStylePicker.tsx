@@ -1,0 +1,337 @@
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react"
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ImagePlusIcon,
+} from "lucide-react"
+import { BACKGROUND_STYLES } from "@/data/presets"
+import type {
+  BackgroundColorPreset,
+  BackgroundType,
+  CustomBackgroundSettings,
+  ThemeMode,
+} from "@/types/startpage"
+import "./background-style-picker.css"
+
+const styles = BACKGROUND_STYLES.filter((style) => style.id !== "custom-image")
+const customImage = BACKGROUND_STYLES.find(
+  (style) => style.id === "custom-image"
+)!
+const pageSize = 4
+const pages = Array.from(
+  { length: Math.ceil(styles.length / pageSize) },
+  (_, i) => styles.slice(i * pageSize, (i + 1) * pageSize)
+)
+const clampPage = (page: number) =>
+  Math.max(0, Math.min(pages.length - 1, page))
+
+interface Props {
+  backgroundType: BackgroundType
+  activePreset: BackgroundColorPreset
+  themeMode: ThemeMode
+  customBgImage: string | null
+  customBgSettings: CustomBackgroundSettings
+  onSelectStyle: (type: BackgroundType) => void
+}
+
+export function BackgroundStylePicker({
+  backgroundType,
+  activePreset,
+  themeMode,
+  customBgImage,
+  customBgSettings,
+  onSelectStyle,
+}: Props) {
+  const selected = styles.findIndex((style) => style.id === backgroundType)
+  const [page, setPage] = useState(() =>
+    clampPage(Math.floor(selected / pageSize))
+  )
+  const [focusIndex, setFocusIndex] = useState(selected)
+  const viewport = useRef<HTMLDivElement>(null)
+  const pendingFocus = useRef<number | null>(null)
+  const drag = useRef<{
+    id: number
+    x: number
+    y: number
+    dx: number
+    horizontal: boolean
+  } | null>(null)
+  const suppressClick = useRef(false)
+  const start = page * pageSize
+  const tabIndex =
+    focusIndex >= start && focusIndex < start + pageSize ? focusIndex : start
+
+  function focusTile(index: number) {
+    viewport.current
+      ?.querySelector<HTMLButtonElement>(
+        `[data-background-option="${styles[index].id}"]`
+      )
+      ?.focus({ preventScroll: true })
+  }
+
+  useLayoutEffect(() => {
+    if (pendingFocus.current !== null) {
+      focusTile(pendingFocus.current)
+      pendingFocus.current = null
+    }
+  }, [page])
+
+  function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    const id = (event.target as HTMLElement).closest<HTMLButtonElement>(
+      "[data-background-option]"
+    )?.dataset.backgroundOption
+    const index = styles.findIndex((style) => style.id === id)
+    if (index < 0) return
+    let next: number
+    switch (event.key) {
+      case "ArrowLeft":
+        next = index - 1
+        break
+      case "ArrowRight":
+        next = index + 1
+        break
+      case "ArrowUp":
+        next = index - 2
+        break
+      case "ArrowDown":
+        next = index + 2
+        break
+      case "PageUp":
+        next = index - pageSize
+        break
+      case "PageDown":
+        next = index + pageSize
+        break
+      case "Home":
+        next = 0
+        break
+      case "End":
+        next = styles.length - 1
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+    if (next < 0 || next >= styles.length) return
+    const targetPage = Math.floor(next / pageSize)
+    if (targetPage === page) focusTile(next)
+    else {
+      pendingFocus.current = next
+      setPage(targetPage)
+    }
+  }
+
+  function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary || event.button !== 0) return
+    suppressClick.current = false
+    drag.current = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      dx: 0,
+      horizontal: false,
+    }
+  }
+  function moveDrag(event: PointerEvent<HTMLDivElement>) {
+    const gesture = drag.current
+    if (!gesture || gesture.id !== event.pointerId) return
+    const dx = event.clientX - gesture.x
+    const dy = event.clientY - gesture.y
+    if (!gesture.horizontal) {
+      if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) {
+        drag.current = null
+        return
+      }
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.25) return
+      gesture.horizontal = true
+      suppressClick.current = true
+      event.currentTarget.setPointerCapture(event.pointerId)
+      event.currentTarget.dataset.dragging = "true"
+    }
+    gesture.dx = dx
+    // Light resistance at the two outer edges.
+    const travel =
+      (page === 0 && dx > 0) || (page === pages.length - 1 && dx < 0)
+        ? dx * 0.12
+        : dx
+    event.currentTarget.style.setProperty("--drag-x", `${travel}px`)
+  }
+  function finishDrag(event: PointerEvent<HTMLDivElement>) {
+    const gesture = drag.current
+    if (!gesture || gesture.id !== event.pointerId) return
+    drag.current = null
+    if (!gesture.horizontal) return
+    const target = event.currentTarget
+    delete target.dataset.dragging
+    target.style.removeProperty("--drag-x")
+    if (
+      event.type !== "pointercancel" &&
+      Math.abs(gesture.dx) >= Math.min(42, target.clientWidth * 0.15)
+    ) {
+      setPage(clampPage(page - Math.sign(gesture.dx)))
+    }
+    if (target.hasPointerCapture(event.pointerId))
+      target.releasePointerCapture(event.pointerId)
+  }
+
+  return (
+    <section
+      data-morph-stagger
+      className="background-style-picker flex flex-col gap-1.5"
+      style={{ "--preview-accent": activePreset.spotlight } as CSSProperties}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span
+          id="background-picker-label"
+          className="text-xs font-medium text-muted-foreground"
+        >
+          背景风格
+        </span>
+        <nav aria-label="背景分页" className="background-style-pager">
+          <button
+            type="button"
+            aria-label="上一页"
+            disabled={page === 0}
+            onClick={() => setPage(clampPage(page - 1))}
+          >
+            <ChevronLeftIcon size={14} />
+          </button>
+          {pages.map((_, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-label={`第 ${i + 1} 页`}
+              aria-current={page === i ? "page" : undefined}
+              className="background-style-dot"
+              onClick={() => setPage(i)}
+            >
+              <span />
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-label="下一页"
+            disabled={page === pages.length - 1}
+            onClick={() => setPage(clampPage(page + 1))}
+          >
+            <ChevronRightIcon size={14} />
+          </button>
+        </nav>
+      </div>
+      <span className="sr-only" role="status">
+        第 {page + 1} 页，共 {pages.length} 页
+      </span>
+      <div
+        role="toolbar"
+        aria-labelledby="background-picker-label"
+        className="background-style-viewport"
+        ref={viewport}
+        onKeyDown={moveFocus}
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onClickCapture={(event) => {
+          if (suppressClick.current && event.detail > 0) {
+            event.stopPropagation()
+            suppressClick.current = false
+          }
+        }}
+      >
+        <div
+          className="background-style-track"
+          style={{ "--page-offset": `${-100 * page}%` } as CSSProperties}
+        >
+          {pages.map((items, p) => (
+            <div
+              key={p}
+              className="background-style-grid"
+              inert={p !== page}
+              aria-hidden={p !== page}
+              data-background-page={p + 1}
+            >
+              {items.map((style, i) => (
+                <button
+                  key={style.id}
+                  type="button"
+                  aria-label={style.name}
+                  aria-pressed={backgroundType === style.id}
+                  data-background-option={style.id}
+                  tabIndex={
+                    p === page && tabIndex === p * pageSize + i ? 0 : -1
+                  }
+                  onFocus={() => setFocusIndex(p * pageSize + i)}
+                  onClick={() => {
+                    if (backgroundType !== style.id) onSelectStyle(style.id)
+                  }}
+                  title={style.subtitle}
+                  className="background-style-tile"
+                >
+                  <span className="background-style-art">
+                    <img
+                      src={`${import.meta.env.BASE_URL}background-previews/${themeMode}/${style.id}.webp`}
+                      alt=""
+                      width="224"
+                      height="112"
+                      draggable={false}
+                    />
+                    {backgroundType === style.id && (
+                      <span className="background-style-check">
+                        <CheckIcon size={10} strokeWidth={3} />
+                      </span>
+                    )}
+                  </span>
+                  <span className="background-style-name">{style.name}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+      <button
+        type="button"
+        aria-label={customImage.name}
+        aria-pressed={backgroundType === customImage.id}
+        data-background-option={customImage.id}
+        onClick={() => {
+          if (backgroundType !== customImage.id) onSelectStyle(customImage.id)
+        }}
+        className="background-style-custom flex min-h-9 items-center gap-2 rounded-lg border border-foreground/10 px-2 py-1 text-start hover:bg-foreground/5"
+      >
+        <span className="flex h-6 w-9 shrink-0 items-center justify-center overflow-hidden rounded bg-foreground/6 text-muted-foreground">
+          {customBgImage ? (
+            <img
+              src={customBgImage}
+              alt=""
+              className="size-full object-cover"
+            />
+          ) : (
+            <ImagePlusIcon className="size-4" />
+          )}
+        </span>
+        <span className="shrink-0 text-[11.5px] font-medium">
+          {customImage.name}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[10.5px] text-muted-foreground">
+          {customBgImage
+            ? customBgSettings.fileName || "调整构图与遮罩"
+            : "使用本地壁纸"}
+        </span>
+        {backgroundType === customImage.id ? (
+          <CheckIcon className="size-3.5 shrink-0" />
+        ) : (
+          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+        )}
+      </button>
+    </section>
+  )
+}

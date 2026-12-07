@@ -1,3 +1,4 @@
+import { GlassCloseButton } from "@/components/ui/glass-action-button"
 import {
   useCallback,
   useEffect,
@@ -8,7 +9,6 @@ import {
   type ReactNode,
 } from "react"
 import { createPortal } from "react-dom"
-import { XIcon } from "lucide-react"
 import { cn } from "cn"
 import {
   EASE_AURORA_EXPO,
@@ -72,21 +72,15 @@ export interface MorphSurfaceProps {
   children: ReactNode
 }
 
-function getShellVisuals(isDark: boolean, isPopover: boolean) {
+function getPanelShadow(isDark: boolean, isPopover: boolean) {
   if (isPopover) {
-    return {
-      collapsed: "0px 8px 22px -12px rgba(0, 0, 0, 0.32)",
-      expanded: isDark
-        ? "0px 26px 60px -14px rgba(0, 0, 0, 0.68)"
-        : "0px 24px 52px -16px rgba(15, 23, 42, 0.22)",
-    }
+    return isDark
+      ? "0px 26px 60px -14px rgba(0, 0, 0, 0.68)"
+      : "0px 24px 52px -16px rgba(15, 23, 42, 0.22)"
   }
-  return {
-    collapsed: "0px 8px 22px -12px rgba(0, 0, 0, 0.32)",
-    expanded: isDark
-      ? "0px 28px 70px -16px rgba(0, 0, 0, 0.72)"
-      : "0px 26px 60px -18px rgba(15, 23, 42, 0.24)",
-  }
+  return isDark
+    ? "0px 28px 70px -16px rgba(0, 0, 0, 0.72)"
+    : "0px 26px 60px -18px rgba(15, 23, 42, 0.24)"
 }
 
 function isUsableAnchor(el: HTMLElement | null | undefined): el is HTMLElement {
@@ -353,7 +347,6 @@ export function MorphSurface({
   const rootRef = useRef<HTMLDivElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
-  const shadowCollapsedRef = useRef<HTMLDivElement>(null)
   const shadowExpandedRef = useRef<HTMLDivElement>(null)
   const glassSurfaceRef = useRef<HTMLDivElement>(null)
   const shellRef = useRef<HTMLDivElement>(null)
@@ -369,9 +362,9 @@ export function MorphSurface({
   const anchorOriginalStyleRef = useRef<{
     opacity: string
     pointerEvents: string
+    restingOpacity: number
   } | null>(null)
   const suppressAnchorClickCleanupRef = useRef<(() => void) | null>(null)
-  const lastThemeModeRef = useRef(themeMode)
   const onClosedRef = useRef(onClosed)
   const resolveCollapsedRectRef = useRef(resolveCollapsedRect)
 
@@ -394,6 +387,7 @@ export function MorphSurface({
     anchorOriginalStyleRef.current = {
       opacity: el.style.opacity,
       pointerEvents: el.style.pointerEvents,
+      restingOpacity: Number(getComputedStyle(el).opacity),
     }
     gsap.set(el, { opacity: 0, pointerEvents: "none" })
   }, [])
@@ -616,16 +610,6 @@ export function MorphSurface({
   }, [open, hasBackdrop, suppressNextClickOnAnchor])
 
   useEffect(() => {
-    const material = glassSurfaceRef.current
-    const changed = lastThemeModeRef.current !== themeMode
-    lastThemeModeRef.current = themeMode
-    if (changed && open && rendered && material) {
-      gsap.killTweensOf(material, "backgroundColor")
-      gsap.set(material, { clearProps: "backgroundColor" })
-    }
-  }, [themeMode, rendered, open])
-
-  useEffect(() => {
     if (!open || !rendered) return
     let pendingFrame = 0
     const updateGeometry = () => {
@@ -675,10 +659,8 @@ export function MorphSurface({
     if (!rendered) return
     const backdropEl = backdropRef.current
     const frame = frameRef.current
-    const shadowCollapsed = shadowCollapsedRef.current
     const shadowExpanded = shadowExpandedRef.current
     const material = glassSurfaceRef.current
-    const glassSurface = isTransparentAnchor ? material : null
     const shell = shellRef.current
     const content = contentRef.current
     if (!frame || !shell || !material || !content) return
@@ -689,11 +671,6 @@ export function MorphSurface({
 
     const reduceMotion =
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-    // Resolve the current theme and transparency preference only when a morph starts.
-    const glass = window.getComputedStyle(document.documentElement)
-    const collapsedBg = glass.getPropertyValue("--glass-tint").trim()
-    const expandedBg = glass.getPropertyValue("--glass-panel-tint").trim()
-
     tlRef.current?.kill()
 
     if (open) {
@@ -726,9 +703,8 @@ export function MorphSurface({
         if (backdropEl && (!animate || !wasInterrupted))
           gsap.set(backdropEl, { opacity: animate ? 0 : 1 })
         if (collapsedRef.current) gsap.set(collapsedRef.current, { opacity: 0 })
-        if (shadowCollapsed) gsap.set(shadowCollapsed, { opacity: 0 })
         if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 1 })
-        if (glassSurface) gsap.set(glassSurface, { opacity: 1 })
+        gsap.set(material, { opacity: 1 })
         gsap.set(frame, {
           x: Math.round(target.left),
           y: animate ? (liveRect?.top ?? target.top - 6) : target.top,
@@ -797,7 +773,6 @@ export function MorphSurface({
               overflowY: "auto",
             })
           }
-          gsap.set(material, { clearProps: "backgroundColor" })
           gsap.set(content, { width: "100%" })
           floatingBadgeHostRef.current?.replaceChildren()
         },
@@ -845,15 +820,11 @@ export function MorphSurface({
             : mountFloatingBadges(anchor, badgeHost, startRect)
           : []
 
-        if (backdropEl) gsap.set(backdropEl, { opacity: 0 })
-        if (shadowCollapsed) {
-          gsap.set(shadowCollapsed, {
-            opacity: isTransparentAnchor || useInterruptedRect ? 0 : 1,
-          })
+        if (!useInterruptedRect) {
+          if (backdropEl) gsap.set(backdropEl, { opacity: 0 })
+          if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 0 })
+          gsap.set(material, { opacity: 0 })
         }
-        if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 0 })
-        if (glassSurface) gsap.set(glassSurface, { opacity: 0 })
-
         gsap.set(frame, {
           x: startRect.left,
           y: startRect.top,
@@ -861,15 +832,11 @@ export function MorphSurface({
           height: startRect.height,
           maxHeight: "none",
           borderRadius: startRadius,
-          opacity: startOpacity,
+          opacity: useInterruptedRect ? startOpacity : 0,
           scale: 1,
           force3D: true,
         })
         gsap.set(shell, { maxHeight: "none", overflow: "clip" })
-        if (!isTransparentAnchor && !useInterruptedRect) {
-          gsap.set(material, { backgroundColor: collapsedBg })
-        }
-
         if (collapsedEl) {
           if (useInterruptedRect) {
             tl.to(
@@ -944,7 +911,17 @@ export function MorphSurface({
           width: innerWidth,
         })
 
-        if (startOpacity < 1) {
+        if (!useInterruptedRect) {
+          // Let the real button paint its own fill, border, focus ring and shadow
+          // until the moving surface has taken over.
+          tl.fromTo(
+            anchor,
+            { opacity: anchorOriginalStyleRef.current?.restingOpacity ?? 1 },
+            { opacity: 0, duration: 0.11, ease: "sine.inOut" },
+            0
+          )
+        }
+        if (!useInterruptedRect || startOpacity < 1) {
           tl.to(
             frame,
             { opacity: 1, duration: 0.16, ease: "power2.out" },
@@ -963,13 +940,6 @@ export function MorphSurface({
           )
         }
 
-        if (shadowCollapsed && !isTransparentAnchor) {
-          tl.to(
-            shadowCollapsed,
-            { opacity: 0, duration: 0.24, ease: "power2.out" },
-            0
-          )
-        }
         if (shadowExpanded) {
           tl.to(
             shadowExpanded,
@@ -977,13 +947,7 @@ export function MorphSurface({
             0.02
           )
         }
-        if (glassSurface) {
-          tl.to(
-            glassSurface,
-            { opacity: 1, duration: 0.3, ease: EASE_AURORA_EXPO },
-            0
-          )
-        }
+        tl.to(material, { opacity: 1, duration: 0.26, ease: EASE_AURORA_EXPO }, 0)
 
         tl.to(
           frame,
@@ -1068,18 +1032,6 @@ export function MorphSurface({
           )
         }
 
-        if (!isTransparentAnchor) {
-          tl.to(
-            material,
-            {
-              backgroundColor: expandedBg,
-              duration: 0.36,
-              ease: EASE_AURORA_EXPO,
-            },
-            0
-          )
-        }
-
         if (fadeItems.length > 0) {
           gsap.set(fadeItems, { clearProps: "opacity" })
           tl.from(
@@ -1142,9 +1094,8 @@ export function MorphSurface({
       } else {
         floatingBadgeHostRef.current?.replaceChildren()
         if (backdropEl) gsap.set(backdropEl, { opacity: 0 })
-        if (shadowCollapsed) gsap.set(shadowCollapsed, { opacity: 0 })
         if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 0 })
-        if (glassSurface) gsap.set(glassSurface, { opacity: 1 })
+        gsap.set(material, { opacity: 1 })
         gsap.set(frame, {
           x: Math.round(target.left),
           y: Math.round(target.top),
@@ -1211,28 +1162,6 @@ export function MorphSurface({
       }
       const prevAnchor = activeAnchorRef.current
       const retargeted = Boolean(anchorEl && anchorEl !== prevAnchor)
-      if (retargeted) {
-        const oldAnchor = prevAnchor
-        activeAnchorRef.current = null
-        anchorOriginalStyleRef.current = null
-        if (oldAnchor) {
-          gsap.killTweensOf(oldAnchor)
-          window.setTimeout(() => {
-            if (oldAnchor.isConnected) {
-              gsap.to(oldAnchor, {
-                opacity: 1,
-                duration: 0.2,
-                ease: "power2.out",
-                onComplete: () => {
-                  gsap.set(oldAnchor, {
-                    clearProps: "opacity,pointerEvents,transform",
-                  })
-                },
-              })
-            }
-          }, 160)
-        }
-      }
       const candidate = retargeted ? anchorEl : prevAnchor ?? anchorEl
       const anchor = isUsableAnchor(candidate) ? candidate : null
 
@@ -1285,6 +1214,20 @@ export function MorphSurface({
         },
       })
       tlRef.current = tl
+      if (retargeted && prevAnchor?.isConnected) {
+        // The source can survive a retarget. Keep its fade on the same timeline
+        // so reopening or unmounting cannot leave a delayed write on the button.
+        tl.to(
+          prevAnchor,
+          { opacity: anchorOriginalStyleRef.current?.restingOpacity ?? 1, duration: 0.2, ease: "power2.out" },
+          0.16
+        )
+      }
+      if (retargeted && anchor) {
+        tl.eventCallback("onInterrupt", () => {
+          gsap.set(anchor, { clearProps: "transform" })
+        })
+      }
 
       if (anchor) {
         const endRect = resolveCollapsedRectRef.current
@@ -1356,12 +1299,23 @@ export function MorphSurface({
             0.02
           )
         }
-        if (shadowCollapsed && !isTransparentAnchor && !retargeted) {
+        // The panel border, diagonal rim and backdrop filter leave as one layer.
+        // The live destination supplies every pixel of the resting control,
+        // including nested SpotlightCard rims and transparent button surfaces.
+        tl.to(
+          material,
+          { opacity: 0, duration: 0.22, ease: "sine.inOut" },
+          isTransparentAnchor ? 0.1 : 0.15
+        )
+        if (!retargeted) {
+          // Begin once the travelling shell is close enough to overlap the button.
+          // Keep pointer events and focus ownership unchanged until onComplete.
           tl.to(
-            shadowCollapsed,
-            { opacity: 1, duration: 0.28, ease: "power2.out" },
-            0.08
+            anchor,
+            { opacity: anchorOriginalStyleRef.current?.restingOpacity ?? 1, duration: 0.18, ease: "sine.inOut" },
+            0.23
           )
+          tl.to(frame, { opacity: 0, duration: 0.17, ease: "sine.inOut" }, 0.27)
         }
 
         if (isPopover && !retargeted) {
@@ -1394,28 +1348,6 @@ export function MorphSurface({
             },
             0.02
           )
-
-          if (glassSurface) {
-            tl.to(
-              glassSurface,
-              {
-                opacity: 0,
-                duration: 0.28,
-                ease: EASE_ISLAND_SUCTION,
-              },
-              0.02
-            )
-          } else {
-            tl.to(
-              material,
-              {
-                backgroundColor: collapsedBg,
-                duration: 0.36,
-                ease: EASE_ISLAND_SUCTION,
-              },
-              0.02
-            )
-          }
 
           if (collapsedEl) {
             applyCollapsedGeometry(collapsedEl, anchor, endRect, placement)
@@ -1468,15 +1400,6 @@ export function MorphSurface({
             },
             0.02
           )
-            .to(
-              material,
-              {
-                backgroundColor: collapsedBg,
-                duration: 0.32,
-                ease: EASE_ISLAND_SUCTION,
-              },
-              0.02
-            )
             .to(
               frame,
               { opacity: 0, duration: 0.09, ease: "power1.out" },
@@ -1536,28 +1459,6 @@ export function MorphSurface({
             },
             0.02
           )
-
-          if (glassSurface) {
-            tl.to(
-              glassSurface,
-              {
-                opacity: 0,
-                duration: 0.28,
-                ease: EASE_ISLAND_SUCTION,
-              },
-              0.02
-            )
-          } else {
-            tl.to(
-              material,
-              {
-                backgroundColor: collapsedBg,
-                duration: 0.36,
-                ease: EASE_ISLAND_SUCTION,
-              },
-              0.02
-            )
-          }
 
           if (collapsedEl) {
             applyCollapsedGeometry(collapsedEl, anchor, endRect, placement)
@@ -1651,7 +1552,6 @@ export function MorphSurface({
     themeMode !== undefined
       ? themeMode === "dark"
       : document.documentElement.classList.contains("dark")
-  const liveVisuals = getShellVisuals(isDarkNow, isPopover)
 
   return createPortal(
     <div
@@ -1695,16 +1595,11 @@ export function MorphSurface({
         )}
       >
         <div
-          ref={shadowCollapsedRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-[inherit]"
-          style={{ boxShadow: liveVisuals.collapsed }}
-        />
-        <div
           ref={shadowExpandedRef}
+          data-slot="morph-surface-shadow"
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0"
-          style={{ boxShadow: liveVisuals.expanded }}
+          style={{ boxShadow: getPanelShadow(isDarkNow, isPopover) }}
         />
         {/* Keep the filter outside the scrolling / transformed content. WebKit
             can sample through this layer throughout the morph and while scrolling. */}
@@ -1712,14 +1607,9 @@ export function MorphSurface({
           ref={glassSurfaceRef}
           data-slot="morph-surface-material"
           aria-hidden="true"
-          className={cn(
-            "glass-material-panel pointer-events-none absolute inset-0 rounded-[inherit] border border-[var(--glass-border-outer)]",
-            isTransparentAnchor && "opacity-0"
-          )}
+          className="glass-material-panel pointer-events-none absolute inset-0 rounded-[inherit] border border-[var(--glass-border-outer)]"
         >
-          {isTransparentAnchor && (
-            <span className="glass-rim-overlay pointer-events-none absolute -inset-px rounded-[inherit]" />
-          )}
+          <span className="glass-rim-overlay pointer-events-none absolute -inset-px rounded-[inherit]" />
         </div>
         <div
           ref={shellRef}
@@ -1734,14 +1624,11 @@ export function MorphSurface({
           >
             {children}
             {resolvedShowClose && (
-              <button
-                type="button"
+              <GlassCloseButton
                 onClick={() => onOpenChange(false)}
                 aria-label="关闭弹窗"
-                className="absolute top-4 right-4 z-20 flex size-8 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors hover:bg-foreground/12 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <XIcon className="size-4" />
-              </button>
+                className="absolute top-4 right-4 z-20"
+              />
             )}
           </div>
           <div
@@ -1765,12 +1652,6 @@ export function MorphSurface({
             )}
           </div>
         </div>
-        {!isTransparentAnchor && (
-          <span
-            aria-hidden="true"
-            className="glass-rim-overlay pointer-events-none absolute inset-0 z-20 rounded-[inherit]"
-          />
-        )}
         <div
           ref={floatingBadgeHostRef}
           aria-hidden="true"

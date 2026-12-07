@@ -1,8 +1,10 @@
 import { DEFAULT_CUSTOM_BACKGROUND } from "@/lib/customBackground"
+import { GALLERY_BACKGROUND_IDS } from "@/types/startpage"
 import type {
   BackgroundColorPreset,
   BackgroundStyleOption,
   BackgroundType,
+  GalleryBackgroundType,
   BookmarkGroup,
   BookmarkItem,
   NoteItem,
@@ -51,6 +53,54 @@ export const BACKGROUND_STYLES: BackgroundStyleOption[] = [
     name: "Gradient ASCII",
     subtitle: "字符光场矩阵",
     description: "柔和渐变的极客字符光幕",
+  },
+  {
+    id: "grainient",
+    name: "Grainient",
+    subtitle: "砂砾渐变",
+    description: "带细颗粒的色带随光标搅动",
+  },
+  {
+    id: "gradient-waves",
+    name: "Gradient Waves",
+    subtitle: "绸缎波浪",
+    description: "渐变波面向远处延伸，点击泛起亮光",
+  },
+  {
+    id: "particles",
+    name: "Particles",
+    subtitle: "浮游星群",
+    description: "缓缓漂移的立体粒子随指针移动",
+  },
+  {
+    id: "shape-grid",
+    name: "Shape Grid",
+    subtitle: "几何光格",
+    description: "移动的几何网格沿光标路径亮起",
+  },
+  {
+    id: "side-rays",
+    name: "Side Rays",
+    subtitle: "斜照光束",
+    description: "光束从画面侧面散开，朝指针轻轻偏转",
+  },
+  {
+    id: "grid-scan",
+    name: "Grid Scan",
+    subtitle: "空间扫描",
+    description: "扫描光线穿过具有纵深的网格空间",
+  },
+  {
+    id: "iridescence",
+    name: "Iridescence",
+    subtitle: "流动虹彩",
+    description: "光标搅动液态表面，改变虹彩褶皱",
+  },
+  {
+    id: "ghost-fibers",
+    name: "Ghost Fibers",
+    subtitle: "幽光纤维",
+    description: "细密的发光纤维扭转成层叠的丝带",
   },
   {
     id: "custom-image",
@@ -184,16 +234,16 @@ const LEGACY_PRESET_ALIASES: Record<string, string> = {
 }
 
 export function getActiveBackgroundType(theme: ThemeSettings): BackgroundType {
-  if (
-    theme.backgroundType === "aurora" ||
-    theme.backgroundType === "color-bends" ||
-    theme.backgroundType === "dot-grid" ||
-    theme.backgroundType === "gradient-ascii" ||
-    theme.backgroundType === "custom-image"
-  ) {
-    return theme.backgroundType
-  }
-  return "color-bends"
+  return (
+    BACKGROUND_STYLES.find((style) => style.id === theme.backgroundType)?.id ??
+    "color-bends"
+  )
+}
+
+export function isGalleryBackground(
+  type: BackgroundType
+): type is GalleryBackgroundType {
+  return GALLERY_BACKGROUND_IDS.some((id) => id === type)
 }
 
 export function getActiveBackgroundPreset(

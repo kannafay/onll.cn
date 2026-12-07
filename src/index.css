@@ -659,24 +659,6 @@ html.theme-switching *::after {
   cursor: pointer;
 }
 
-.f-carousel.onll-bg-carousel {
-  --f-carousel-gap: 0px;
-  --f-carousel-slide-width: 50%;
-  --f-carousel-slide-padding: 0 4px;
-  margin-inline: -4px;
-}
-
-.f-carousel.onll-bg-carousel .f-carousel__viewport {
-  margin: 0;
-  padding: 0;
-}
-
-.f-carousel.onll-bg-carousel .f-carousel__slide {
-  box-sizing: border-box;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
 @keyframes onll-card-jiggle-a {
   0%,
   100% {

@@ -1,3 +1,4 @@
+import { GlassActionButton, GlassCloseButton, GlassIconButton } from "@/components/ui/glass-action-button"
 import {
   useCallback,
   useEffect,
@@ -47,7 +48,6 @@ import {
   PlusIcon,
   SlidersHorizontalIcon,
   Trash2Icon,
-  XIcon,
 } from "lucide-react"
 import { cn } from "cn"
 import SpotlightCard from "@/components/SpotlightCard"
@@ -309,31 +309,31 @@ function SortableGroupRow({
               className="flex items-center gap-0.5"
             >
               <SimpleTooltip content="编辑图标与标题" side="top">
-                <button
+                <GlassIconButton
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
                     onEdit(e.currentTarget)
                   }}
                   aria-label={`编辑分组 ${group.name}`}
-                  className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+                  className="size-11 [&>svg]:size-3.5"
                 >
                   <PencilIcon className="size-3" />
-                </button>
+                </GlassIconButton>
               </SimpleTooltip>
               {canDelete && (
                 <SimpleTooltip content="删除分组" side="top">
-                  <button
+                  <GlassIconButton variant="destructive"
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation()
                       onDelete()
                     }}
                     aria-label={`删除分组 ${group.name}`}
-                    className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+                    className="size-11 [&>svg]:size-3.5"
                   >
                     <Trash2Icon className="size-3" />
-                  </button>
+                  </GlassIconButton>
                 </SimpleTooltip>
               )}
             </div>
@@ -1565,43 +1565,21 @@ export function BookmarkSection({
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
-                <SpotlightCard
-                  theme={themeMode}
+                <GlassActionButton
+                  themeMode={themeMode}
                   spotlightColor={spotlightColor}
-                  intensity={themeMode === "dark" ? 0.1 : 0.28}
-                  borderGlow={themeMode === "dark" ? 0.36 : 0.48}
-                  spotlightSize={110}
-                  softness={0.85}
-                  proximity={30}
-                  className="rounded-full p-0 transition-transform duration-150 active:scale-[0.95]"
-                  style={
-                    {
-                      "--spotlight-card-surface": "var(--accent)",
-                      "--spotlight-card-border": "var(--glass-card-border)",
-                      "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                      "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-                      "--spotlight-card-shadow": "none",
-                    } as React.CSSProperties
-                  }
+                  density="compact"
+                  variant="primary"
+                  onAnchorClick={onCreateGroup}
                 >
-                  <button
-                    type="button"
-                    onClick={(e) => onCreateGroup(e.currentTarget)}
-                    className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium text-foreground/85 transition-colors hover:text-foreground"
-                  >
-                    <PlusIcon className="size-3" />
-                    <span>新建</span>
-                  </button>
-                </SpotlightCard>
+                  <PlusIcon className="size-3.5" />
+                  <span>新建</span>
+                </GlassActionButton>
                 <SimpleTooltip content="收起" side="top">
-                  <button
-                    type="button"
+                  <GlassCloseButton
                     onClick={() => setManageOpen(false)}
                     aria-label="收起分组管理"
-                    className="flex size-7 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors hover:bg-foreground/12 hover:text-foreground"
-                  >
-                    <XIcon className="size-3.5" />
-                  </button>
+                  />
                 </SimpleTooltip>
               </div>
             </div>

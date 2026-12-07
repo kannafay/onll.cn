@@ -1,3 +1,4 @@
+import { GlassActionButton, GlassCloseButton } from "@/components/ui/glass-action-button"
 import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
 import {
@@ -6,7 +7,6 @@ import {
   MonitorIcon,
   MoonIcon,
   SunIcon,
-  XIcon,
 } from "lucide-react"
 import { cn } from "cn"
 import SpotlightCard from "@/components/SpotlightCard"
@@ -375,11 +375,14 @@ function DaylightRangeSlider({
           side="top"
           disabled={activeThumb !== null}
         >
-          <button
+          <GlassActionButton
+            themeMode={isDark ? "dark" : "light"}
+            spotlightColor={spotlightColor}
+            density="compact"
             type="button"
             onClick={handleSwap}
             aria-label="交换浅色与深色时段"
-            className="inline-flex w-[106px] shrink-0 items-center justify-center gap-1 rounded-full border border-foreground/[0.09] bg-foreground/[0.04] px-2 py-1 text-[10px] font-medium whitespace-nowrap text-muted-foreground tabular-nums transition-[border-color,background-color,color,transform] duration-150 hover:border-foreground/20 hover:bg-foreground/[0.08] hover:text-foreground active:scale-95"
+            className="w-[106px] gap-1 px-2 text-[10px] tabular-nums"
           >
             <span>{durationText}</span>
             <span
@@ -388,7 +391,7 @@ function DaylightRangeSlider({
             >
               <ArrowLeftRightIcon className="size-2.5" />
             </span>
-          </button>
+          </GlassActionButton>
         </SimpleTooltip>
 
         <div
@@ -808,14 +811,10 @@ export function ThemeModePopover({
               <span>外观模式</span>
             </div>
             <SimpleTooltip content="收起" side="top">
-              <button
-                type="button"
+              <GlassCloseButton
                 onClick={() => handleOpenChange(false)}
                 aria-label="收起外观模式面板"
-                className="flex size-7 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors hover:bg-foreground/12 hover:text-foreground"
-              >
-                <XIcon className="size-3.5" />
-              </button>
+              />
             </SimpleTooltip>
           </div>
 
