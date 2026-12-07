@@ -362,11 +362,14 @@ export function App() {
   const backgroundType = getActiveBackgroundType(theme)
   const activePreset = getActiveBackgroundPreset(theme)
   const bgIntensity =
-    BACKGROUND_INTENSITY_CONFIG[theme.auroraIntensity ?? "soft"] ??
-    BACKGROUND_INTENSITY_CONFIG.soft
+    BACKGROUND_INTENSITY_CONFIG[theme.auroraIntensity] ??
+    BACKGROUND_INTENSITY_CONFIG[DEFAULT_THEME.auroraIntensity]
   const pointerStrength = Math.min(
     100,
-    Math.max(0, Math.round(theme.pointerStrength ?? 55))
+    Math.max(
+      0,
+      Math.round(theme.pointerStrength ?? DEFAULT_THEME.pointerStrength)
+    )
   )
   const pointerFactor = pointerStrength / 55
   const pointerEnabled = pointerStrength > 0
@@ -945,14 +948,18 @@ export function App() {
       const key = event.key.toLowerCase()
       if (key !== "k" && key !== ".") return
       const alreadyOpen = key === "k" ? commandPaletteRef.current?.isOpen : notesOpen
+      if (alreadyOpen) {
+        const top = document.querySelector('[data-morph-top] [data-slot="morph-surface-shell"]')
+        if (top?.getAttribute("aria-label") !== (key === "k" ? "全局命令面板" : "待办与便签")) return
+      }
       if (!alreadyOpen && isPageShortcutBlocked(event)) return
       event.preventDefault()
       if (key === "k") {
         if (alreadyOpen) commandPaletteRef.current?.close()
         else commandPaletteRef.current?.open(commandBtnRef.current)
       } else {
-        setNotesAnchor(notesBtnRef.current)
-        setNotesOpen((prev) => !prev)
+        if (!alreadyOpen) setNotesAnchor(notesBtnRef.current)
+        setNotesOpen(!alreadyOpen)
       }
     }
     window.addEventListener("keydown", onKeyDown)
@@ -1482,7 +1489,8 @@ export function App() {
                       clockRef={dotGridClockRef}
                       intro={false}
                       mouseInteraction={pointerEnabled}
-                      clickShock={false}
+                      clickShock={pointerEnabled}
+                      shockStrength={3 * pointerFactor}
                       paused={theme.auroraPaused}
                       dpr={1}
                     />
@@ -1496,12 +1504,10 @@ export function App() {
                     exit={{ opacity: 0, scale: 0.985 }}
                     transition={{ duration: 1.05, ease: [0.22, 1, 0.36, 1] }}
                     className="absolute inset-0"
-                    style={{
-                      opacity: bgIntensity.gradientAscii.layerOpacity,
-                      transition: "opacity 400ms ease",
-                    }}
                   >
                     <GradientASCII
+                      className="transition-opacity duration-[400ms] motion-reduce:transition-none"
+                      style={{ opacity: bgIntensity.gradientAscii.layerOpacity }}
                       colors={activeStops}
                       shape="horizon"
                       cellSize={18}
@@ -1522,7 +1528,7 @@ export function App() {
                       grain={0.05}
                       mouseInteraction={pointerEnabled}
                       scrambleRadius={0.055 + 0.08 * pointerFactor}
-                      clickEffect="none"
+                      clickEffect={pointerEnabled ? "wave" : "none"}
                       intro={false}
                       lightMode={theme.mode === "light"}
                       paused={theme.auroraPaused}
@@ -1846,16 +1852,17 @@ export function App() {
               toast.success(`已切换色彩方案：${preset.name}`)
             }
           }}
-          onOpenNotesDrawer={() => {
-            setNotesAnchor(notesBtnRef.current)
+          onOpenNotesDrawer={(anchor) => {
+            setNotesAnchor(anchor)
             setNotesOpen(true)
           }}
-          onCreateBookmark={() =>
+          onCreateBookmark={(anchor) =>
             handleOpenCreateBookmark(
-              activeGroupId === "all" ? undefined : activeGroupId
+              activeGroupId === "all" ? undefined : activeGroupId,
+              anchor
             )
           }
-          onCreateGroup={() => handleOpenCreateGroup()}
+          onCreateGroup={handleOpenCreateGroup}
         />
 
         <NotesTodoSheet

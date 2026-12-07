@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { isBackgroundClick } from '@/lib/backgroundInput';
 
 const VERTEX = `#version 300 es
 precision highp float;
@@ -259,7 +260,8 @@ const DotGrid = ({
     gl.vertexAttribDivisor(2, 1);
     gl.bindVertexArray(null);
 
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reduced = motionPreference.matches;
     const view = { width: 0, height: 0, left: 0, top: 0, ratio: 1 };
     const grid = { count: 0, cols: 1, rows: 1, cell: 1, centerX: 0, centerY: 0, reach: 1 };
     let rest = new Float32Array(0);
@@ -606,11 +608,14 @@ const DotGrid = ({
       raf = requestAnimationFrame(frame);
     };
 
-    const locate = (event: PointerEvent): [number, number] => {
+    const locate = (event: MouseEvent): [number, number] => {
       const rect = canvas.getBoundingClientRect();
       view.left = rect.left;
       view.top = rect.top;
-      return [event.clientX - rect.left, event.clientY - rect.top];
+      return [
+        (event.clientX - rect.left) * view.width / (rect.width || view.width),
+        (event.clientY - rect.top) * view.height / (rect.height || view.height)
+      ];
     };
 
     const onMove = (event: PointerEvent) => {
@@ -647,8 +652,8 @@ const DotGrid = ({
       if (!event.relatedTarget) onLeave();
     };
 
-    const onDown = (event: PointerEvent) => {
-      if (!settingsRef.current.clickShock || reduced) return;
+    const onClick = (event: MouseEvent) => {
+      if (!settingsRef.current.clickShock || settingsRef.current.paused || reduced || !isBackgroundClick(event)) return;
       const [x, y] = locate(event);
       if (x < 0 || y < 0 || x > view.width || y > view.height) return;
       shocks.push({ x, y, start: performance.now() });
@@ -656,8 +661,21 @@ const DotGrid = ({
       wake();
     };
 
+    const onMotionPreference = () => {
+      reduced = motionPreference.matches;
+      if (reduced) {
+        introStart = null;
+        shocks.length = 0;
+        offset.fill(0);
+        velocity.fill(0);
+        wave.fill(0);
+        energy.fill(0);
+      }
+      wake();
+    };
+    motionPreference.addEventListener('change', onMotionPreference);
     window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerdown', onDown, { passive: true });
+    window.addEventListener('click', onClick, { passive: true });
     window.addEventListener('pointerout', onOut);
     window.addEventListener('blur', onLeave);
 
@@ -703,7 +721,8 @@ const DotGrid = ({
       resizeObserver.disconnect();
       visibilityObserver.disconnect();
       window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('click', onClick);
+      motionPreference.removeEventListener('change', onMotionPreference);
       window.removeEventListener('pointerout', onOut);
       window.removeEventListener('blur', onLeave);
       document.removeEventListener('visibilitychange', onVisibility);

@@ -32,6 +32,7 @@ import { SimpleTooltip } from "@/components/ui/tooltip"
 import {
   BACKGROUND_COLOR_PRESETS,
   BACKGROUND_STYLES,
+  DEFAULT_THEME,
   getActiveBackgroundPreset,
   getActiveBackgroundType,
   patchBackgroundPreset,
@@ -212,7 +213,10 @@ const ASCII_PREVIEW_ROWS = [
 ]
 
 function resolvePointerStrengthTab(raw?: number): number {
-  const safe = Math.min(100, Math.max(0, Math.round(raw ?? 55)))
+  const safe = Math.min(
+    100,
+    Math.max(0, Math.round(raw ?? DEFAULT_THEME.pointerStrength))
+  )
   if (safe === 0) return 0
   if (safe < 40) return 25
   if (safe < 78) return 55
@@ -775,7 +779,7 @@ export function ThemeSettingsPopover({
 
   const backgroundType = getActiveBackgroundType(theme)
   const activePreset = getActiveBackgroundPreset(theme)
-  const currentIntensity = theme.auroraIntensity ?? "soft"
+  const currentIntensity = theme.auroraIntensity ?? DEFAULT_THEME.auroraIntensity
   const currentPointerTab = resolvePointerStrengthTab(theme.pointerStrength)
   const customBgSettings = normalizeCustomBackground(theme.customBackground)
   const isCustomImage = backgroundType === "custom-image"
@@ -786,7 +790,6 @@ export function ThemeSettingsPopover({
     setOpen(true)
   }
 
-  const closePanel = () => setOpen(false)
 
   const handleUpdateCustomSettings = (
     patch: Partial<CustomBackgroundSettings>
@@ -925,7 +928,7 @@ export function ThemeSettingsPopover({
               <SimpleTooltip content="收起" side="top">
                 <button
                   type="button"
-                  onClick={closePanel}
+                  onClick={() => setOpen(false)}
                   aria-label="收起主题面板"
                   className="flex size-7 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors hover:bg-foreground/12 hover:text-foreground"
                 >
@@ -1359,11 +1362,7 @@ export function ThemeSettingsPopover({
                 type="button"
                 whileTap={{ scale: 0.94 }}
                 transition={PILL_SPRING}
-                onClick={(e) => {
-                  const btn = e.currentTarget
-                  closePanel()
-                  onRequestReset(btn)
-                }}
+                onClick={(e) => onRequestReset(e.currentTarget)}
                 aria-label="恢复默认书签与设置"
                 className="inline-flex h-7.5 items-center gap-1 rounded-full px-2.5 text-[11.5px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
               >

@@ -215,7 +215,7 @@ function SortableGroupRow({
   themeMode: ThemeMode
   spotlightColor: string
   canDelete: boolean
-  onEdit: () => void
+  onEdit: (anchor: HTMLButtonElement) => void
   onDelete: () => void
 }) {
   const {
@@ -313,7 +313,7 @@ function SortableGroupRow({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
-                    onEdit()
+                    onEdit(e.currentTarget)
                   }}
                   aria-label={`编辑分组 ${group.name}`}
                   className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
@@ -1586,13 +1586,7 @@ export function BookmarkSection({
                 >
                   <button
                     type="button"
-                    onClick={() => {
-                      setManageOpen(false)
-                      const addGroupBtn = document.querySelector<HTMLElement>(
-                        '[data-morph-anchor="add-group"]'
-                      )
-                      onCreateGroup(addGroupBtn)
-                    }}
+                    onClick={(e) => onCreateGroup(e.currentTarget)}
                     className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium text-foreground/85 transition-colors hover:text-foreground"
                   >
                     <PlusIcon className="size-3" />
@@ -1639,13 +1633,7 @@ export function BookmarkSection({
                         themeMode={themeMode}
                         spotlightColor={spotlightColor}
                         canDelete={groups.length > 1}
-                        onEdit={() => {
-                          setManageOpen(false)
-                          const tabEl = document.querySelector<HTMLElement>(
-                            `[data-tab-id="${CSS.escape(group.id)}"]`
-                          )
-                          onEditGroup(group, tabEl)
-                        }}
+                        onEdit={(anchor) => onEditGroup(group, anchor)}
                         onDelete={() => onDeleteGroup(group)}
                       />
                     ))}

@@ -327,7 +327,8 @@ const Aurora = ({
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
     let probe: CanvasRenderingContext2D | null = null;
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reduce = motionPreference.matches;
     const cache = new Map<string, number[]>();
     const parse = (value: string): number[] => {
       const cached = cache.get(value);
@@ -473,7 +474,7 @@ const Aurora = ({
       last = now;
       const visualSettling = stepVisualLerp(s, dt);
       if (s.clockRef) s.clockRef.current = state.clock;
-      if (s.paused) {
+      if (s.paused || reduce) {
         state.reveal = 1;
         render();
         if (visualSettling) {
@@ -483,10 +484,9 @@ const Aurora = ({
         }
         return;
       }
-      const motion = reduce ? 0 : 1;
-      state.clock += dt * s.speed * motion;
+      state.clock += dt * s.speed;
       if (s.clockRef) s.clockRef.current = state.clock;
-      const engaged = s.mouseInteraction && pointer.inside && !reduce;
+      const engaged = s.mouseInteraction && pointer.inside;
       const follow = 1 - Math.exp(-dt / 0.35);
       if (engaged) {
         const tx = (pointer.x - view.width / 2) / Math.max(1, view.height);
@@ -498,7 +498,7 @@ const Aurora = ({
       }
       const targetReach = engaged ? s.mouseStrength : 0;
       state.reach += (targetReach - state.reach) * (1 - Math.exp(-dt / (engaged ? 0.55 : 1.1)));
-      if (!s.intro || reduce) state.reveal = 1;
+      if (!s.intro) state.reveal = 1;
       else if (state.reveal < 1) state.reveal = Math.min(1, state.reveal + dt / INTRO_SECONDS);
       render();
       raf = requestAnimationFrame(frame);
@@ -522,17 +522,18 @@ const Aurora = ({
     };
 
     const onPointerMove = (event: PointerEvent) => {
+      const s = settingsRef.current;
+      if (reduce || s.paused || !s.mouseInteraction || !event.isPrimary) return;
       const rect = container.getBoundingClientRect();
       pointer.x = event.clientX - rect.left;
       pointer.y = event.clientY - rect.top;
       const wasInside = pointer.inside;
       pointer.inside = pointer.x >= 0 && pointer.y >= 0 && pointer.x <= rect.width && pointer.y <= rect.height;
       if (pointer.inside && !wasInside) {
-        const s = settingsRef.current;
         state.px = (pointer.x - rect.width / 2) / Math.max(1, rect.height);
         state.py = s.flip ? 1 - pointer.y / Math.max(1, rect.height) : pointer.y / Math.max(1, rect.height);
       }
-      if (!settingsRef.current.paused) wake();
+      wake();
     };
 
     const onPointerUp = (event: PointerEvent) => {
@@ -544,6 +545,14 @@ const Aurora = ({
     };
 
     const onVisibility = () => {
+      last = 0;
+      wake();
+    };
+
+    const onMotionPreference = () => {
+      reduce = motionPreference.matches;
+      pointer.inside = false;
+      state.reach = 0;
       last = 0;
       wake();
     };
@@ -564,6 +573,7 @@ const Aurora = ({
     window.addEventListener('pointercancel', onPointerUp, { passive: true });
     document.documentElement.addEventListener('pointerleave', onPointerLeave);
     document.addEventListener('visibilitychange', onVisibility);
+    motionPreference.addEventListener('change', onMotionPreference);
     resize();
 
     let lastDpr = settingsRef.current.dpr;
@@ -597,6 +607,7 @@ const Aurora = ({
       window.removeEventListener('pointercancel', onPointerUp);
       document.documentElement.removeEventListener('pointerleave', onPointerLeave);
       document.removeEventListener('visibilitychange', onVisibility);
+      motionPreference.removeEventListener('change', onMotionPreference);
       gl.deleteProgram(program.program);
       gl.deleteBuffer(buffer);
       gl.deleteVertexArray(vao);

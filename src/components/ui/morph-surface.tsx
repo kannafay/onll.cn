@@ -19,7 +19,7 @@ import {
   gsap,
 } from "@/lib/gsap"
 import type { ThemeMode } from "@/types/startpage"
-import { useMorphFocus } from "./use-morph-focus"
+import { isTopMorph, ownsPopupTarget, useMorphFocus } from "./use-morph-focus"
 
 export type MorphSurfacePlacement =
   | "center"
@@ -71,14 +71,6 @@ export interface MorphSurfaceProps {
   onClosed?: () => void
   children: ReactNode
 }
-
-type ActiveMorphController = {
-  id: number
-  handoffClose: () => void
-}
-
-let morphIdSeed = 0
-const activeMorphControllers = new Set<ActiveMorphController>()
 
 function getShellVisuals(isDark: boolean, isPopover: boolean) {
   if (isPopover) {
@@ -372,7 +364,6 @@ export function MorphSurface({
   const tlRef = useRef<gsap.core.Timeline | null>(null)
   const prevOpenRef = useRef(false)
   const isClosingRef = useRef(false)
-  const morphIdRef = useRef<number | null>(null)
   const onOpenChangeRef = useRef(onOpenChange)
   const activeAnchorRef = useRef<HTMLElement | null>(null)
   const anchorOriginalStyleRef = useRef<{
@@ -384,7 +375,7 @@ export function MorphSurface({
   const onClosedRef = useRef(onClosed)
   const resolveCollapsedRectRef = useRef(resolveCollapsedRect)
 
-  useMorphFocus(open && rendered, hasBackdrop, frameRef, anchorEl)
+  useMorphFocus(open, rendered, hasBackdrop, frameRef, anchorEl, onOpenChangeRef)
 
   useEffect(() => {
     onClosedRef.current = onClosed
@@ -579,10 +570,12 @@ export function MorphSurface({
   )
 
   const dismissOnEscape = useCallback((event: KeyboardEvent | ReactKeyboardEvent) => {
-    if (!open || event.key !== "Escape" || event.defaultPrevented) return
+    const frame = frameRef.current
+    if (!open || !frame || !isTopMorph(frame) || event.key !== "Escape" || event.defaultPrevented) return
     const native = "nativeEvent" in event ? event.nativeEvent : event
     if (native.isComposing || native.keyCode === 229) return
-    if (document.querySelector('[data-slot="select-content"]')) return
+    const menus = document.querySelectorAll('[data-slot="select-content"]')
+    if (Array.from(menus).some((popup) => ownsPopupTarget(frame, popup))) return
     event.preventDefault()
     event.stopPropagation()
     onOpenChangeRef.current(false)
@@ -599,7 +592,7 @@ export function MorphSurface({
     if (!open || hasBackdrop) return
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null
-      if (!target) return
+      if (!target || !isTopMorph(frameRef.current)) return
       if (
         target === document.documentElement &&
         document.documentElement.classList.contains("theme-switching")
@@ -680,29 +673,6 @@ export function MorphSurface({
 
   useLayoutEffect(() => {
     if (!rendered) return
-    if (morphIdRef.current === null) {
-      morphIdRef.current = ++morphIdSeed
-    }
-    const id = morphIdRef.current
-    const controller: ActiveMorphController = {
-      id,
-      handoffClose: () => {
-        const rootEl = rootRef.current
-        if (rootEl) {
-          rootEl.style.zIndex = "45"
-          rootEl.style.pointerEvents = "none"
-        }
-        onOpenChangeRef.current(false)
-      },
-    }
-    activeMorphControllers.add(controller)
-    return () => {
-      activeMorphControllers.delete(controller)
-    }
-  }, [rendered])
-
-  useLayoutEffect(() => {
-    if (!rendered) return
     const backdropEl = backdropRef.current
     const frame = frameRef.current
     const shadowCollapsed = shadowCollapsedRef.current
@@ -736,19 +706,6 @@ export function MorphSurface({
         : resolvedRadius
 
       isClosingRef.current = false
-      if (morphIdRef.current === null) {
-        morphIdRef.current = ++morphIdSeed
-      }
-      const myId = morphIdRef.current
-      activeMorphControllers.forEach((ctrl) => {
-        if (ctrl.id !== myId) {
-          ctrl.handoffClose()
-        }
-      })
-      if (rootRef.current) {
-        rootRef.current.style.zIndex = ""
-        rootRef.current.style.pointerEvents = ""
-      }
       frame.style.pointerEvents = ""
       restoreAnchor(true)
       const anchor = transition === "morph" && isUsableAnchor(anchorEl) ? anchorEl : null
@@ -1715,7 +1672,7 @@ export function MorphSurface({
           ref={backdropRef}
           data-slot="morph-surface-backdrop"
           onPointerDown={(e) => {
-            if (e.target === e.currentTarget) {
+            if (e.target === e.currentTarget && isTopMorph(frameRef.current)) {
               suppressNextClickOnAnchor(activeAnchorRef.current)
               onOpenChange(false)
             }

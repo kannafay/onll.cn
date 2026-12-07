@@ -220,7 +220,7 @@ export function patchBackgroundPreset(
   }
 }
 
-export const DEFAULT_THEME: ThemeSettings = {
+export const DEFAULT_THEME = {
   mode: "dark",
   modePreference: "dark",
   schedule: {
@@ -231,12 +231,12 @@ export const DEFAULT_THEME: ThemeSettings = {
   colorPresetId: "prism-bloom",
   auroraPresetId: "prism-bloom",
   colorBendsPresetId: "prism-bloom",
-  auroraIntensity: "soft",
-  pointerStrength: 55,
+  auroraIntensity: "vivid",
+  pointerStrength: 100,
   customBackground: DEFAULT_CUSTOM_BACKGROUND,
   showSeconds: false,
   auroraPaused: false,
-}
+} satisfies ThemeSettings
 
 export const SEARCH_ENGINES: SearchEngine[] = [
   {

@@ -27,7 +27,7 @@ test("notes keeps Tab in the drawer and returns to its button on Escape", async 
   await expect(page.locator("#root")).toHaveJSProperty("inert", false)
 })
 
-test("a command shortcut restores its original field after a dialog handoff", async ({
+test("a nested command returns to the palette, then to the original field", async ({
   page,
 }) => {
   const search = page.getByRole("search").getByRole("textbox")
@@ -40,8 +40,15 @@ test("a command shortcut restores its original field after a dialog handoff", as
     isComposing: true,
   })
   await expect(command).toHaveAttribute("data-state", "open")
+  await command.getByRole("combobox").fill("todo")
   await command.getByText("打开待办与便签", { exact: true }).click()
-  await expect(page.getByRole("dialog", { name: "待办与便签" })).toBeFocused()
+  const drawer = page.getByRole("dialog", { name: "待办与便签" })
+  await expect(drawer).toBeFocused()
+  await page.keyboard.press("Control+k")
+  await expect(drawer).toBeFocused()
+  await page.keyboard.press("Escape")
+  await expect(command.getByRole("combobox")).toBeFocused()
+  await expect(command.getByRole("combobox")).toHaveValue("todo")
   await page.keyboard.press("Escape")
   await expect(search).toBeFocused()
 })

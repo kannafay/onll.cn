@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type HTMLAttributes } from 'react';
+import { isBackgroundClick } from '@/lib/backgroundInput';
 
 export type GradientASCIIShape = 'horizon' | 'pinch' | 'rise' | 'eclipse';
 
@@ -607,7 +608,8 @@ const GradientASCII = ({
       return rgb;
     };
 
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reduce = motionPreference.matches;
     const view = { width: 1, height: 1, ratio: 1 };
     const ramp = new Float32Array(MAX_COLORS * 3);
     const targetRamp = new Float32Array(MAX_COLORS * 3);
@@ -884,6 +886,9 @@ const GradientASCII = ({
       const dt = last ? clamp((now - last) / 1000, 0.001, 0.05) : 1 / 60;
       last = now;
       const visualSettling = stepVisual(dt);
+      if (s.paused || reduce || !s.mouseInteraction) trail.length = 0;
+      if (s.paused || reduce || !s.clickEffect) clicks.length = 0;
+      updateInput(dt);
       if (s.clockRef) s.clockRef.current = time;
       if (s.paused) {
         draw();
@@ -902,7 +907,6 @@ const GradientASCII = ({
         grainClock = 0;
         frameSeed = (frameSeed + 1) % 97;
       }
-      updateInput(dt);
       draw();
       const busy = !reduce || visualSettling || introClock < 1 || clicks.length > 0 || trail.length > 0;
       if (busy) raf = requestAnimationFrame(frame);
@@ -913,7 +917,7 @@ const GradientASCII = ({
       if (!raf && !disposed && visible && !document.hidden) raf = requestAnimationFrame(frame);
     }
 
-    const locate = (event: PointerEvent) => {
+    const locate = (event: MouseEvent) => {
       const rect = container.getBoundingClientRect();
       const x = (event.clientX - rect.left) / Math.max(1, rect.width);
       const y = 1 - (event.clientY - rect.top) / Math.max(1, rect.height);
@@ -924,9 +928,10 @@ const GradientASCII = ({
     };
 
     const onPointerMove = (event: PointerEvent) => {
-      locate(event);
       const s = settingsRef.current;
-      if (!pointer.inside || !s.mouseInteraction || reduce || s.paused) return;
+      if (!s.mouseInteraction || reduce || s.paused || event.pointerType === 'touch') return;
+      locate(event);
+      if (!pointer.inside) return;
       const head = trail[0];
       const gap = head ? Math.hypot(pointer.x - head.x, pointer.y - head.y) : Infinity;
       if (gap < TRAIL_STEP) return;
@@ -946,16 +951,24 @@ const GradientASCII = ({
       wake();
     };
 
-    const onPointerDown = (event: PointerEvent) => {
-      locate(event);
+    const onClick = (event: MouseEvent) => {
       const s = settingsRef.current;
-      if (!pointer.inside || !s.clickEffect || reduce) return;
+      if (!s.clickEffect || reduce || s.paused || !isBackgroundClick(event)) return;
+      locate(event);
+      if (!pointer.inside) return;
       clicks.unshift({ x: pointer.x, y: pointer.y, age: 0 });
       if (clicks.length > MAX_CLICKS) clicks.pop();
       wake();
     };
 
     const onVisibility = () => {
+      last = 0;
+      wake();
+    };
+
+    const onMotionPreference = () => {
+      reduce = motionPreference.matches;
+      if (reduce) introClock = 1;
       last = 0;
       wake();
     };
@@ -971,7 +984,8 @@ const GradientASCII = ({
     });
     intersection.observe(container);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
-    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('click', onClick, { passive: true });
+    motionPreference.addEventListener('change', onMotionPreference);
     document.addEventListener('visibilitychange', onVisibility);
     resize();
     wakeRef.current = wake;
@@ -984,7 +998,8 @@ const GradientASCII = ({
       resizeObserver.disconnect();
       intersection.disconnect();
       window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('click', onClick);
+      motionPreference.removeEventListener('change', onMotionPreference);
       document.removeEventListener('visibilitychange', onVisibility);
       [fieldTarget, haloA, haloB].forEach(target => {
         target.textures.forEach(texture => gl.deleteTexture(texture));

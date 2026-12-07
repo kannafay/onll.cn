@@ -1,4 +1,4 @@
-import { useImperativeHandle, useMemo, useState, type Ref } from "react"
+import { useImperativeHandle, useMemo, useRef, useState, type Ref } from "react"
 import {
   ArrowUpRightIcon,
   BookmarkIcon,
@@ -62,9 +62,9 @@ interface CommandPaletteProps {
   onToggleThemeMode: () => void
   onSelectBackgroundStyle: (backgroundType: BackgroundType) => void
   onSelectColorPreset: (presetId: string) => void
-  onOpenNotesDrawer: () => void
-  onCreateBookmark: () => void
-  onCreateGroup: () => void
+  onOpenNotesDrawer: (anchor: HTMLElement | null) => void
+  onCreateBookmark: (anchor: HTMLElement | null) => void
+  onCreateGroup: (anchor: HTMLElement | null) => void
 }
 
 export function CommandPalette({
@@ -87,6 +87,9 @@ export function CommandPalette({
   const [open, setOpen] = useState(false)
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
   const [search, setSearch] = useState("")
+  const createBookmarkRef = useRef<HTMLDivElement>(null)
+  const createGroupRef = useRef<HTMLDivElement>(null)
+  const openNotesRef = useRef<HTMLDivElement>(null)
 
   // Opening a command should only render the palette, including for toolbar
   // and keyboard triggers that live elsewhere on the page.
@@ -265,21 +268,24 @@ export function CommandPalette({
           >
             <CommandItem
               value="新增书签 add bookmark"
-              onSelect={() => runAndClose(onCreateBookmark)}
+              ref={createBookmarkRef}
+              onSelect={() => onCreateBookmark(createBookmarkRef.current)}
             >
               <PlusIcon />
               <span>新增书签卡片</span>
             </CommandItem>
             <CommandItem
               value="新建分组 add group"
-              onSelect={() => runAndClose(onCreateGroup)}
+              ref={createGroupRef}
+              onSelect={() => onCreateGroup(createGroupRef.current)}
             >
               <FolderPlusIcon />
               <span>新建书签分组</span>
             </CommandItem>
             <CommandItem
               value="待办 便签 todo notes"
-              onSelect={() => runAndClose(onOpenNotesDrawer)}
+              ref={openNotesRef}
+              onSelect={() => onOpenNotesDrawer(openNotesRef.current)}
             >
               <NotebookPenIcon />
               <span>打开待办与便签</span>

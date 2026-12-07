@@ -340,8 +340,8 @@ export default function ColorBends({
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
-    const reduce =
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reduce = motionPreference.matches;
 
     const currentColors = new Float32Array(MAX_COLORS * 3);
     const targetColors = new Float32Array(MAX_COLORS * 3);
@@ -479,17 +479,36 @@ export default function ColorBends({
     };
 
     const onPointerMove = (event: PointerEvent) => {
+      const s = settingsRef.current;
+      if (!event.isPrimary || reduce || s.paused || (!s.mouseInfluence && !s.parallax)) return;
       const rect = container.getBoundingClientRect();
       const nx = ((event.clientX - rect.left) / (rect.width || 1)) * 2 - 1;
       const ny = -(((event.clientY - rect.top) / (rect.height || 1)) * 2 - 1);
       pointer.tx = clamp(nx, -1, 1);
       pointer.ty = clamp(ny, -1, 1);
-      if (!settingsRef.current.paused && !reduce) wake();
+      wake();
     };
 
     const onPointerLeave = () => {
       pointer.tx = 0;
       pointer.ty = 0;
+    };
+
+    const onPointerEnd = (event: PointerEvent) => {
+      if (event.isPrimary && (event.pointerType === 'touch' || event.type === 'pointercancel')) {
+        onPointerLeave();
+      }
+    };
+
+    const onMotionPreference = () => {
+      reduce = motionPreference.matches;
+      if (reduce) {
+        onPointerLeave();
+        pointer.x = 0;
+        pointer.y = 0;
+      }
+      last = 0;
+      wake();
     };
 
     const onVisibility = () => {
@@ -508,7 +527,11 @@ export default function ColorBends({
     });
     intersection.observe(container);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerup', onPointerEnd, { passive: true });
+    window.addEventListener('pointercancel', onPointerEnd, { passive: true });
+    window.addEventListener('blur', onPointerLeave);
     document.documentElement.addEventListener('pointerleave', onPointerLeave);
+    motionPreference.addEventListener('change', onMotionPreference);
     document.addEventListener('visibilitychange', onVisibility);
     resize();
 
@@ -538,6 +561,10 @@ export default function ColorBends({
       resizeObserver.disconnect();
       intersection.disconnect();
       window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerEnd);
+      window.removeEventListener('pointercancel', onPointerEnd);
+      window.removeEventListener('blur', onPointerLeave);
+      motionPreference.removeEventListener('change', onMotionPreference);
       document.documentElement.removeEventListener(
         'pointerleave',
         onPointerLeave
