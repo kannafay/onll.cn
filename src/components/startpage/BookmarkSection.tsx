@@ -47,6 +47,7 @@ import {
   PlusIcon,
   SlidersHorizontalIcon,
   Trash2Icon,
+  XIcon,
 } from "lucide-react"
 import { cn } from "cn"
 import SpotlightCard from "@/components/SpotlightCard"
@@ -596,7 +597,7 @@ function BookmarkCardFace({
               onClick={onDelete}
               className="bookmark-card-action bookmark-card-delete"
             >
-              <Trash2Icon aria-hidden="true" size={13} />
+              <XIcon aria-hidden="true" size={14} />
             </button>
           </SimpleTooltip>
         </div>

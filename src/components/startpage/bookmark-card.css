@@ -61,30 +61,49 @@
 }
 
 .bookmark-card-actions {
+  --action-gap: 2px;
+  --action-hit-inset: 1px;
   top: 3px;
   right: 4px;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 7px;
+  gap: var(--action-gap);
+  padding: var(--action-gap);
+  border: 1px solid var(--glass-card-border);
+  border-radius: 6px;
   color: var(--muted-foreground);
-  background: color-mix(in srgb, var(--foreground) 5%, transparent);
-  box-shadow: inset 0 0 0 1px var(--glass-card-border);
   transform: translateX(10px);
 }
 
 .bookmark-card-action {
+  position: relative;
+  isolation: isolate;
   display: grid;
   width: 24px;
   height: 24px;
+  /* The hit area extends into the gap. The painted face stays on the grid. */
+  margin: calc(0px - var(--action-hit-inset));
   place-items: center;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  background: transparent;
   cursor: pointer;
 }
 
-.bookmark-card-delete:focus-visible,
-.bookmark-card-delete:active {
+.bookmark-card-action::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: var(--action-hit-inset);
+  border-radius: inherit;
+  background-color: transparent;
+  pointer-events: none;
+}
+
+.bookmark-card-delete {
   color: var(--destructive);
+}
+
+.bookmark-card-action:focus-visible::before,
+.bookmark-card-action:active::before {
+  background-color: color-mix(in srgb, currentColor 16%, transparent);
 }
 
 .bookmark-card-tools button:focus-visible {
@@ -139,7 +158,6 @@
   .bookmark-card-actions {
     top: 4px;
     right: 6px;
-    padding: 3px;
   }
 }
 
@@ -148,12 +166,8 @@
     color: var(--foreground);
   }
 
-  .bookmark-card-action:hover {
-    background: color-mix(in srgb, currentColor 16%, transparent);
-  }
-
-  .bookmark-card-delete:hover {
-    color: var(--destructive);
+  .bookmark-card-action:hover::before {
+    background-color: color-mix(in srgb, currentColor 16%, transparent);
   }
 }
 
@@ -173,8 +187,8 @@
       opacity 180ms ease-out;
   }
 
-  .bookmark-card-action {
-    transition: color 140ms ease-out, background-color 140ms ease-out;
+  .bookmark-card-action::before {
+    transition: background-color 140ms ease-out;
   }
 }
 

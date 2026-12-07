@@ -30,6 +30,60 @@ async function center(target: Locator) {
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
 }
 
+test("compact edit controls show only the active button's fill and keep delete red", async ({ page }) => {
+  await start(page)
+  await toggle(page, false).click()
+  const card = github(page)
+  const tray = card.locator(".bookmark-card-actions")
+  const edit = tray.getByRole("button", { name: "编辑 GitHub" })
+  const remove = tray.getByRole("button", { name: "删除 GitHub" })
+  await page.mouse.move(1, 1)
+  const fill = (button: Locator) =>
+    button.evaluate((el) => getComputedStyle(el, "::before").backgroundColor)
+  const transparent = "rgba(0, 0, 0, 0)"
+  await expect(tray).toHaveCSS("background-color", transparent)
+  await expect(remove.locator("svg.lucide-x")).toHaveCount(1)
+  const colors = await remove.evaluate((el) => {
+    const probe = document.createElement("span")
+    probe.style.color = "var(--destructive)"
+    el.append(probe)
+    const expected = getComputedStyle(probe).color
+    probe.remove()
+    return [getComputedStyle(el).color, expected]
+  })
+  expect(colors[0]).toBe(colors[1])
+  await expect(edit).not.toHaveCSS("color", colors[0])
+  const geometry = await tray.evaluate((el) => {
+    const rect = el.getBoundingClientRect()
+    const stroke = parseFloat(getComputedStyle(el).borderTopWidth)
+    const [first, second] = Array.from(el.querySelectorAll("button"), (b) => {
+      const hit = b.getBoundingClientRect(), fill = getComputedStyle(b, "::before")
+      return { x: hit.x + parseFloat(fill.left), y: hit.y + parseFloat(fill.top),
+        w: parseFloat(fill.width), h: parseFloat(fill.height) }
+    })
+    return { size: [rect.width, rect.height], face: [first.w, first.h], gaps: [
+      first.x - rect.left - stroke, first.y - rect.top - stroke,
+      second.x - first.x - first.w, rect.right - stroke - second.x - second.w,
+      rect.bottom - stroke - first.y - first.h,
+    ] }
+  })
+  expect(geometry.size).toEqual([52, 28])
+  expect(geometry.face).toEqual([22, 22])
+  for (const space of geometry.gaps) expect(space).toBeCloseTo(2, 1)
+  expect(await fill(edit)).toBe(transparent)
+  expect(await fill(remove)).toBe(transparent)
+  await remove.hover()
+  await expect.poll(() => fill(remove)).not.toBe(transparent)
+  expect(await fill(edit)).toBe(transparent)
+  await page.mouse.move(1, 1)
+  await expect.poll(() => fill(remove)).toBe(transparent)
+  await remove.focus()
+  await page.keyboard.press("Shift+Tab")
+  await expect(edit).toBeFocused()
+  await expect.poll(() => fill(edit)).not.toBe(transparent)
+  expect(await fill(remove)).toBe(transparent)
+})
+
 for (const width of [320, 360, 390, 1366]) {
   test.describe(`viewport ${width}`, () => {
     test.use({
@@ -114,7 +168,7 @@ for (const width of [320, 360, 390, 1366]) {
         actionRects.push(r)
       }
       const [grip, e, d] = actionRects
-      expect(d.x - e.x - e.width).toBeGreaterThanOrEqual(1.5)
+      expect(d.x - e.x - e.width).toBeGreaterThanOrEqual(-0.01)
       expect(Math.abs(d.y - e.y)).toBeLessThan(1)
       expect(d.x + d.width).toBeGreaterThan(bounds.x + bounds.width - 16)
       expect(d.y - bounds.y).toBeLessThan(16)
