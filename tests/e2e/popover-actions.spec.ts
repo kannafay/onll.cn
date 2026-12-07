@@ -48,7 +48,7 @@ function iconStyle(icon: Locator) {
 }
 
 for (const mode of ["dark", "light"] as const) {
-  test(`popover actions share the dialog material in ${mode} mode`, async ({
+  test(`popover backup and reset actions retain their distinct roles in ${mode} mode`, async ({
     page,
   }) => {
     await openPage(page, mode)
@@ -68,8 +68,18 @@ for (const mode of ["dark", "light"] as const) {
     await expect(output).toHaveCSS("height", "32px")
     expect(await material(output)).toEqual(await material(input))
     const secondary = await material(output)
-    const danger = await material(reset)
-    expect(danger).not.toEqual(secondary)
+    await page.mouse.move(1, 1)
+    // The entry point opens a confirmation dialog. Its resting surface stays
+    // clear, including any outer frame that could otherwise paint a rim.
+    await expect(reset).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+    await expect(reset).toHaveCSS("background-image", "none")
+    await expect(reset).toHaveCSS("border-width", "0px")
+    await expect(reset).toHaveCSS("box-shadow", "none")
+    expect(
+      await reset.evaluate(
+        (el) => el.closest("[data-glass-action-frame]") === null
+      )
+    ).toBe(true)
     const resting = await iconStyle(close)
     const defaultColor = await reset.evaluate(
       (el) => getComputedStyle(el).color
@@ -82,15 +92,23 @@ for (const mode of ["dark", "light"] as const) {
     await input.focus()
     await page.keyboard.press("Tab")
     await expect(reset).toBeFocused()
-    await expect(reset.locator("..")).toHaveCSS("outline-style", "solid")
-    await expect(reset.locator("..")).toHaveCSS("outline-width", "2px")
+    // The original text button keeps the browser's native keyboard focus ring.
+    await expect(reset).not.toHaveCSS("outline-style", /^(none|hidden)$/)
+    await expect(reset).not.toHaveCSS("outline-width", "0px")
     await page.keyboard.press("Enter")
     const dialog = page.getByRole("dialog", { name: "确认恢复默认设置" })
     const confirm = dialog.getByRole("button", { name: "确认重置" })
     const cancel = dialog.getByRole("button", { name: "取消" })
     await expect(confirm).toBeVisible()
     await expect(confirm).toHaveCSS("height", "36px")
-    expect(await material(confirm)).toEqual(danger)
+    await expect(confirm.locator("..")).toHaveAttribute(
+      "data-glass-action-frame",
+      "destructive"
+    )
+    const danger = await material(confirm)
+    expect(danger[0]).not.toEqual(secondary[0])
+    expect(danger[3]).not.toBe("none")
+    expect(danger[4]).not.toEqual(secondary[4])
     expect(await material(cancel)).toEqual(secondary)
     const dialogClose = dialog.getByRole("button", { name: "关闭弹窗" })
     expect(await iconStyle(dialogClose)).toEqual(resting)

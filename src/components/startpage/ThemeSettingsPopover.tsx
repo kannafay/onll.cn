@@ -742,17 +742,17 @@ export function ThemeSettingsPopover({
             </div>
 
             <SimpleTooltip content="恢复默认书签与界面设置" side="top">
-              <GlassActionButton
-                themeMode={theme.mode}
-                spotlightColor={spotlightColor}
-                variant="destructive"
-                density="compact"
-                onAnchorClick={onRequestReset}
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.94 }}
+                transition={PILL_SPRING}
+                onClick={(e) => onRequestReset(e.currentTarget)}
                 aria-label="恢复默认书签与设置"
+                className="inline-flex h-7.5 items-center gap-1 rounded-full px-2.5 text-[11.5px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
               >
-                <RotateCcwIcon className="size-3.5" />
+                <RotateCcwIcon className="size-3" />
                 <span>重置</span>
-              </GlassActionButton>
+              </motion.button>
             </SimpleTooltip>
           </div>
         </LayoutGroup>
