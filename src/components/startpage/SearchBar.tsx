@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import {
   ArrowRightIcon,
@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 import { cn } from "cn"
 import SpotlightCard from "@/components/SpotlightCard"
+import { SearchHints } from "./SearchHints"
 import { EngineIcon } from "@/components/startpage/EngineIcon"
 import { MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
@@ -92,6 +93,7 @@ export function SearchBar({
   const [direction, setDirection] = useState<1 | -1>(1)
   const [nameWidth, setNameWidth] = useState<number | "auto">("auto")
   const [nameAnimReady, setNameAnimReady] = useState(false)
+  const hintId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const measureRef = useRef<HTMLSpanElement>(null)
   const nameWrapRef = useRef<HTMLDivElement>(null)
@@ -454,6 +456,7 @@ export function SearchBar({
             onBlur={() => setFocused(false)}
             onChange={(e) => handleChange(e.target.value)}
             aria-label={activeEngine.placeholder}
+            aria-describedby={focused ? hintId : undefined}
             autoComplete="off"
             spellCheck={false}
             className="relative z-10 h-full w-full min-w-0 bg-transparent px-1.5 text-sm text-foreground focus:outline-none sm:text-[15px]"
@@ -543,68 +546,13 @@ export function SearchBar({
         </motion.button>
       </SpotlightCard>
 
-      <div
-        data-intro="search-hints"
-        className="relative mt-2.5 hidden h-7 items-center justify-center sm:flex"
-      >
-        <AnimatePresence mode="wait" initial={false}>
-          {focused ? (
-            <motion.div
-              key="focused-hints"
-              initial={{ opacity: 0, y: -3 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -3 }}
-              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute inset-0 flex items-center justify-center gap-2 text-[11px] text-foreground/75"
-            >
-              <span className="inline-flex items-center gap-1">
-                <kbd className="rounded-sm bg-foreground/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground/90">
-                  Shift + Tab
-                </kbd>
-                聚焦引擎按钮
-              </span>
-              <span className="opacity-35" aria-hidden="true">
-                ·
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <kbd className="rounded-sm bg-foreground/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground/90">
-                  Enter
-                </kbd>
-                {query.trim() ? (isDirectUrl ? "访问网址" : "搜索") : "打开命令面板"}
-              </span>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="idle-hints"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              className="absolute inset-0 flex items-center justify-center gap-2 text-[11px] text-muted-foreground/80"
-            >
-              <span>按</span>
-              <kbd className="rounded-sm bg-foreground/8 px-1.5 py-0.5 text-[10px] font-medium text-foreground/80">
-                /
-              </kbd>
-              <span>搜索</span>
-              <span className="opacity-35" aria-hidden="true">
-                ·
-              </span>
-              <button
-                type="button"
-                data-morph-transparent="true"
-                onClick={(e) => onOpenCommand(e.currentTarget)}
-                className="inline-flex items-center gap-1 rounded-md border border-transparent px-1.5 py-0.5 text-[11px] transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-              >
-                <kbd className="rounded-sm bg-foreground/8 px-1.5 py-0.5 text-[10px] font-medium text-foreground/80">
-                  Ctrl K
-                </kbd>
-                <span>命令面板</span>
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+      <SearchHints
+        focused={focused}
+        hasQuery={Boolean(query.trim())}
+        directUrl={isDirectUrl}
+        descriptionId={hintId}
+        onOpenCommand={onOpenCommand}
+      />
     </form>
   )
 }

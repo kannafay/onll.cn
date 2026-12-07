@@ -1,3 +1,4 @@
+import { ToolbarSpotlight } from "@/components/startpage/ThemeControlSpotlight"
 import { GlassActionButton, GlassCloseButton } from "@/components/ui/glass-action-button"
 import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
@@ -725,6 +726,7 @@ export function ThemeModePopover({
           aria-label="切换外观模式"
           className="glass-pill group relative inline-flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
+          <ToolbarSpotlight theme={resolvedMode} color={spotlightColor} />
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.span
               key={preference}

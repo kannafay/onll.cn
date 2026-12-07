@@ -1,0 +1,30 @@
+[data-hint-line] {
+  transition: transform 310ms cubic-bezier(0.22, 0.78, 0.32, 1), opacity 250ms ease-out;
+}
+
+/* Use the playback switch's spring, with the browser reversing the active
+   transition directly if the focus or query changes in mid-flight. */
+@supports (transition-timing-function: linear(0, 1)) {
+  [data-hint-line] {
+    transition: transform var(--search-hint-spring), opacity var(--search-hint-spring);
+  }
+}
+
+[data-hint-line="above"],
+[data-hint-line="below"] {
+  opacity: 0;
+}
+
+[data-hint-line="above"] {
+  transform: translateY(-100%);
+}
+
+[data-hint-line="below"] {
+  transform: translateY(100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-hint-line] {
+    transition: none;
+  }
+}

@@ -27,7 +27,7 @@ import SpotlightCard from "@/components/SpotlightCard"
 import { CustomBackgroundControls } from "@/components/startpage/CustomBackgroundControls"
 import { ThemeSelectionRing, ThemeSelectionCheck } from "./ThemeSelectionRing"
 import { PILL_SPRING } from "./theme-control-motion"
-import { ThemeControlSpotlight } from "@/components/startpage/ThemeControlSpotlight"
+import { ThemeControlSpotlight, ToolbarSpotlight } from "@/components/startpage/ThemeControlSpotlight"
 import { BackgroundStylePicker } from "@/components/startpage/BackgroundStylePicker"
 import { MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
@@ -280,6 +280,7 @@ export function ThemeSettingsPopover({
           aria-label="背景主题与备份设置"
           className="glass-pill group inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
+          <ToolbarSpotlight theme={theme.mode} color={spotlightColor} />
           <PaletteIcon className="size-4 transition-transform duration-150 group-active:scale-90" />
         </button>
       </SimpleTooltip>

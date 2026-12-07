@@ -1,0 +1,58 @@
+.startpage-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  flex: none;
+  margin-left: calc(-1 * env(safe-area-inset-left, 0px));
+  margin-right: calc(-1 * env(safe-area-inset-right, 0px));
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+  pointer-events: none;
+}
+
+.startpage-toolbar button {
+  pointer-events: auto;
+}
+
+/* Reserve space when a content control is scrolled into view. Applying
+   scroll-padding to the whole scroller would also push its pinned buttons. */
+.startpage-content main :where(button, a, input, [tabindex]) {
+  scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 4.5rem);
+}
+
+/* Mask the filters themselves. A faded or masked parent would isolate the
+   filters from the actual page moving behind the toolbar. */
+.startpage-toolbar-glass {
+  position: absolute;
+  inset: 0 0 -2rem;
+  --toolbar-scroll: 0;
+}
+
+.startpage-toolbar-glass > i,
+.startpage-toolbar-glass::after {
+  position: absolute;
+  inset: 0;
+}
+
+.startpage-toolbar-glass > i {
+  -webkit-backdrop-filter: blur(calc(var(--radius) * var(--toolbar-scroll)));
+  backdrop-filter: blur(calc(var(--radius) * var(--toolbar-scroll)));
+  -webkit-mask-image: linear-gradient(to bottom, #000 var(--solid), transparent var(--end));
+  mask-image: linear-gradient(to bottom, #000 var(--solid), transparent var(--end));
+}
+
+.startpage-toolbar-glass > :nth-child(1) { --radius: 3px; --solid: 58%; --end: 100%; }
+.startpage-toolbar-glass > :nth-child(2) { --radius: 8px; --solid: 38%; --end: 86%; }
+.startpage-toolbar-glass > :nth-child(3) { --radius: 16px; --solid: 16%; --end: 69%; }
+
+.startpage-toolbar-glass::after {
+  content: "";
+  opacity: var(--toolbar-scroll);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--background) 37%, transparent), transparent 97%);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .startpage-toolbar-glass > i { display: none; }
+  .startpage-toolbar-glass::after {
+    background: linear-gradient(to bottom, var(--background) 52%, transparent);
+  }
+}

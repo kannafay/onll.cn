@@ -97,14 +97,15 @@ const MATERIAL_SURFACE = {
   panel: 'var(--glass-panel-tint)',
 };
 
-const SpotlightCard = ({
-  ref,
-  children,
-  material = 'inset',
+
+type SpotlightLighting = Pick<SpotlightCardProps,
+  'enabled' | 'motionContainer' | 'spotlightColor' | 'intensity' | 'spotlightSize' |
+  'softness' | 'shape' | 'borderGlow' | 'proximity' | 'smoothing' | 'ambient' | 'flare' | 'grain' | 'theme'
+>;
+
+const useSpotlight = ({
   enabled = true,
   motionContainer,
-  className = '',
-  style,
   spotlightColor,
   intensity = 0.15,
   spotlightSize = 240,
@@ -117,8 +118,7 @@ const SpotlightCard = ({
   flare = true,
   grain = 0,
   theme = 'dark',
-  ...rest
-}: SpotlightCardProps) => {
+}: SpotlightLighting) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const lightRef = useRef<HTMLSpanElement>(null);
   const grainRef = useRef<HTMLSpanElement>(null);
@@ -151,8 +151,8 @@ const SpotlightCard = ({
   });
 
   useEffect(() => {
-    const root = rootRef.current;
     const light = lightRef.current;
+    const root = rootRef.current ?? light?.parentElement;
     const edge = edgeRef.current;
     const noise = grainRef.current;
     if (!enabled || !root || !light || !edge) return undefined;
@@ -268,6 +268,7 @@ const SpotlightCard = ({
           target = 0.6;
         }
       }
+      if (target === 0 && state.presence === 0 && !state.pressed) return;
       if (state.presence < 0.02 && target > 0 && !s.ambient) {
         state.x = tx;
         state.y = ty;
@@ -385,6 +386,67 @@ const SpotlightCard = ({
     };
   }, [enabled, motionContainer]);
 
+  const fill = (
+    <>
+      <span
+        ref={lightRef}
+        data-spotlight-layer="fill"
+        className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit] opacity-0"
+        aria-hidden="true"
+      />
+      {settings.grain > 0 && (
+        <span
+          ref={grainRef}
+          className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit] bg-[length:160px_160px] opacity-0 mix-blend-overlay"
+          style={{ backgroundImage: NOISE }}
+          aria-hidden="true"
+        />
+      )}
+    </>
+  );
+  const edge = (
+    <span
+      ref={edgeRef}
+      data-spotlight-layer="edge"
+      className="pointer-events-none absolute inset-0 z-[1] rounded-[inherit] p-px opacity-0 [-webkit-mask:linear-gradient(#000_0_0)_content-box,linear-gradient(#000_0_0)] [-webkit-mask-composite:xor] [mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)]"
+      aria-hidden="true"
+    />
+  );
+  return { rootRef, fill, edge };
+};
+
+/** Paint just the shared pointer light on a native button that owns its glass. */
+export function SpotlightHighlight(props: SpotlightLighting) {
+  const { fill, edge } = useSpotlight(props);
+  return <>{fill}{edge}</>;
+}
+
+const SpotlightCard = ({
+  ref,
+  children,
+  material = 'inset',
+  enabled,
+  motionContainer,
+  className = '',
+  style,
+  spotlightColor,
+  intensity,
+  spotlightSize,
+  softness,
+  shape,
+  borderGlow,
+  proximity,
+  smoothing,
+  ambient,
+  flare,
+  grain,
+  theme,
+  ...rest
+}: SpotlightCardProps) => {
+  const { rootRef, fill, edge } = useSpotlight({
+    enabled, motionContainer, spotlightColor, intensity, spotlightSize, softness,
+    shape, borderGlow, proximity, smoothing, ambient, flare, grain, theme
+  });
   const forwardedRef = useRef(ref);
   useInsertionEffect(() => {
     forwardedRef.current = ref;
@@ -398,7 +460,7 @@ const SpotlightCard = ({
     } else if (target && typeof target === 'object') {
       target.current = node;
     }
-  }, []);
+  }, [rootRef]);
 
   return (
     <div
@@ -423,20 +485,7 @@ const SpotlightCard = ({
         } as React.CSSProperties
       }
     >
-      <span
-        ref={lightRef}
-        data-spotlight-layer="fill"
-        className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit] opacity-0"
-        aria-hidden="true"
-      />
-      {settings.grain > 0 && (
-        <span
-          ref={grainRef}
-          className="pointer-events-none absolute inset-0 -z-10 rounded-[inherit] bg-[length:160px_160px] opacity-0 mix-blend-overlay"
-          style={{ backgroundImage: NOISE }}
-          aria-hidden="true"
-        />
-      )}
+      {fill}
       {children}
       <span
         className="pointer-events-none absolute inset-0 z-[1] rounded-[inherit] border [border-color:var(--spotlight-card-border)]"
@@ -446,12 +495,7 @@ const SpotlightCard = ({
         className="pointer-events-none absolute inset-0 z-[1] rounded-[inherit] p-px [-webkit-mask:linear-gradient(#000_0_0)_content-box,linear-gradient(#000_0_0)] [-webkit-mask-composite:xor] [background:var(--spotlight-card-rim,none)] [mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)]"
         aria-hidden="true"
       />
-      <span
-        ref={edgeRef}
-        data-spotlight-layer="edge"
-        className="pointer-events-none absolute inset-0 z-[1] rounded-[inherit] p-px opacity-0 [-webkit-mask:linear-gradient(#000_0_0)_content-box,linear-gradient(#000_0_0)] [-webkit-mask-composite:xor] [mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)]"
-        aria-hidden="true"
-      />
+      {edge}
     </div>
   );
 };

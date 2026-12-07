@@ -1,10 +1,34 @@
 import type { CSSProperties, ReactNode, RefObject } from "react"
 import { motion } from "motion/react"
-import SpotlightCard from "@/components/SpotlightCard"
+import SpotlightCard, { SpotlightHighlight } from "@/components/SpotlightCard"
 import type { ThemeMode } from "@/types/startpage"
 import { PILL_SPRING } from "./theme-control-motion"
 
 const PressableSpotlight = motion.create(SpotlightCard)
+
+const lightForTheme = (theme: ThemeMode) => ({
+  intensity: theme === "dark" ? 0.13 : 0.36,
+  borderGlow: theme === "dark" ? 0.52 : 0.65,
+  spotlightSize: 200,
+  softness: 0.85,
+  proximity: 44,
+})
+
+export function ToolbarSpotlight({
+  theme,
+  color,
+}: {
+  theme: ThemeMode
+  color: string
+}) {
+  return (
+    <SpotlightHighlight
+      theme={theme}
+      spotlightColor={color}
+      {...lightForTheme(theme)}
+    />
+  )
+}
 
 const surface = {
   "--spotlight-card-surface": "var(--glass-bg)",
@@ -45,11 +69,7 @@ export function ThemeControlSpotlight({
       enabled={enabled}
       motionContainer={motionContainer}
       spotlightColor={color}
-      intensity={theme === "dark" ? 0.13 : 0.36}
-      borderGlow={theme === "dark" ? 0.52 : 0.65}
-      spotlightSize={200}
-      softness={0.85}
-      proximity={44}
+      {...lightForTheme(theme)}
       className={className}
       style={selected ? selectedSurface : surface}
     >

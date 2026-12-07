@@ -1,3 +1,4 @@
+import { ToolbarSpotlight } from "@/components/startpage/ThemeControlSpotlight"
 import { GlassActionButton, GlassCloseButton, GlassIconButton } from "@/components/ui/glass-action-button"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
@@ -1014,7 +1015,7 @@ export function WeatherPill({
             <span className="font-semibold tabular-nums">
               {snapshot.temperature}°C
             </span>
-            <span className="hidden text-muted-foreground sm:inline">
+            <span className="toolbar-secondary-label hidden text-muted-foreground sm:inline">
               {weatherMeta.label}
             </span>
           </motion.span>
@@ -1036,8 +1037,9 @@ export function WeatherPill({
         data-morph-trigger
         aria-expanded={expanded}
         aria-label={`查看 ${city.name} 天气详情`}
-        className="glass-pill inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        className="glass-pill inline-flex h-9 shrink-0 items-center rounded-full px-3.5 text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
+        <ToolbarSpotlight theme={themeMode} color={spotlightColor} />
         {pillLabel}
       </motion.button>
 
@@ -1114,7 +1116,7 @@ export function WeatherPill({
                           </button>
                         </SimpleTooltip>
 
-                        <div className="flex items-center gap-0.5">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           <SimpleTooltip content="定位当前位置" side="top">
                             <GlassIconButton
                               onClick={handleLocate}
@@ -1145,7 +1147,6 @@ export function WeatherPill({
                             <GlassCloseButton
                               onClick={closeCard}
                               aria-label="收起天气卡片"
-                              className="ml-0.5"
                             />
                           </SimpleTooltip>
                         </div>
@@ -1429,7 +1430,7 @@ export function WeatherPill({
                           <ChevronLeftIcon className="size-3.5" />
                           <span>返回天气</span>
                         </GlassActionButton>
-                        <div className="flex items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-1.5">
                           <GlassActionButton
                             themeMode={themeMode}
                             spotlightColor={spotlightColor}
@@ -1451,7 +1452,6 @@ export function WeatherPill({
                             <GlassCloseButton
                               onClick={closeCard}
                               aria-label="收起天气卡片"
-                              className="ml-0.5"
                             />
                           </SimpleTooltip>
                         </div>

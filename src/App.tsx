@@ -1,10 +1,11 @@
+import { ToolbarSpotlight } from "@/components/startpage/ThemeControlSpotlight"
 import { PageBackground } from "@/components/startpage/PageBackground"
 import { GlassActionButton } from "@/components/ui/glass-action-button"
 import { animateOpeningIntro, completeOpeningIntro } from "@/lib/openingIntro"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { AnimatePresence, MotionConfig, motion } from "motion/react"
-import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
+import { StartpageScrollLayout } from "@/components/startpage/StartpageScrollLayout"
 import {
   CommandIcon,
   DownloadIcon,
@@ -73,29 +74,6 @@ import type {
   WeatherCity,
   WeatherSnapshot,
 } from "@/types/startpage"
-
-const SCROLLBAR_OPTIONS = {
-  overflow: { x: "hidden" as const, y: "scroll" as const },
-  scrollbars: {
-    theme: "os-theme-onll",
-    autoHide: "scroll" as const,
-    autoHideDelay: 650,
-    clickScroll: true,
-  },
-}
-
-const SCROLLBAR_EVENTS = {
-  updated(instance: {
-    elements: () => { viewport: HTMLElement }
-    state: () => { hasOverflow: { x: boolean; y: boolean } }
-  }) {
-    const { viewport } = instance.elements()
-    const { hasOverflow } = instance.state()
-    if (!hasOverflow.y && viewport.scrollTop !== 0) {
-      viewport.scrollTop = 0
-    }
-  },
-}
 
 let hasSyncedPresetCatalog = false
 
@@ -1273,116 +1251,113 @@ export function App() {
             />
           </div>
 
-          <OverlayScrollbarsComponent
-            options={SCROLLBAR_OPTIONS}
-            events={SCROLLBAR_EVENTS}
-            className="relative z-10 h-svh w-full"
-          >
-            <div className="startpage-content flex min-h-svh flex-col overflow-x-clip">
-              <nav
-                aria-label="顶部工具栏"
-                className="relative z-30 mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-5 pt-4 sm:px-6 sm:pt-5"
-              >
-          <WeatherPill
-            city={weatherCity}
-            snapshot={weatherCache}
-            themeMode={theme.mode}
-            spotlightColor={activePreset.spotlight}
-            onChangeCity={setWeatherCity}
-            onUpdateSnapshot={setWeatherCache}
-          />
+          <StartpageScrollLayout
+            toolbar={
+              <>
+                <WeatherPill
+                  city={weatherCity}
+                  snapshot={weatherCache}
+                  themeMode={theme.mode}
+                  spotlightColor={activePreset.spotlight}
+                  onChangeCity={setWeatherCity}
+                  onUpdateSnapshot={setWeatherCache}
+                />
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <button
-              ref={commandBtnRef}
-              data-intro="nav"
-              data-morph-trigger
-              type="button"
-              onClick={(e) => commandPaletteRef.current?.open(e.currentTarget)}
-              aria-label="打开命令面板"
-              className="glass-pill group inline-flex size-9 items-center justify-center gap-2 rounded-full text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:w-auto sm:px-3"
-            >
-              <CommandIcon className="size-4 transition-transform duration-150 group-active:scale-90 sm:size-3.5" />
-              <span className="hidden sm:inline">命令面板</span>
-              <kbd className="hidden rounded-sm bg-foreground/8 px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline">
-                Ctrl K
-              </kbd>
-            </button>
-
-            <button
-              ref={notesBtnRef}
-              data-intro="nav"
-              data-morph-trigger
-              type="button"
-              onClick={(e) => {
-                setNotesAnchor(e.currentTarget)
-                setNotesOpen(true)
-              }}
-              aria-label="打开便签待办"
-              className="glass-pill group relative inline-flex size-9 items-center justify-center gap-2 rounded-full text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:w-auto sm:px-3"
-            >
-              <NotebookPenIcon className="size-4 transition-transform duration-150 group-active:scale-90 sm:size-3.5" />
-              <span className="hidden sm:inline">便签待办</span>
-              <AnimatePresence initial={false}>
-                {pendingTodoCount > 0 && (
-                  <motion.span
-                    key="todo-badge"
-                    data-morph-floating-badge
-                    initial={{ opacity: 0, scale: 0.5 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.5 }}
-                    transition={{
-                      type: "spring",
-                      stiffness: 460,
-                      damping: 30,
-                    }}
-                    className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center overflow-hidden rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums shadow-xs sm:static sm:shadow-none"
+                <div className="flex items-center gap-1.5 sm:gap-2">
+                  <button
+                    ref={commandBtnRef}
+                    data-intro="nav"
+                    data-morph-trigger
+                    type="button"
+                    onClick={(e) => commandPaletteRef.current?.open(e.currentTarget)}
+                    aria-label="打开命令面板"
+                    className="glass-pill group inline-flex size-9 items-center justify-center gap-2 rounded-full text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:w-auto sm:px-3"
                   >
-                    <AnimatePresence mode="popLayout" initial={false}>
-                      <motion.span
-                        key={pendingTodoCount}
-                        initial={{ y: 8, opacity: 0 }}
-                        animate={{ y: 0, opacity: 1 }}
-                        exit={{ y: -8, opacity: 0 }}
-                        transition={{
-                          type: "spring",
-                          stiffness: 480,
-                          damping: 32,
-                        }}
-                      >
-                        {pendingTodoCount}
-                      </motion.span>
+                    <ToolbarSpotlight theme={theme.mode} color={activePreset.spotlight} />
+                    <CommandIcon className="size-4 transition-transform duration-150 group-active:scale-90 sm:size-3.5" />
+                    <span className="hidden sm:inline">命令面板</span>
+                    <kbd className="toolbar-secondary-label hidden rounded-sm bg-foreground/8 px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline">
+                      Ctrl K
+                    </kbd>
+                  </button>
+
+                  <button
+                    ref={notesBtnRef}
+                    data-intro="nav"
+                    data-morph-trigger
+                    type="button"
+                    onClick={(e) => {
+                      setNotesAnchor(e.currentTarget)
+                      setNotesOpen(true)
+                    }}
+                    aria-label="打开便签待办"
+                    className="glass-pill group relative inline-flex size-9 items-center justify-center gap-2 rounded-full text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:w-auto sm:px-3"
+                  >
+                    <ToolbarSpotlight theme={theme.mode} color={activePreset.spotlight} />
+                    <NotebookPenIcon className="size-4 transition-transform duration-150 group-active:scale-90 sm:size-3.5" />
+                    <span className="hidden sm:inline">便签待办</span>
+                    <AnimatePresence initial={false}>
+                      {pendingTodoCount > 0 && (
+                        <motion.span
+                          key="todo-badge"
+                          data-morph-floating-badge
+                          initial={{ opacity: 0, scale: 0.5 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.5 }}
+                          transition={{
+                            type: "spring",
+                            stiffness: 460,
+                            damping: 30,
+                          }}
+                          className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center overflow-hidden rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums shadow-xs sm:static sm:shadow-none"
+                        >
+                          <AnimatePresence mode="popLayout" initial={false}>
+                            <motion.span
+                              key={pendingTodoCount}
+                              initial={{ y: 8, opacity: 0 }}
+                              animate={{ y: 0, opacity: 1 }}
+                              exit={{ y: -8, opacity: 0 }}
+                              transition={{
+                                type: "spring",
+                                stiffness: 480,
+                                damping: 32,
+                              }}
+                            >
+                              {pendingTodoCount}
+                            </motion.span>
+                          </AnimatePresence>
+                        </motion.span>
+                      )}
                     </AnimatePresence>
-                  </motion.span>
-                )}
-              </AnimatePresence>
-            </button>
+                  </button>
 
-            <ThemeModePopover
-              theme={theme}
-              resolvedMode={theme.mode}
-              systemDark={systemDark}
-              spotlightColor={activePreset.spotlight}
-              onChangeTheme={handleChangeTheme}
-            />
+                  <ThemeModePopover
+                    theme={theme}
+                    resolvedMode={theme.mode}
+                    systemDark={systemDark}
+                    spotlightColor={activePreset.spotlight}
+                    onChangeTheme={handleChangeTheme}
+                  />
 
-            <ThemeSettingsPopover
-              theme={theme}
-              spotlightColor={activePreset.spotlight}
-              customBgImage={customBgImage}
-              customBgUploading={customBgUploading}
-              onChangeTheme={handleChangeTheme}
-              onUploadCustomBg={handleUploadCustomBg}
-              onRemoveCustomBg={handleRemoveCustomBg}
-              onExport={handleExport}
-              onImport={handleImport}
-              onRequestReset={(anchor) => {
-                setResetConfirmAnchor(anchor ?? null)
-                setResetConfirmOpen(true)
-              }}
-            />
-          </div>
-          </nav>
+                  <ThemeSettingsPopover
+                    theme={theme}
+                    spotlightColor={activePreset.spotlight}
+                    customBgImage={customBgImage}
+                    customBgUploading={customBgUploading}
+                    onChangeTheme={handleChangeTheme}
+                    onUploadCustomBg={handleUploadCustomBg}
+                    onRemoveCustomBg={handleRemoveCustomBg}
+                    onExport={handleExport}
+                    onImport={handleImport}
+                    onRequestReset={(anchor) => {
+                      setResetConfirmAnchor(anchor ?? null)
+                      setResetConfirmOpen(true)
+                    }}
+                  />
+                </div>
+              </>
+            }
+          >
 
           <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-7 px-5 pt-[clamp(76px,11vh,118px)] pb-8 sm:gap-11 sm:px-6 sm:pt-[clamp(96px,14vh,176px)] sm:pb-10">
             <div className="flex flex-col items-center gap-5 sm:gap-6">
@@ -1454,8 +1429,7 @@ export function App() {
               <span>渝公网安备50010202001266号</span>
             </a>
           </footer>
-            </div>
-          </OverlayScrollbarsComponent>
+          </StartpageScrollLayout>
 
         <BookmarkDialog
           open={bookmarkDialogOpen}

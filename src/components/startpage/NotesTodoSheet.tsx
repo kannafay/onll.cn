@@ -1495,7 +1495,7 @@ export function NotesTodoSheet({
                               type="button"
                               onClick={() => handleDeleteNote(currentNote.id)}
                               aria-label="删除便签"
-                              className="ml-1 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"
+                              className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"
                             >
                               <Trash2Icon className="size-3.5" />
                             </button>

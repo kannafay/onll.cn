@@ -267,7 +267,7 @@
 
 /* Keep the wallpaper edge to edge and interactive controls inside the safe area. */
 .startpage-content {
-  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+  padding: 0 env(safe-area-inset-right, 0px)
     env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
 }
 
@@ -330,12 +330,30 @@
 
 .glass-pill {
   position: relative;
+  isolation: isolate;
   box-shadow: 0 8px 22px -12px rgba(0, 0, 0, 0.32);
   border: 1px solid var(--glass-border-outer);
   transition:
+    color 180ms ease,
     background-color 180ms ease,
     border-color 180ms ease,
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.glass-pill > [data-spotlight-layer="edge"] {
+  inset: -1px;
+}
+
+.toolbar-secondary-label {
+  transition: color 180ms ease;
+}
+
+.glass-pill:focus-visible {
+  color: var(--foreground);
+}
+
+.glass-pill:focus-visible .toolbar-secondary-label {
+  color: var(--foreground);
 }
 
 .glass-pill::after {
@@ -362,6 +380,16 @@
 @media (hover: hover) {
   .glass-pill:hover {
     background-color: var(--glass-hover-tint);
+  }
+  .glass-pill:hover .toolbar-secondary-label {
+    color: var(--foreground);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-pill,
+  .toolbar-secondary-label {
+    transition-duration: 0s;
   }
 }
 

@@ -9,11 +9,18 @@ const tile = (page: Page, id: string) =>
 // Allow software WebKit to start alongside Chromium on a busy worker.
 test.describe.configure({ timeout: 75_000 })
 
-async function settle(page: Page) {
-  // Commit layout projection, then skip the settled portion of the spring.
-  await page.clock.runFor(48)
-  await page.clock.fastForward(1000)
-  await page.clock.runFor(48)
+async function settle(page: Page, outline: Locator, target: Locator) {
+  await expect(target).toHaveAttribute("aria-pressed", "true")
+  // Layout projection needs real animation frames. Verify it remains docked
+  // across two samples, so a spring just crossing its endpoint cannot pass.
+  let wasDocked = false
+  for (let elapsed = 0; elapsed < 1024; elapsed += 64) {
+    await page.clock.runFor(64)
+    const docked = distance(await rect(outline), await rect(target)) < 0.5
+    if (wasDocked && docked) return
+    wasDocked = docked
+  }
+  throw new Error("Selection did not settle at its target within one second")
 }
 
 async function open(
@@ -41,7 +48,7 @@ async function open(
   await page.getByRole("button", { name: "背景主题与备份设置" }).click()
   await expect(ring(page)).toBeVisible()
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000))
-  await settle(page)
+  await page.clock.runFor(720)
 }
 
 async function rect(target: Locator): Promise<Rect> {
@@ -277,7 +284,7 @@ test("同页斜向移动的选框途中可反向，四边完整且不跳回起�
     JSON.stringify({ before, after })
   ).toBeLessThan(Math.min(distance(before, start), distance(before, end)) * 0.5)
   await intermediate(outline, mid, start, ["x", "y"])
-  await settle(page)
+  await settle(page, outline, first)
   await expectDock(outline, first)
   await expectUnclipped(outline)
 })
@@ -290,7 +297,7 @@ test("方形预览与自定义长行之间双向改变宽高，跨轮播下沿�
     custom = tile(page, "custom-image"),
     card = tile(page, "gradient-ascii")
   await press(card)
-  await settle(page)
+  await settle(page, outline, card)
   await expectRoundedDock(card)
   const gallery = await rect(page.getByRole("toolbar", { name: "背景风格" }))
   for (const [from, to] of [
@@ -310,7 +317,7 @@ test("方形预览与自定义长行之间双向改变宽高，跨轮播下沿�
     expect(mid.y + mid.height).toBeGreaterThan(gallery.y + gallery.height + 2)
     await expectUnclipped(outline)
     await expectPaintedEdges(outline, mid)
-    await settle(page)
+    await settle(page, outline, to)
     await expectDock(outline, to)
     await expectRoundedDock(to)
     await expectUnclipped(outline)
@@ -361,7 +368,7 @@ test("色彩与背景各自移动自己的选框", async ({ page }) => {
   await press(ocean)
   await intermediate(color, start, end, ["x"])
   await expectDock(background, first)
-  await settle(page)
+  await settle(page, color, ocean)
   await expectDock(color, ocean)
   await press(last)
   await intermediate(background, await rect(first), await rect(last), [
