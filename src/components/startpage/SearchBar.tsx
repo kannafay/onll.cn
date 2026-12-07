@@ -169,7 +169,8 @@ export function SearchBar({
     event.preventDefault()
     const trimmed = query.trim()
     if (!trimmed) {
-      onOpenCommand()
+      const submitter = (event.nativeEvent as SubmitEvent).submitter
+      onOpenCommand(submitter instanceof HTMLElement ? submitter : inputRef.current)
       return
     }
     const targetUrl = looksLikeUrl(trimmed)

@@ -427,6 +427,11 @@ html.theme-switching *::after {
   --os-handle-bg-active: rgba(255, 255, 255, 0.5);
 }
 
+/* Keep the overlay rail clear of option hover surfaces and the selection mark. */
+.group-select-scroll:has(> .os-scrollbar-vertical.os-scrollbar-visible:not(.os-scrollbar-unusable)) .group-select-options {
+  padding-inline-end: 16px;
+}
+
 [data-sonner-toast] [data-close-button].cn-toast-close {
   position: static !important;
   inset: auto !important;

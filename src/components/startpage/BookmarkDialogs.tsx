@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { AnimatePresence, LayoutGroup, motion } from "motion/react"
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
 import {
   AlignLeftIcon,
@@ -43,6 +43,7 @@ import {
   normalizeUrl,
 } from "@/lib/url"
 import type { BookmarkGroup, BookmarkItem, ThemeMode } from "@/types/startpage"
+import "./bookmark-icon-panels.css"
 
 function isValidBookmarkUrl(raw: string): boolean {
   const normalized = normalizeUrl(raw)
@@ -71,13 +72,6 @@ const PICKER_SPRING = {
   stiffness: 460,
   damping: 32,
   mass: 0.72,
-} as const
-
-const PANEL_HEIGHT_TRANSITION = {
-  type: "spring",
-  stiffness: 360,
-  damping: 29,
-  mass: 0.78,
 } as const
 
 const SELECT_SCROLLBAR_OPTIONS = {
@@ -248,8 +242,70 @@ function GroupSelectField({
   onChange: (nextId: string) => void
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const reduceMotion = useReducedMotion()
+  const [highlight, setHighlight] = useState(-1)
   const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const selected = groups.find((g) => g.id === value) ?? groups[0] ?? null
+  const openMenu = () => {
+    triggerRef.current?.focus({ preventScroll: true })
+    setHighlight(groups.findIndex((group) => group.id === selected?.id))
+    setMenuOpen(true)
+  }
+  const choose = (group: BookmarkGroup) => {
+    onChange(group.id)
+    setMenuOpen(false)
+    triggerRef.current?.focus({ preventScroll: true })
+  }
+
+  useLayoutEffect(() => {
+    const host = containerRef.current
+    if (!menuOpen || !host) return
+    const dialog = host.closest('[role="dialog"]')
+    const viewport = window.visualViewport
+    const place = () => {
+      const field = host.getBoundingClientRect()
+      const frame = dialog?.getBoundingClientRect()
+      const top = viewport?.offsetTop ?? 0
+      const bottom = top + (viewport?.height ?? window.innerHeight)
+      const below = Math.min(bottom, frame?.bottom ?? bottom) - field.bottom
+      const above = field.top - Math.max(top, frame?.top ?? top)
+      const items = host.querySelector<HTMLElement>(".group-select-options")
+      const desired = Math.min(items?.offsetHeight ?? 240, 240) + 16
+      const upward = below < desired && above > below
+      host.dataset.side = upward ? "above" : "below"
+      // Leave space for the trigger gap and the dialog's rounded edge.
+      host.style.setProperty(
+        "--group-menu-space",
+        `${Math.max(0, (upward ? above : below) - 16)}px`
+      )
+    }
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Element && event.target.contains(host)) place()
+    }
+    place()
+    dialog?.addEventListener("scroll", onScroll, true)
+    window.addEventListener("resize", place)
+    viewport?.addEventListener("resize", place)
+    return () => {
+      dialog?.removeEventListener("scroll", onScroll, true)
+      window.removeEventListener("resize", place)
+      viewport?.removeEventListener("resize", place)
+    }
+  }, [menuOpen])
+
+  useLayoutEffect(() => {
+    if (!menuOpen || highlight < 0) return
+    const option = containerRef.current?.querySelector<HTMLElement>(
+      `[data-option-index="${highlight}"]`
+    )
+    const viewport = option?.closest<HTMLElement>("[data-overlayscrollbars-viewport]")
+    if (!option || !viewport) return
+    const row = option.getBoundingClientRect()
+    const view = viewport.getBoundingClientRect()
+    if (row.bottom > view.bottom) viewport.scrollTop += row.bottom - view.bottom + 6
+    else if (row.top < view.top) viewport.scrollTop -= view.top - row.top + 6
+  }, [highlight, menuOpen])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -259,7 +315,7 @@ function GroupSelectField({
       }
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.isComposing) {
         event.preventDefault()
         event.stopPropagation()
         setMenuOpen(false)
@@ -274,7 +330,7 @@ function GroupSelectField({
   }, [menuOpen])
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="group/group-select relative">
       <GlassFieldCard
         themeMode={themeMode}
         spotlightColor={spotlightColor}
@@ -282,12 +338,37 @@ function GroupSelectField({
         className="px-0"
       >
         <button
+          ref={triggerRef}
           type="button"
           role="combobox"
+          aria-labelledby="bm-group-label bm-group-value"
+          aria-controls={menuOpen ? "bm-group-list" : undefined}
+          aria-activedescendant={
+            menuOpen && highlight >= 0 ? `bm-group-option-${highlight}` : undefined
+          }
           aria-expanded={menuOpen}
           aria-haspopup="listbox"
-          onClick={() => setMenuOpen((prev) => !prev)}
-          className="flex size-full items-center justify-between gap-2 rounded-lg px-3 text-[13.5px] text-foreground focus-visible:outline-none"
+          onClick={() => menuOpen ? setMenuOpen(false) : openMenu()}
+          onKeyDown={(event) => {
+            if (event.key === "Tab") {
+              setMenuOpen(false)
+              return
+            }
+            if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+              event.preventDefault()
+              if (!menuOpen) openMenu()
+              if (event.key === "Home") setHighlight(0)
+              else if (event.key === "End") setHighlight(groups.length - 1)
+              else if (menuOpen) {
+                const next = highlight + (event.key === "ArrowDown" ? 1 : -1)
+                setHighlight(Math.max(0, Math.min(groups.length - 1, next)))
+              }
+            } else if (menuOpen && (event.key === "Enter" || event.key === " ")) {
+              event.preventDefault()
+              if (groups[highlight]) choose(groups[highlight])
+            }
+          }}
+          className="flex size-full items-center justify-between gap-2 rounded-lg px-3 text-[13.5px] text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         >
           <span className="flex min-w-0 items-center gap-2">
             {selected && (
@@ -297,7 +378,7 @@ function GroupSelectField({
                 className="size-3.5 shrink-0 text-muted-foreground"
               />
             )}
-            <span className="truncate">{selected?.name ?? "选择分组"}</span>
+            <span id="bm-group-value" className="truncate">{selected?.name ?? "选择分组"}</span>
           </span>
           <ChevronDownIcon
             className={cn(
@@ -311,39 +392,41 @@ function GroupSelectField({
       <AnimatePresence>
         {menuOpen && (
           <motion.div
+            id="bm-group-list"
             data-slot="select-content"
             role="listbox"
-            initial={{ opacity: 0, y: -6, scale: 0.96 }}
+            aria-labelledby="bm-group-label"
+            initial={reduceMotion ? false : { opacity: 0, y: -6, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.97 }}
-            transition={{
-              type: "spring",
-              stiffness: 480,
-              damping: 30,
-              mass: 0.65,
-            }}
-            className="absolute inset-x-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-xl border border-foreground/[0.12] glass-material-panel text-[13px] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.58),inset_0_1px_0_var(--glass-highlight)]"
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.97 }}
+            transition={
+              reduceMotion
+                ? { duration: 0 }
+                : { type: "spring", stiffness: 480, damping: 30, mass: 0.65 }
+            }
+            className="absolute inset-x-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-xl border border-foreground/[0.12] glass-material-panel text-[13px] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.58),inset_0_1px_0_var(--glass-highlight)] group-data-[side=above]/group-select:top-auto group-data-[side=above]/group-select:bottom-[calc(100%+6px)]"
           >
             <OverlayScrollbarsComponent
-              defer
               options={SELECT_SCROLLBAR_OPTIONS}
-              className="max-h-52"
+              className="group-select-scroll max-h-[min(15rem,var(--group-menu-space,15rem))]"
             >
-              <div className="flex flex-col gap-1 p-1.5">
-                {groups.map((group) => {
+              <div className="group-select-options flex flex-col gap-1 p-1.5">
+                {groups.map((group, index) => {
                   const active = group.id === value
                   return (
                     <button
                       key={group.id}
+                      id={`bm-group-option-${index}`}
+                      data-option-index={index}
                       type="button"
                       role="option"
                       aria-selected={active}
-                      onClick={() => {
-                        onChange(group.id)
-                        setMenuOpen(false)
-                      }}
+                      tabIndex={-1}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => choose(group)}
                       className={cn(
-                        "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors",
+                        "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors pointer-coarse:min-h-11",
+                        index === highlight && !active && "bg-foreground/[0.06]",
                         active
                           ? "bg-foreground/[0.09] font-medium text-foreground"
                           : "text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground"
@@ -465,7 +548,7 @@ function BookmarkForm({
   const [urlError, setUrlError] = useState(false)
   const [autoPanelHeight, setAutoPanelHeight] = useState<number>(40)
   const [presetPanelHeight, setPresetPanelHeight] = useState<number>(140)
-  const [heightAnimReady, setHeightAnimReady] = useState(false)
+  const [hasSwitchedIconMode, setHasSwitchedIconMode] = useState(false)
   const autoPanelRef = useRef<HTMLDivElement>(null)
   const presetPanelRef = useRef<HTMLDivElement>(null)
 
@@ -489,11 +572,32 @@ function BookmarkForm({
     return () => observer.disconnect()
   }, [])
 
-  useEffect(() => {
-    if (heightAnimReady) return
-    const timer = window.setTimeout(() => setHeightAnimReady(true), 160)
-    return () => window.clearTimeout(timer)
-  }, [heightAnimReady])
+  const selectIconMode = (next: typeof iconMode) => {
+    if (next === iconMode) return
+    setHasSwitchedIconMode(true)
+    setIconMode(next)
+  }
+
+  const onIconTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    let next: typeof iconMode
+    switch (event.key) {
+      case "ArrowRight":
+      case "ArrowLeft":
+        next = iconMode === "auto" ? "preset" : "auto"
+        break
+      case "Home":
+        next = "auto"
+        break
+      case "End":
+        next = "preset"
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+    event.currentTarget.querySelector<HTMLButtonElement>(`#bm-icon-tab-${next}`)?.focus()
+    selectIconMode(next)
+  }
 
   const iconPanelHeight =
     iconMode === "auto" ? autoPanelHeight : presetPanelHeight
@@ -683,7 +787,7 @@ function BookmarkForm({
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <span className={FIELD_LABEL_CLASS}>所属分组</span>
+            <span id="bm-group-label" className={FIELD_LABEL_CLASS}>所属分组</span>
             <GroupSelectField
               groups={groups}
               value={resolvedGroupId}
@@ -728,6 +832,7 @@ function BookmarkForm({
                 proximity={40}
                 role="tablist"
                 aria-label="卡片图标来源"
+                onKeyDown={onIconTabKeyDown}
                 className="inline-flex items-center gap-0.5 rounded-full p-1"
                 style={
                   {
@@ -751,10 +856,13 @@ function BookmarkForm({
                       key={id}
                       type="button"
                       role="tab"
+                      id={`bm-icon-tab-${id}`}
+                      aria-controls={`bm-icon-panel-${id}`}
                       aria-selected={active}
-                      onClick={() => {
-                        setHeightAnimReady(true)
-                        setIconMode(id)
+                      tabIndex={active ? 0 : -1}
+                      onClick={(event) => {
+                        event.currentTarget.focus({ preventScroll: true })
+                        selectIconMode(id)
                       }}
                       className={cn(
                         "relative z-10 inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors duration-200",
@@ -784,30 +892,20 @@ function BookmarkForm({
             </LayoutGroup>
           </div>
 
-          <motion.div
-            initial={false}
-            animate={{ height: iconPanelHeight }}
-            transition={
-              heightAnimReady ? PANEL_HEIGHT_TRANSITION : { duration: 0 }
-            }
-            className="relative overflow-hidden"
+          <div
+            className="bookmark-icon-panels relative overflow-hidden"
+            data-switched={hasSwitchedIconMode || undefined}
+            style={{ height: iconPanelHeight }}
           >
-            <motion.div
+            <div
               ref={autoPanelRef}
-              initial={false}
-              animate={{
-                opacity: iconMode === "auto" ? 1 : 0,
-              }}
-              transition={{
-                duration: iconMode === "auto" ? 0.2 : 0.12,
-                delay: iconMode === "auto" ? 0.05 : 0,
-                ease: [0.16, 1, 0.3, 1],
-              }}
+              role="tabpanel"
+              id="bm-icon-panel-auto"
+              aria-labelledby="bm-icon-tab-auto"
               aria-hidden={iconMode !== "auto"}
-              className={cn(
-                "absolute inset-x-0 top-0 flex min-h-10 items-center justify-between gap-2 rounded-lg border border-[var(--glass-card-border)] bg-[var(--glass-card-surface)] px-3 py-2 text-xs text-muted-foreground",
-                iconMode !== "auto" && "pointer-events-none select-none"
-              )}
+              inert={iconMode !== "auto"}
+              tabIndex={iconMode === "auto" && !hasLocalHdIcon ? 0 : undefined}
+              className="absolute inset-x-0 top-0 flex min-h-10 items-center justify-between gap-2 rounded-lg border border-[var(--glass-card-border)] bg-[var(--glass-card-surface)] px-3 py-2 text-xs text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <SparklesIcon className="size-3.5 shrink-0 text-muted-foreground/80" />
@@ -822,7 +920,6 @@ function BookmarkForm({
               {hasLocalHdIcon && (
                 <button
                   type="button"
-                  tabIndex={iconMode === "auto" ? 0 : -1}
                   onClick={() => setPreferSiteFavicon((prev) => !prev)}
                   className="inline-flex shrink-0 items-center gap-1 rounded-md border border-foreground/[0.1] bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium text-foreground/90 transition-colors hover:bg-foreground/12 hover:text-foreground"
                 >
@@ -830,39 +927,25 @@ function BookmarkForm({
                   <span>{preferSiteFavicon ? "用本地高清" : "换在线图标"}</span>
                 </button>
               )}
-            </motion.div>
+            </div>
 
-            <motion.div
+            <div
               ref={presetPanelRef}
-              initial={false}
-              animate={{
-                opacity: iconMode === "preset" ? 1 : 0,
-              }}
-              transition={{
-                duration: iconMode === "preset" ? 0.22 : 0.12,
-                delay: iconMode === "preset" ? 0.05 : 0,
-                ease: [0.16, 1, 0.3, 1],
-              }}
+              role="tabpanel"
+              id="bm-icon-panel-preset"
+              aria-labelledby="bm-icon-tab-preset"
               aria-hidden={iconMode !== "preset"}
-              className={cn(
-                "absolute inset-x-0 top-0 flex flex-col gap-2.5 rounded-xl border border-[var(--glass-card-border)] bg-[var(--glass-card-surface)] p-2",
-                iconMode !== "preset" && "pointer-events-none select-none"
-              )}
+              inert={iconMode !== "preset"}
+              className="absolute inset-x-0 top-0 flex flex-col gap-2.5 rounded-xl border border-[var(--glass-card-border)] bg-[var(--glass-card-surface)] p-2"
             >
               <LayoutGroup id="bookmark-preset-icon-grid">
                 <div className="grid grid-cols-9 gap-1">
                   {BOOKMARK_PRESET_ICONS.map(({ id, label, Icon }) => {
                     const active = presetIcon === id
                     return (
-                      <SimpleTooltip
-                        key={id}
-                        content={label}
-                        side="top"
-                        disabled={iconMode !== "preset"}
-                      >
+                      <SimpleTooltip key={id} content={label} side="top">
                         <motion.button
                           type="button"
-                          tabIndex={iconMode === "preset" ? 0 : -1}
                           whileTap={{ scale: 0.9 }}
                           onClick={() => setPresetIcon(id)}
                           aria-label={label}
@@ -900,15 +983,9 @@ function BookmarkForm({
                   {PRESET_ICON_COLORS.map((swatch) => {
                     const active = iconColor === swatch.value
                     return (
-                      <SimpleTooltip
-                        key={swatch.id}
-                        content={swatch.label}
-                        side="top"
-                        disabled={iconMode !== "preset"}
-                      >
+                      <SimpleTooltip key={swatch.id} content={swatch.label} side="top">
                         <motion.button
                           type="button"
-                          tabIndex={iconMode === "preset" ? 0 : -1}
                           whileHover={{ scale: 1.14 }}
                           whileTap={{ scale: 0.88 }}
                           onClick={() => setIconColor(swatch.value)}
@@ -930,8 +1007,8 @@ function BookmarkForm({
                   })}
                 </div>
               </div>
-            </motion.div>
-          </motion.div>
+            </div>
+          </div>
         </div>
       </div>
 

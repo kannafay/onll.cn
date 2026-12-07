@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useImperativeHandle, useMemo, useState, type Ref } from "react"
 import {
   ArrowUpRightIcon,
   BookmarkIcon,
@@ -43,10 +43,14 @@ import type {
   ThemeMode,
 } from "@/types/startpage"
 
+export interface CommandPaletteHandle {
+  isOpen: boolean
+  open: (anchor: HTMLElement | null) => void
+  close: () => void
+}
+
 interface CommandPaletteProps {
-  open: boolean
-  anchorEl?: HTMLElement | null
-  onOpenChange: (open: boolean) => void
+  ref: Ref<CommandPaletteHandle>
   bookmarks: BookmarkItem[]
   groups: BookmarkGroup[]
   activeEngineId: string
@@ -64,9 +68,7 @@ interface CommandPaletteProps {
 }
 
 export function CommandPalette({
-  open,
-  anchorEl = null,
-  onOpenChange,
+  ref,
   bookmarks,
   groups,
   activeEngineId,
@@ -82,15 +84,72 @@ export function CommandPalette({
   onCreateBookmark,
   onCreateGroup,
 }: CommandPaletteProps) {
+  const [open, setOpen] = useState(false)
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
   const [search, setSearch] = useState("")
 
-  const groupMap = new Map(groups.map((g) => [g.id, g]))
+  // Opening a command should only render the palette, including for toolbar
+  // and keyboard triggers that live elsewhere on the page.
+  useImperativeHandle(ref, () => ({
+    isOpen: open,
+    open(anchor) {
+      setAnchorEl(anchor)
+      setSearch("")
+      setOpen(true)
+    },
+    close() {
+      setOpen(false)
+    },
+  }), [open])
+
+  const bookmarkCommands = useMemo(() => {
+    const groupMap = new Map(groups.map((g) => [g.id, g]))
+    return bookmarks.map((bm) => {
+      const group = groupMap.get(bm.groupId)
+      return (
+        <CommandItem
+          key={bm.id}
+          value={`${bm.title} ${bm.url} ${bm.description ?? ""} ${group?.name ?? ""}`}
+          onSelect={() => {
+            setOpen(false)
+            window.open(bm.url, "_blank", "noopener,noreferrer")
+          }}
+        >
+          {bm.icon && bm.icon !== "auto" && bm.icon !== "favicon" ? (
+            <BookmarkPresetIconGraphic
+              iconId={bm.icon}
+              className="size-4"
+              style={{
+                color: bm.iconColor || PRESET_ICON_COLORS[0].value,
+              }}
+            />
+          ) : (
+            <ArrowUpRightIcon className="text-muted-foreground" />
+          )}
+          <span className="truncate font-medium">{bm.title}</span>
+          <span className="truncate text-xs text-muted-foreground">
+            {getHostname(bm.url)}
+          </span>
+          {group && (
+            <CommandShortcut className="inline-flex items-center gap-1">
+              <GroupIconGraphic
+                iconId={group.icon}
+                groupId={group.id}
+                className="size-3! opacity-75"
+              />
+              <span>{group.name}</span>
+            </CommandShortcut>
+          )}
+        </CommandItem>
+      )
+    })
+  }, [bookmarks, groups])
+
   const activeEngine =
     SEARCH_ENGINES.find((e) => e.id === activeEngineId) ?? SEARCH_ENGINES[0]
 
   const runAndClose = (fn: () => void) => {
-    onOpenChange(false)
-    setSearch("")
+    setOpen(false)
     fn()
   }
 
@@ -100,11 +159,9 @@ export function CommandPalette({
     <MorphSurface
       open={open}
       anchorEl={anchorEl}
-      onOpenChange={(next) => {
-        onOpenChange(next)
-        if (!next) setSearch("")
-      }}
+      onOpenChange={setOpen}
       placement="top-center"
+      transition="reveal"
       maxWidth={528}
       topVh={14}
       targetRadius={20}
@@ -193,46 +250,7 @@ export function CommandPalette({
               </span>
             }
           >
-            {bookmarks.map((bm) => {
-              const group = groupMap.get(bm.groupId)
-              return (
-                <CommandItem
-                  key={bm.id}
-                  value={`${bm.title} ${bm.url} ${bm.description ?? ""} ${group?.name ?? ""}`}
-                  onSelect={() =>
-                    runAndClose(() =>
-                      window.open(bm.url, "_blank", "noopener,noreferrer")
-                    )
-                  }
-                >
-                  {bm.icon && bm.icon !== "auto" && bm.icon !== "favicon" ? (
-                    <BookmarkPresetIconGraphic
-                      iconId={bm.icon}
-                      className="size-4"
-                      style={{
-                        color: bm.iconColor || PRESET_ICON_COLORS[0].value,
-                      }}
-                    />
-                  ) : (
-                    <ArrowUpRightIcon className="text-muted-foreground" />
-                  )}
-                  <span className="truncate font-medium">{bm.title}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {getHostname(bm.url)}
-                  </span>
-                  {group && (
-                    <CommandShortcut className="inline-flex items-center gap-1">
-                      <GroupIconGraphic
-                        iconId={group.icon}
-                        groupId={group.id}
-                        className="size-3! opacity-75"
-                      />
-                      <span>{group.name}</span>
-                    </CommandShortcut>
-                  )}
-                </CommandItem>
-              )
-            })}
+            {bookmarkCommands}
           </CommandGroup>
 
           <CommandSeparator />

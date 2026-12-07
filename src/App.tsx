@@ -22,7 +22,7 @@ import {
 } from "@/components/startpage/BookmarkDialogs"
 import { BookmarkSection } from "@/components/startpage/BookmarkSection"
 import { ClockHero } from "@/components/startpage/ClockHero"
-import { CommandPalette } from "@/components/startpage/CommandPalette"
+import { CommandPalette, type CommandPaletteHandle } from "@/components/startpage/CommandPalette"
 import { CustomWallpaperLayer } from "@/components/startpage/CustomWallpaperLayer"
 import { NotesTodoSheet } from "@/components/startpage/NotesTodoSheet"
 import { SearchBar } from "@/components/startpage/SearchBar"
@@ -300,8 +300,7 @@ export function App() {
     useLocalStorage<WeatherSnapshot | null>(STORAGE_KEYS.weatherCache, null)
 
   const [activeGroupId, setActiveGroupId] = useState<string>("all")
-  const [commandOpen, setCommandOpen] = useState(false)
-  const [commandAnchor, setCommandAnchor] = useState<HTMLElement | null>(null)
+  const commandPaletteRef = useRef<CommandPaletteHandle>(null)
   const [notesOpen, setNotesOpen] = useState(false)
   const [notesAnchor, setNotesAnchor] = useState<HTMLElement | null>(null)
 
@@ -945,12 +944,12 @@ export function App() {
       ) return
       const key = event.key.toLowerCase()
       if (key !== "k" && key !== ".") return
-      const alreadyOpen = key === "k" ? commandOpen : notesOpen
+      const alreadyOpen = key === "k" ? commandPaletteRef.current?.isOpen : notesOpen
       if (!alreadyOpen && isPageShortcutBlocked(event)) return
       event.preventDefault()
       if (key === "k") {
-        setCommandAnchor(commandBtnRef.current)
-        setCommandOpen((prev) => !prev)
+        if (alreadyOpen) commandPaletteRef.current?.close()
+        else commandPaletteRef.current?.open(commandBtnRef.current)
       } else {
         setNotesAnchor(notesBtnRef.current)
         setNotesOpen((prev) => !prev)
@@ -958,7 +957,7 @@ export function App() {
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [commandOpen, notesOpen])
+  }, [notesOpen])
 
   const pendingTodoCount = todos.filter((item) => !item.done).length
 
@@ -1624,10 +1623,7 @@ export function App() {
               data-intro="nav"
               data-morph-trigger
               type="button"
-              onClick={(e) => {
-                setCommandAnchor(e.currentTarget)
-                setCommandOpen(true)
-              }}
+              onClick={(e) => commandPaletteRef.current?.open(e.currentTarget)}
               aria-label="打开命令面板"
               className="glass-pill group inline-flex size-9 items-center justify-center gap-2 rounded-full text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:w-auto sm:px-3"
             >
@@ -1729,10 +1725,9 @@ export function App() {
               themeMode={theme.mode}
               spotlightColor={activePreset.spotlight}
               onSelectEngine={setEngineId}
-              onOpenCommand={(anchorEl) => {
-                setCommandAnchor(anchorEl ?? commandBtnRef.current)
-                setCommandOpen(true)
-              }}
+              onOpenCommand={(anchorEl) =>
+                commandPaletteRef.current?.open(anchorEl ?? commandBtnRef.current)
+              }
             />
           </div>
 
@@ -1812,9 +1807,7 @@ export function App() {
         />
 
         <CommandPalette
-          open={commandOpen}
-          anchorEl={commandAnchor}
-          onOpenChange={setCommandOpen}
+          ref={commandPaletteRef}
           bookmarks={bookmarks}
           groups={groups}
           activeEngineId={engineId}

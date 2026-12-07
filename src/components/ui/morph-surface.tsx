@@ -40,6 +40,8 @@ export interface MorphSurfaceProps {
   onOpenChange: (open: boolean) => void
   anchorEl?: HTMLElement | null
   placement?: MorphSurfacePlacement
+  /** Reveal at the final size instead of expanding from the trigger. */
+  transition?: "morph" | "reveal"
   /** Whether to render a dimmed blurred backdrop. Defaults to false for anchor-* popovers and true for modals/sheets. */
   backdrop?: boolean
   /** Vertical offset in px from anchor top for anchor-start / anchor-end placements (default 44). */
@@ -316,6 +318,7 @@ export function MorphSurface({
   onOpenChange,
   anchorEl = null,
   placement = "center",
+  transition = "morph",
   backdrop,
   offsetY = 44,
   maxWidth = 420,
@@ -727,9 +730,7 @@ export function MorphSurface({
       const wasInterrupted = isClosingRef.current
       const liveRect = wasInterrupted ? frame.getBoundingClientRect() : null
       const liveComputed = wasInterrupted ? window.getComputedStyle(frame) : null
-      const liveOpacity = liveComputed
-        ? parseFloat(liveComputed.opacity) || 1
-        : 1
+      const liveOpacity = liveComputed ? Number(liveComputed.opacity) : 1
       const liveRadius = liveComputed
         ? parseFloat(liveComputed.borderRadius) || resolvedRadius
         : resolvedRadius
@@ -750,7 +751,7 @@ export function MorphSurface({
       }
       frame.style.pointerEvents = ""
       restoreAnchor(true)
-      const anchor = isUsableAnchor(anchorEl) ? anchorEl : null
+      const anchor = transition === "morph" && isUsableAnchor(anchorEl) ? anchorEl : null
       const target = computeTargetRect(content, anchor)
       const staggerItems = Array.from(
         content.querySelectorAll<HTMLElement>("[data-morph-stagger]")
@@ -758,32 +759,28 @@ export function MorphSurface({
       const fadeItems = Array.from(
         content.querySelectorAll<HTMLElement>("[data-morph-fade]")
       )
-      gsap.set(frame, { width: target.width, scale: 1 })
-      gsap.set(content, { width: "100%", scale: 1 })
-      const measuredInner = content.getBoundingClientRect().width
-      const innerWidth =
-        measuredInner > 1 ? measuredInner : Math.max(1, target.width - 2)
-
       if (anchor) {
         hideAnchor(anchor)
       }
 
-      if (reduceMotion) {
+      if (reduceMotion || transition === "reveal") {
         floatingBadgeHostRef.current?.replaceChildren()
-        if (backdropEl) gsap.set(backdropEl, { opacity: 1 })
+        const animate = !reduceMotion
+        if (backdropEl && (!animate || !wasInterrupted))
+          gsap.set(backdropEl, { opacity: animate ? 0 : 1 })
         if (collapsedRef.current) gsap.set(collapsedRef.current, { opacity: 0 })
         if (shadowCollapsed) gsap.set(shadowCollapsed, { opacity: 0 })
         if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 1 })
         if (glassSurface) gsap.set(glassSurface, { opacity: 1 })
         gsap.set(frame, {
           x: Math.round(target.left),
-          y: Math.round(target.top),
+          y: animate ? (liveRect?.top ?? target.top - 6) : target.top,
           width: target.width,
           height:
             placement === "right-sheet" || fixedHeight ? target.height : "auto",
           maxHeight: `${target.maxHeight}px`,
           borderRadius: resolvedRadius,
-          opacity: 1,
+          opacity: animate ? (wasInterrupted ? liveOpacity : 0) : 1,
           scale: 1,
           force3D: true,
         })
@@ -799,8 +796,20 @@ export function MorphSurface({
         if (fadeItems.length > 0) {
           gsap.set(fadeItems, { clearProps: "opacity" })
         }
+        if (animate) {
+          const tl = gsap.timeline({ defaults: { duration: 0.17, ease: "power3.out" } })
+          tlRef.current = tl
+          tl.to(frame, { y: target.top, opacity: 1 }, 0)
+          if (backdropEl) tl.to(backdropEl, { opacity: 1 }, 0)
+        }
         return
       }
+
+      gsap.set(frame, { width: target.width, scale: 1 })
+      gsap.set(content, { width: "100%", scale: 1 })
+      const measuredInner = content.getBoundingClientRect().width
+      const innerWidth =
+        measuredInner > 1 ? measuredInner : Math.max(1, target.width - 2)
 
       const tl = gsap.timeline({
         onComplete: () => {
@@ -1229,6 +1238,20 @@ export function MorphSurface({
       }
     } else {
       isClosingRef.current = true
+      if (transition === "reveal" && !reduceMotion) {
+        const tl = gsap.timeline({
+          defaults: { duration: 0.12, ease: "power2.in" },
+          onComplete: () => {
+            isClosingRef.current = false
+            setRendered(false)
+            onClosedRef.current?.()
+          },
+        })
+        tlRef.current = tl
+        tl.to(frame, { opacity: 0, y: "-=4" }, 0)
+        if (backdropEl) tl.to(backdropEl, { opacity: 0 }, 0)
+        return
+      }
       const prevAnchor = activeAnchorRef.current
       const retargeted = Boolean(anchorEl && anchorEl !== prevAnchor)
       if (retargeted) {
@@ -1261,6 +1284,7 @@ export function MorphSurface({
         restoreAnchor(true)
         tlRef.current = gsap.timeline({
           onComplete: () => {
+            isClosingRef.current = false
             setRendered(false)
             onClosedRef.current?.()
           },
@@ -1656,6 +1680,7 @@ export function MorphSurface({
     isPopover,
     hasCustomCollapsed,
     isTransparentAnchor,
+    transition,
     contentTransformOrigin,
     resolvedRadius,
     themeMode,
