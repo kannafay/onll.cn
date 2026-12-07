@@ -228,7 +228,6 @@ async function openPage(page: Page, controlled = false) {
           auroraPaused: true,
         })
       )
-      localStorage.setItem(keys.introSeen, "1")
     },
     { theme: DEFAULT_THEME, keys: STORAGE_KEYS }
   )

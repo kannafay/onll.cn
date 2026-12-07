@@ -15,7 +15,6 @@ import type {
 } from "@/types/startpage"
 
 export const STORAGE_KEYS = {
-  introSeen: "onll:intro-seen:v1",
   theme: "onll:theme:v1",
   engine: "onll:engine:v1",
   groups: "onll:groups:v1",

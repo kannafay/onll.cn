@@ -11,7 +11,6 @@ async function observeGrid(page: Page, pointerStrength = 100, paused = false) {
   await page.addInitScript(
     ({ theme, keys }) => {
       localStorage.setItem(keys.theme, JSON.stringify(theme))
-      localStorage.setItem(keys.introSeen, "1")
     },
     {
       theme: {
@@ -24,6 +23,7 @@ async function observeGrid(page: Page, pointerStrength = 100, paused = false) {
     }
   )
   await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.locator('[data-intro-phase="done"]').waitFor()
   const canvas = page.locator("canvas")
   await expect
     .poll(() =>

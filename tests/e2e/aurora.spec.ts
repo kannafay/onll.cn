@@ -32,11 +32,11 @@ test("Aurora follows the pointer and stops drawing on a live reduced-motion chan
         keys.theme,
         JSON.stringify({ ...theme, backgroundType: "aurora" })
       )
-      localStorage.setItem(keys.introSeen, "1")
     },
     { theme: DEFAULT_THEME, keys: STORAGE_KEYS }
   )
   await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.locator('[data-intro-phase="done"]').waitFor()
   const canvas = page.locator("canvas")
   await expect
     .poll(async () => (await sampleAurora(canvas))?.time ?? 0)

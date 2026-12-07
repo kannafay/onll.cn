@@ -63,7 +63,6 @@ try {
         await page.emulateMedia({ reducedMotion: "no-preference" })
       await page.addInitScript(
         ({ id, mode, interactive }) => {
-          localStorage.setItem("onll:intro-seen:v1", "1")
           localStorage.setItem(
             "onll:theme:v1",
             JSON.stringify({
@@ -81,13 +80,14 @@ try {
         { id, mode, interactive }
       )
       await page.goto(origin, { waitUntil: "domcontentloaded" })
+      // Real pointer coordinates and screenshots need the animated stage at rest.
+      if (interactive) await page.locator('[data-intro-phase="done"]').waitFor()
       const stage = page.locator("[data-intro-stage]").first()
       await stage.locator("canvas").first().waitFor({ state: "visible" })
       // Isolate the wallpaper from the homepage's foreground and legibility scrims.
       await page.addStyleTag({
         content: `
         [data-intro-phase] > :not([aria-hidden="true"]), [data-intro-stage] ~ *, [data-intro="bg-glow"] { visibility: hidden !important }
-        [data-intro-stage] { opacity: 1 !important; transform: none !important }
       `,
       })
       if (interactive) {

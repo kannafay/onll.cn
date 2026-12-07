@@ -348,7 +348,7 @@
     inset 1px 1px 0 rgba(255, 255, 255, 0.16);
 }
 
-[data-intro-phase="pending"] [data-intro] {
+[data-intro-phase="pending"] [data-intro]:not([data-intro-released]) {
   opacity: 0;
   transition: none !important;
   will-change: transform, opacity;
@@ -364,7 +364,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-intro-phase="pending"] [data-intro] {
+  [data-intro-phase="pending"] [data-intro]:not([data-intro-released]) {
     opacity: 1;
     will-change: auto;
   }

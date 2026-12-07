@@ -1,4 +1,5 @@
 import { GlassActionButton } from "@/components/ui/glass-action-button"
+import { animateOpeningIntro, completeOpeningIntro } from "@/lib/openingIntro"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { AnimatePresence, MotionConfig, motion } from "motion/react"
@@ -332,16 +333,8 @@ export function App() {
   const [customBgUploading, setCustomBgUploading] = useState(false)
   const commandBtnRef = useRef<HTMLButtonElement>(null)
   const notesBtnRef = useRef<HTMLButtonElement>(null)
-  const [firstVisit] = useState(() => {
-    try {
-      return window.localStorage.getItem(STORAGE_KEYS.introSeen) === null
-    } catch {
-      return false
-    }
-  })
   const [playOpeningIntro] = useState(
-    () =>
-      firstVisit && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches
   )
   const introFinishRef = useRef<(() => void) | null>(null)
   const appRootRef = useRef<HTMLDivElement>(null)
@@ -618,17 +611,15 @@ export function App() {
     const root = appRootRef.current
     if (!root) return
 
-    if (firstVisit) {
-      try {
-        window.localStorage.setItem(STORAGE_KEYS.introSeen, "1")
-      } catch {
-        // The intro is optional when storage is unavailable.
-      }
-    }
-    const reduceMotion =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-    if (!playOpeningIntro || reduceMotion) {
-      root.setAttribute("data-intro-phase", "done")
+    const motionPreference = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    )
+    if (
+      !playOpeningIntro ||
+      motionPreference.matches ||
+      root.dataset.introPhase === "done"
+    ) {
+      completeOpeningIntro(root)
       return
     }
 
@@ -642,19 +633,24 @@ export function App() {
       if (cancelled) return
       cancelled = true
       introFinishRef.current = null
+      motionPreference.removeEventListener("change", onMotionChange)
       if (raf1) window.cancelAnimationFrame(raf1)
       if (raf2) window.cancelAnimationFrame(raf2)
       if (fontTimer !== null) window.clearTimeout(fontTimer)
       // Flip data-intro-phase BEFORE cancelling WAAPI fill:"both" animations so
       // elements transition from WAAPI opacity:1 -> CSS opacity:1 in the same frame
       // with zero blank frame, zero style rewrite, and zero React re-render.
-      root.setAttribute("data-intro-phase", "done")
+      completeOpeningIntro(root)
       for (const anim of animations) {
         anim.cancel()
       }
       animations.length = 0
     }
 
+    const onMotionChange = (event: MediaQueryListEvent) => {
+      if (event.matches) finishIntro()
+    }
+    motionPreference.addEventListener("change", onMotionChange)
     introFinishRef.current = finishIntro
 
     const APPLE_MOTION_EASE = "cubic-bezier(0.16, 1, 0.3, 1)"
@@ -665,9 +661,8 @@ export function App() {
       keyframes: Keyframe[],
       options: KeyframeAnimationOptions
     ) => {
-      if (!el || typeof el.animate !== "function") return
-      const anim = el.animate(keyframes, { fill: "both", ...options })
-      animations.push(anim)
+      const anim = animateOpeningIntro(el, keyframes, options)
+      if (anim) animations.push(anim)
     }
 
     const startIntro = () => {
@@ -922,6 +917,7 @@ export function App() {
 
     return () => {
       cancelled = true
+      motionPreference.removeEventListener("change", onMotionChange)
       if (introFinishRef.current === finishIntro) {
         introFinishRef.current = null
       }
@@ -933,7 +929,7 @@ export function App() {
       }
       animations.length = 0
     }
-  }, [firstVisit, playOpeningIntro])
+  }, [playOpeningIntro])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -971,7 +967,7 @@ export function App() {
     }
     const root = appRootRef.current
     if (root && root.getAttribute("data-intro-phase") !== "done") {
-      root.setAttribute("data-intro-phase", "done")
+      completeOpeningIntro(root)
     }
   }, [])
 

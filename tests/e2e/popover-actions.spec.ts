@@ -5,7 +5,6 @@ async function openPage(page: Page, mode: "dark" | "light") {
   await page.addInitScript(
     ({ keys, theme }) => {
       localStorage.setItem(keys.theme, JSON.stringify(theme))
-      localStorage.setItem(keys.introSeen, "1")
     },
     {
       keys: STORAGE_KEYS,

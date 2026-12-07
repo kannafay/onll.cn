@@ -6,10 +6,12 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react"
 import { createPortal } from "react-dom"
 import { cn } from "cn"
+import { releaseOpeningIntroAnchor } from "@/lib/openingIntro"
 import {
   EASE_AURORA_EXPO,
   EASE_AURORA_INERTIA,
@@ -356,6 +358,15 @@ export function MorphSurface({
   const collapsedRef = useRef<HTMLDivElement>(null)
   const cloneHostRef = useRef<HTMLDivElement>(null)
   const triggerFaceRef = useRef<HTMLDivElement>(null)
+  const dockHitRef = useRef<HTMLDivElement>(null)
+  const movingHitRef = useRef<HTMLDivElement>(null)
+  const returnDestinationRef = useRef<HTMLElement | null>(null)
+  const returnPress = useRef<{
+    id: number
+    x: number
+    y: number
+    finish?: () => void
+  } | null>(null)
   const floatingBadgeHostRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const tlRef = useRef<gsap.core.Timeline | null>(null)
@@ -679,6 +690,7 @@ export function MorphSurface({
     tlRef.current?.kill()
 
     if (open) {
+      releaseOpeningIntroAnchor(anchorEl)
       const wasInterrupted = isClosingRef.current
       const liveRect = wasInterrupted ? frame.getBoundingClientRect() : null
       const liveComputed = wasInterrupted ? window.getComputedStyle(frame) : null
@@ -688,6 +700,10 @@ export function MorphSurface({
         : resolvedRadius
 
       isClosingRef.current = false
+      returnPress.current = null
+      returnDestinationRef.current = null
+      if (dockHitRef.current) dockHitRef.current.hidden = true
+      if (movingHitRef.current) movingHitRef.current.hidden = true
       frame.style.pointerEvents = ""
       restoreAnchor(true)
       const anchor = transition === "morph" && isUsableAnchor(anchorEl) ? anchorEl : null
@@ -747,8 +763,8 @@ export function MorphSurface({
       }
 
       gsap.set(frame, { width: target.width, scale: 1 })
-      gsap.set(content, { width: "100%", scale: 1 })
-      const measuredInner = content.getBoundingClientRect().width
+      gsap.set(content, { width: "100%" })
+      const measuredInner = content.offsetWidth
       const innerWidth =
         measuredInner > 1 ? measuredInner : Math.max(1, target.width - 2)
 
@@ -918,12 +934,19 @@ export function MorphSurface({
         }
 
         gsap.set(content, {
-          opacity: staggerItems.length > 0 ? 1 : 0,
-          scale: isPopover ? 0.88 : 0.91,
-          y: placement === "right-sheet" || dy >= 0 ? -10 : 10,
-          transformOrigin: contentTransformOrigin,
           width: innerWidth,
+          transformOrigin: contentTransformOrigin,
         })
+        if (!useInterruptedRect) {
+          gsap.set(content, {
+            opacity: staggerItems.length > 0 ? 1 : 0,
+            scale: isPopover ? 0.88 : 0.91,
+            y: placement === "right-sheet" || dy >= 0 ? -10 : 10,
+          })
+          if (staggerItems.length > 0) {
+            gsap.set(staggerItems, { opacity: 0, y: flowOffsetY })
+          }
+        }
 
         if (!useInterruptedRect) {
           // Let the real button paint its own fill, border, focus ring and shadow
@@ -1047,16 +1070,20 @@ export function MorphSurface({
         }
 
         if (fadeItems.length > 0) {
+          // Each decorative layer has its own resting opacity in CSS.
+          const fromOpacity = useInterruptedRect
+            ? fadeItems.map((el) => Number(getComputedStyle(el).opacity))
+            : null
           gsap.set(fadeItems, { clearProps: "opacity" })
           tl.from(
             fadeItems,
             {
-              opacity: 0,
+              opacity: fromOpacity ? (index: number) => fromOpacity[index] : 0,
               duration: 0.28,
               ease: "power2.out",
               clearProps: "opacity",
             },
-            0.04
+            useInterruptedRect ? 0 : 0.04
           )
         }
 
@@ -1064,16 +1091,16 @@ export function MorphSurface({
           tl.to(
             content,
             {
+              opacity: 1,
               scale: 1,
               y: 0,
               duration: 0.46,
               ease: EASE_AURORA_EXPO,
               force3D: true,
             },
-            0.015
-          ).fromTo(
+            useInterruptedRect ? 0 : 0.015
+          ).to(
             staggerItems,
-            { opacity: 0, y: flowOffsetY },
             {
               opacity: 1,
               y: 0,
@@ -1082,7 +1109,7 @@ export function MorphSurface({
               ease: "back.out(1.45)",
               force3D: true,
             },
-            0.025
+            useInterruptedRect ? 0 : 0.025
           )
         } else {
           tl.to(
@@ -1215,16 +1242,22 @@ export function MorphSurface({
             : Math.max(1, currentRect.width - 2),
       })
 
+      const finishReturn = () => {
+        isClosingRef.current = false
+        floatingBadgeHostRef.current?.replaceChildren()
+        restoreAnchor(true)
+        if (retargeted && anchor) {
+          gsap.set(anchor, { clearProps: "transform" })
+        }
+        setRendered(false)
+        onClosedRef.current?.()
+      }
       const tl = gsap.timeline({
         onComplete: () => {
-          isClosingRef.current = false
-          floatingBadgeHostRef.current?.replaceChildren()
-          restoreAnchor(true)
-          if (retargeted && anchor) {
-            gsap.set(anchor, { clearProps: "transform" })
-          }
-          setRendered(false)
-          onClosedRef.current?.()
+          // A press can start on the last spring frame and end after it.
+          // Let the picture settle on time and keep its target until release.
+          if (returnPress.current) returnPress.current.finish = finishReturn
+          else finishReturn()
         },
       })
       tlRef.current = tl
@@ -1319,6 +1352,41 @@ export function MorphSurface({
           { opacity: 0, duration: 0.22, ease: "sine.inOut" },
           isTransparentAnchor ? 0.1 : 0.15
         )
+        // Accept a new press at the resting destination immediately. A
+        // compound pill can contain a separate action such as "Done".
+        const hit = dockHitRef.current
+        const moving = movingHitRef.current
+        if (hit && moving) {
+          const control =
+            anchor.querySelector<HTMLElement>("[data-morph-trigger]") ?? anchor
+          const rect =
+            control === anchor ? endRect : control.getBoundingClientRect()
+          Object.assign(hit.style, {
+            left: `${rect.left}px`,
+            top: `${rect.top}px`,
+            width: `${rect.width}px`,
+            height: `${rect.height}px`,
+          })
+          hit.hidden = false
+          if (retargeted) {
+            returnDestinationRef.current = control
+          } else {
+            // Position relative to the moving frame, using the same alignment
+            // as the collapsed face without expanding to the outgoing panel.
+            applyCollapsedGeometry(moving, anchor, endRect, placement)
+            if (control !== anchor) {
+              const outer = anchor.getBoundingClientRect()
+              moving.style.width = `${rect.width}px`
+              moving.style.height = `${rect.height}px`
+              moving.style.translate = `${rect.left - outer.left}px ${rect.top - outer.top}px`
+            } else {
+              moving.style.translate = ""
+            }
+            tl.call(() => {
+              moving.hidden = false
+            }, [], 0.12)
+          }
+        }
         if (!retargeted) {
           // Keep the visible button on the moving frame until the original
           // spring settles. Only its contents and surface crossfade.
@@ -1571,6 +1639,57 @@ export function MorphSurface({
 
   if (!rendered || typeof document === "undefined") return null
 
+  const cancelReturnPress = (event: ReactPointerEvent) => {
+    const press = returnPress.current
+    if (!press || press.id !== event.pointerId) return
+    returnPress.current = null
+    press.finish?.()
+  }
+  const returnHitProps = {
+    hidden: true,
+    "aria-hidden": true,
+    "data-morph-ignore-outside": "",
+    onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+      if (!event.isPrimary || event.button !== 0 || !isClosingRef.current) return
+      returnPress.current = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+      }
+      event.currentTarget.setPointerCapture(event.pointerId)
+    },
+    onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+      const press = returnPress.current
+      if (!press || press.id !== event.pointerId) return
+      const target = document.elementFromPoint(event.clientX, event.clientY)
+      // Capturing the pointer keeps a steady tap on a moving face. A drag
+      // ending outside both button positions must still cancel the press.
+      const inside =
+        target === dockHitRef.current || target === movingHitRef.current
+      const tap = Math.hypot(event.clientX - press.x, event.clientY - press.y) < 8
+      const destination = returnDestinationRef.current
+      if (
+        (!inside && !tap) ||
+        rootRef.current?.inert ||
+        !(destination ?? activeAnchorRef.current)?.isConnected
+      ) {
+        cancelReturnPress(event)
+        return
+      }
+      returnPress.current = null
+      if (destination) {
+        // Saving a bookmark can dock it at a different group tab. Activate
+        // that tab and let the form's exit finish normally.
+        destination.click()
+        press.finish?.()
+      } else {
+        onOpenChange(true)
+      }
+    },
+    onLostPointerCapture: cancelReturnPress,
+    onPointerCancel: cancelReturnPress,
+  }
+
   const isDarkNow =
     themeMode !== undefined
       ? themeMode === "dark"
@@ -1580,7 +1699,6 @@ export function MorphSurface({
     <div
       ref={rootRef}
       data-slot="morph-surface-root"
-      inert={!open}
       style={{
         padding: "env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px)",
       }}
@@ -1590,6 +1708,11 @@ export function MorphSurface({
       )}
       role="presentation"
     >
+      <div
+        {...returnHitProps}
+        ref={dockHitRef}
+        className="pointer-events-auto fixed z-20 cursor-pointer touch-manipulation"
+      />
       {hasBackdrop && (
         <div
           ref={backdropRef}
@@ -1606,7 +1729,8 @@ export function MorphSurface({
       <div
         ref={frameRef}
         role="dialog"
-        tabIndex={-1}
+        tabIndex={open ? -1 : undefined}
+        aria-hidden={!open || undefined}
         data-state={open ? "open" : "closed"}
         aria-modal={hasBackdrop || undefined}
         aria-label={ariaLabel}
@@ -1636,6 +1760,7 @@ export function MorphSurface({
         </div>
         <div
           ref={shellRef}
+          inert={!open}
           className={cn(
             "no-scrollbar relative size-full overflow-clip overscroll-contain rounded-[inherit] border border-transparent text-popover-foreground",
             shellClassName
@@ -1688,6 +1813,11 @@ export function MorphSurface({
           aria-hidden="true"
           inert
           className="pointer-events-none absolute inset-0 z-30"
+        />
+        <div
+          {...returnHitProps}
+          ref={movingHitRef}
+          className="pointer-events-auto absolute z-40 cursor-pointer touch-manipulation"
         />
       </div>
     </div>,

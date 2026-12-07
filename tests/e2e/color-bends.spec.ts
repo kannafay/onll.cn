@@ -12,7 +12,6 @@ test("Color Bends follows the pointer, releases touch, and responds to live moti
   await page.addInitScript(
     ({ theme, keys }) => {
       localStorage.setItem(keys.theme, JSON.stringify(theme))
-      localStorage.setItem(keys.introSeen, "1")
     },
     {
       theme: {
@@ -25,6 +24,7 @@ test("Color Bends follows the pointer, releases touch, and responds to live moti
     }
   )
   await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.locator('[data-intro-phase="done"]').waitFor()
   const canvas = page.locator("canvas")
   await expect
     .poll(() =>

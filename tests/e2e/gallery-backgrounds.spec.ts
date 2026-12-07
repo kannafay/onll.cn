@@ -21,7 +21,6 @@ for (const id of GALLERY_BACKGROUND_IDS) {
             keys.theme,
             JSON.stringify({ ...theme, backgroundType: id })
           )
-          localStorage.setItem(keys.introSeen, "1")
         }
       },
       { keys: STORAGE_KEYS, theme: DEFAULT_THEME, id }
@@ -108,8 +107,7 @@ test("every new background remains selectable when its renderer is unavailable",
 }) => {
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
-  await page.addInitScript((key) => {
-    localStorage.setItem(key, "1")
+  await page.addInitScript(() => {
     const getContext = HTMLCanvasElement.prototype.getContext
     HTMLCanvasElement.prototype.getContext = new Proxy(getContext, {
       apply(target, canvas, args) {
@@ -122,7 +120,7 @@ test("every new background remains selectable when its renderer is unavailable",
         return Reflect.apply(target, canvas, args)
       },
     })
-  }, STORAGE_KEYS.introSeen)
+  })
   await page.goto("/", { waitUntil: "domcontentloaded" })
   await page.getByRole("button", { name: "背景主题与备份设置" }).click()
   const picker = page.getByRole("toolbar", { name: "背景风格" })

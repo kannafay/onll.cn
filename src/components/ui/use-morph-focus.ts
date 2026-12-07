@@ -26,7 +26,9 @@ function syncLayers() {
   const top = branch.at(-1)
   for (const layer of layers.values()) {
     const active = layer === top && !layer.closing
-    layer.root.inert = !active
+    // During the return only the trigger hit areas can receive input. The
+    // outgoing content, underlying app and any parent modal stay protected.
+    layer.root.inert = layer !== top
     layer.root.toggleAttribute("data-morph-top", active)
     // Keep the top at the same level as other UI portals (selects, tooltips).
     layer.root.style.zIndex = String(

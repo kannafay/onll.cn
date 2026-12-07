@@ -20,7 +20,6 @@ test("ASCII 字符对移动、点击和轻触产生扰动，并响应系统的�
           auroraIntensity: "subtle",
         })
       )
-      localStorage.setItem(keys.introSeen, "1")
 
       // Capture the field program, so assertions read the input actually used by
       // the shader independently of the constantly moving gradient underneath.
@@ -47,6 +46,7 @@ test("ASCII 字符对移动、点击和轻触产生扰动，并响应系统的�
     { theme: DEFAULT_THEME, keys: STORAGE_KEYS }
   )
   await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.locator('[data-intro-phase="done"]').waitFor()
   const probe = () =>
     page.evaluate(() =>
       (
