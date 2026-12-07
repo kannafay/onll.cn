@@ -1244,7 +1244,7 @@ export function GroupDialog({
             {initialGroup ? "编辑书签分组" : "新建书签分组"}
           </h2>
           <p className="text-[11.5px] text-muted-foreground/85">
-            在“管理”面板中可随时拖拽调整顺序
+            可在分组管理中拖动调整顺序
           </p>
         </div>
       </div>

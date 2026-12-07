@@ -387,12 +387,13 @@ test("分组管理保留在新建与编辑弹窗下方，平级工具仍然互�
   page,
 }) => {
   await openPage(page, true)
-  await page.getByRole("button", { name: "分组与书签管理" }).click()
+  await page.getByRole("button", { name: "分组管理", exact: true }).click()
   const manage = page.locator('[role="dialog"][aria-label="分组排序与管理"]')
+  await expect(manage.getByRole("switch")).toHaveCount(0)
   const create = manage.getByRole("button", { name: "新建", exact: true })
   await expect(create.locator("..")).toHaveAttribute(
     "data-glass-action-frame",
-    "primary"
+    "secondary"
   )
   await page.emulateMedia({ reducedMotion: "no-preference" })
   await create.click()

@@ -659,36 +659,6 @@ html.theme-switching *::after {
   cursor: pointer;
 }
 
-@keyframes onll-card-jiggle-a {
-  0%,
-  100% {
-    transform: rotate(-0.72deg) translate3d(-0.4px, 0.35px, 0);
-  }
-  50% {
-    transform: rotate(0.72deg) translate3d(0.4px, -0.35px, 0);
-  }
-}
-
-@keyframes onll-card-jiggle-b {
-  0%,
-  100% {
-    transform: rotate(0.68deg) translate3d(0.35px, 0.35px, 0);
-  }
-  50% {
-    transform: rotate(-0.68deg) translate3d(-0.35px, -0.35px, 0);
-  }
-}
-
-.onll-card-jiggle-a {
-  animation: onll-card-jiggle-a 0.27s ease-in-out infinite;
-  will-change: transform;
-}
-
-.onll-card-jiggle-b {
-  animation: onll-card-jiggle-b 0.3s ease-in-out infinite;
-  will-change: transform;
-}
-
 /* Prevent iOS Safari & mobile Chrome from auto-zooming on form field focus */
 @media (pointer: coarse), (max-width: 639px) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
@@ -701,12 +671,5 @@ html.theme-switching *::after {
   input::placeholder,
   textarea::placeholder {
     font-size: 14px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .onll-card-jiggle-a,
-  .onll-card-jiggle-b {
-    animation: none;
   }
 }

@@ -1,0 +1,390 @@
+import { expect, test, type Locator, type Page } from "@playwright/test"
+import { DEFAULT_THEME, STORAGE_KEYS } from "../../src/data/presets"
+
+const root = "[data-bm-card-id]"
+const github = (page: Page) => page.locator('[data-bm-card-id="bm-github"]')
+const toggle = (page: Page, editing: boolean) =>
+  page.getByRole("button", {
+    name: editing ? "完成卡片编辑" : "编辑卡片布局",
+    exact: true,
+  })
+
+async function start(page: Page) {
+  await page.addInitScript(
+    ({ key, theme }) => localStorage.setItem(key, JSON.stringify(theme)),
+    {
+      key: STORAGE_KEYS.theme,
+      theme: {
+        ...DEFAULT_THEME,
+        backgroundType: "dot-grid",
+        auroraPaused: true,
+      },
+    }
+  )
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await expect(github(page)).toBeVisible()
+}
+
+async function center(target: Locator) {
+  const b = (await target.boundingBox())!
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+}
+
+for (const width of [320, 390, 1366]) {
+  test.describe(`viewport ${width}`, () => {
+    test.use({
+      viewport: { width, height: width < 500 ? 750 : 935 },
+      isMobile: width < 500,
+      hasTouch: width < 500,
+    })
+    test(`${width}px retains the bookmark body with accessible controls in the upper corner`, async ({
+      page,
+    }) => {
+      await start(page)
+      const card = github(page)
+      const logo = card.locator(".bookmark-card-logo")
+      const copy = card.locator(".bookmark-card-copy")
+      const link = card.getByRole("link")
+      const editor = page.getByRole("dialog", { name: "编辑书签" })
+      const description = copy.getByText("代码托管与开源协作", { exact: true })
+      const title = copy.getByText("GitHub", { exact: true })
+      const logoNode = await logo.elementHandle()
+      const titleNode = await title.elementHandle()
+      const logoGraphic = await logo.locator("img,svg").first().elementHandle()
+      await expect(link).toHaveAttribute("href", /^https:\/\/github\.com\/?$/)
+      const rows = () =>
+        page.locator("[data-bookmark-grid]").evaluate((el) => {
+          const grid = el.getBoundingClientRect()
+          return {
+            columns: getComputedStyle(el).gridTemplateColumns.split(" ").length,
+            tiles: Array.from(el.querySelectorAll("[data-bm-card-id]"), (c) => {
+              const r = c.getBoundingClientRect()
+              return [r.x - grid.x, r.y - grid.y, r.width, r.height].map(
+                Math.round
+              )
+            }),
+          }
+        })
+      const before = await rows()
+      expect(before.columns).toBe(width === 320 ? 3 : 4)
+      const activate = (target: Locator) =>
+        width < 500 ? target.tap() : target.click()
+      await activate(toggle(page, false))
+      await expect(toggle(page, true)).toBeVisible()
+      await expect(page.getByRole("dialog")).toHaveCount(0)
+      await expect(card).toHaveAttribute("data-editing", "true")
+      await expect(card.getByRole("link")).toHaveCount(0)
+      await expect.poll(rows).toEqual(before)
+      expect(await logo.evaluate((el, old) => el === old, logoNode)).toBe(true)
+      expect(
+        await logo
+          .locator("img,svg")
+          .first()
+          .evaluate((el, old) => el === old, logoGraphic)
+      ).toBe(true)
+      expect(await title.evaluate((el, old) => el === old, titleNode)).toBe(
+        true
+      )
+      if (width >= 500) await expect(description).toBeVisible()
+      else await expect(description).toBeAttached()
+      await card.scrollIntoViewIfNeeded()
+      const edit = card.getByRole("button", { name: "编辑 GitHub" })
+      const remove = card.getByRole("button", { name: "删除 GitHub" })
+      const drag = card.getByRole("button", { name: "调整 GitHub 的顺序" })
+      const bounds = (await card.boundingBox())!,
+        actionRects = []
+      for (const action of [drag, edit, remove]) {
+        const r = (await action.boundingBox())!
+        expect(r.width).toBeGreaterThanOrEqual(24)
+        expect(r.height).toBeGreaterThanOrEqual(24)
+        expect(r.x).toBeGreaterThanOrEqual(bounds.x - 0.5)
+        expect(r.x + r.width).toBeLessThanOrEqual(bounds.x + bounds.width + 0.5)
+        expect(r.y).toBeGreaterThanOrEqual(bounds.y - 0.5)
+        expect(r.y + r.height).toBeLessThanOrEqual(
+          bounds.y + bounds.height + 0.5
+        )
+        expect(
+          await action.evaluate((el) => {
+            const b = el.getBoundingClientRect()
+            return el.contains(
+              document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)
+            )
+          })
+        ).toBe(true)
+        actionRects.push(r)
+      }
+      const [grip, e, d] = actionRects
+      expect(d.x - e.x - e.width).toBeGreaterThanOrEqual(-0.5)
+      expect(Math.abs(d.y - e.y)).toBeLessThan(1)
+      expect(d.x + d.width).toBeGreaterThan(bounds.x + bounds.width - 16)
+      expect(d.y - bounds.y).toBeLessThan(16)
+      const corners = await card
+        .locator(".bookmark-card-actions")
+        .evaluate((group) => {
+          const radii = (node: Element) => {
+            const s = getComputedStyle(node)
+            return [
+              s.borderTopLeftRadius,
+              s.borderTopRightRadius,
+              s.borderBottomRightRadius,
+              s.borderBottomLeftRadius,
+            ].map(parseFloat)
+          }
+          return {
+            height: group.getBoundingClientRect().height,
+            outer: radii(group),
+            buttons: Array.from(group.querySelectorAll("button"), radii),
+          }
+        })
+      for (const radius of corners.outer) {
+        expect(radius).toBeGreaterThan(0)
+        expect(radius).toBeLessThanOrEqual(corners.height / 4 + 0.5)
+      }
+      const [tl, tr, br, bl] = corners.outer
+      expect(corners.buttons).toEqual([
+        [tl, 0, 0, bl],
+        [0, tr, br, 0],
+      ])
+      const icon = (await logo.boundingBox())!,
+        text = (await title.boundingBox())!
+      for (const target of [icon, text, grip])
+        for (const action of [e, d]) {
+          const overlapX =
+            Math.min(target.x + target.width, action.x + action.width) -
+            Math.max(target.x, action.x)
+          const overlapY =
+            Math.min(target.y + target.height, action.y + action.height) -
+            Math.max(target.y, action.y)
+          expect(overlapX <= 1 || overlapY <= 1).toBe(true)
+        }
+
+      const art = await center(logo)
+      if (width < 500) await page.touchscreen.tap(art.x, art.y)
+      else await page.mouse.click(art.x, art.y)
+      expect(page.context().pages()).toHaveLength(1)
+      await expect(page.getByRole("dialog")).toHaveCount(0)
+      await expect(card).toHaveAttribute("data-editing", "true")
+      await activate(edit)
+      await expect(editor).toBeVisible()
+      await activate(editor.getByRole("button", { name: "取消", exact: true }))
+      await expect(editor).toHaveCount(0)
+      if (width === 390) {
+        await activate(remove)
+        await expect(card).toHaveCount(0)
+        await expect(
+          page.getByText("已删除书签「GitHub」", { exact: true })
+        ).toBeVisible()
+      }
+      await activate(toggle(page, true))
+      await expect(toggle(page, false)).toBeVisible()
+      if (width !== 390) {
+        await expect(card.getByRole("link")).toHaveAttribute(
+          "href",
+          /^https:\/\/github\.com\/?$/
+        )
+        await expect(card.getByRole("button")).toHaveCount(0)
+        await expect.poll(rows).toEqual(before)
+      }
+      await logoNode?.dispose()
+      await titleNode?.dispose()
+      await logoGraphic?.dispose()
+    })
+  })
+}
+
+test("pointer sorting moves the card without opening its bookmark or editor", async ({
+  context,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 935 })
+  await start(page)
+  await toggle(page, false).click()
+  const grid = page.locator("[data-bookmark-grid]")
+  const first = github(page),
+    second = grid.locator('[data-bm-card-id="bm-vercel"]')
+  const grip = first.getByRole("button", { name: "调整 GitHub 的顺序" })
+  await grip.scrollIntoViewIfNeeded()
+  const a = await center(grip),
+    b = await center(second)
+  await page.mouse.move(a.x, a.y)
+  await page.mouse.down()
+  await page.mouse.move(a.x + 12, a.y, { steps: 3 })
+  await expect(grip).toHaveAttribute("aria-pressed", "true")
+  const preview = page.locator(".bookmark-card-face[inert]")
+  await expect(preview.getByText("GitHub", { exact: true })).toBeVisible()
+  await expect(
+    preview.getByText("代码托管与开源协作", { exact: true })
+  ).toBeVisible()
+  await expect(
+    preview
+      .locator(".bookmark-card-logo-art img, .bookmark-card-logo-art svg")
+      .first()
+  ).toBeVisible()
+  await page.mouse.move(b.x, b.y, { steps: 12 })
+  await expect(
+    page
+      .locator('[aria-live="assertive"]')
+      .filter({ hasText: "over droppable area bm-vercel" })
+  ).toHaveCount(1)
+  await page.mouse.up()
+  await expect(grid.locator(root).nth(1)).toHaveAttribute(
+    "data-bm-card-id",
+    "bm-github"
+  )
+  expect(context.pages()).toHaveLength(1)
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+})
+
+for (const reduced of [false, true]) {
+  test(`card controls and logo ${reduced ? "switch immediately with reduced motion" : "transition in and out on painted frames"}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 935 })
+    await start(page)
+    const card = github(page)
+    // Start motion sampling after the page has mounted. The page's own opening
+    // sequence remains separate from the edit interaction being measured here.
+    if (!reduced) await page.emulateMedia({ reducedMotion: "no-preference" })
+    await expect(card.locator(".bookmark-card-logo")).toBeVisible()
+    const recording = await card.evaluateHandle((el) => {
+      const logo = el.querySelector<HTMLElement>(".bookmark-card-logo")!
+      const parts = [
+        logo,
+        ...logo.querySelectorAll<HTMLElement>("span, img, svg"),
+      ]
+      const frames: {
+        editing: boolean
+        opacity: number
+        x: number
+        y: number
+        angle: number
+      }[] = []
+      let raf = 0
+      const sample = () => {
+        const face = el.querySelector<HTMLElement>(".bookmark-card-actions")
+        const r = logo.getBoundingClientRect(),
+          container = el.getBoundingClientRect()
+        const angle = parts.reduce((max, node) => {
+          const style = getComputedStyle(node),
+            m =
+              style.transform === "none"
+                ? new DOMMatrix()
+                : new DOMMatrix(style.transform)
+          const degrees =
+            (Math.atan2(m.b, m.a) * 180) / Math.PI +
+            (parseFloat(style.rotate) || 0)
+          return Math.max(max, Math.abs(degrees))
+        }, 0)
+        frames.push({
+          editing: el.getAttribute("data-editing") === "true",
+          opacity: face ? Number(getComputedStyle(face).opacity) : 0,
+          x: r.x + r.width / 2 - container.x,
+          y: r.y + r.height / 2 - container.y,
+          angle,
+        })
+        raf = requestAnimationFrame(sample)
+      }
+      sample()
+      return { frames, stop: () => cancelAnimationFrame(raf) }
+    })
+    const baseline = await recording.evaluate((r) => r.frames[0])
+    expect(baseline.opacity).toBe(0)
+    await toggle(page, false).click()
+    await expect
+      .poll(() => recording.evaluate((r) => r.frames.at(-1)!.opacity))
+      .toBeGreaterThan(0.99)
+    // Let the logo settle even when its timing differs from the toolbar.
+    await expect
+      .poll(() =>
+        card
+          .locator(".bookmark-card-logo")
+          .evaluate(
+            (el) =>
+              el.getAnimations().filter((a) => a.playState === "running").length
+          )
+      )
+      .toBe(0)
+    // Use the artwork's own matrix after its container settles, to distinguish
+    // the continuous edit cue from a one-off shift into the editing position.
+    const motion = await card.locator(".bookmark-card-logo-art").evaluate(
+      (art) =>
+        new Promise<{ rotation: number; translation: number }>((resolve) => {
+          const start = performance.now()
+          const samples: { x: number; y: number; angle: number }[] = []
+          function frame() {
+            const v = getComputedStyle(art).transform
+            const m = v === "none" ? new DOMMatrix() : new DOMMatrix(v)
+            samples.push({
+              x: m.e,
+              y: m.f,
+              angle: (Math.atan2(m.b, m.a) * 180) / Math.PI,
+            })
+            if (performance.now() - start < 700)
+              return void requestAnimationFrame(frame)
+            const spread = (key: keyof (typeof samples)[number]) =>
+              Math.max(...samples.map((s) => s[key])) -
+              Math.min(...samples.map((s) => s[key]))
+            resolve({
+              rotation: spread("angle"),
+              translation: Math.hypot(spread("x"), spread("y")),
+            })
+          }
+          requestAnimationFrame(frame)
+        })
+    )
+    if (reduced) {
+      expect(motion.rotation).toBeLessThan(0.01)
+      expect(motion.translation).toBeLessThan(0.01)
+    } else {
+      expect(motion.rotation).toBeGreaterThan(0.5)
+      expect(motion.translation).toBeGreaterThan(0.25)
+    }
+    await toggle(page, true).click()
+    await expect
+      .poll(() => recording.evaluate((r) => r.frames.at(-1)!.opacity))
+      .toBeLessThan(0.01)
+    await expect
+      .poll(() =>
+        card
+          .locator(".bookmark-card-logo")
+          .evaluate(
+            (el) =>
+              el.getAnimations().filter((a) => a.playState === "running").length
+          )
+      )
+      .toBe(0)
+    const frames = await recording.evaluate((r) => {
+      r.stop()
+      return r.frames
+    })
+    await recording.dispose()
+    const entered = frames.findIndex((f) => f.editing),
+      left = frames.findIndex((f, i) => i > entered && !f.editing)
+    expect(entered).toBeGreaterThanOrEqual(0)
+    expect(left).toBeGreaterThan(entered)
+    const entry = frames.slice(entered, left),
+      exit = frames.slice(left),
+      mid = (a: typeof frames) =>
+        a.some((f) => f.opacity > 0.02 && f.opacity < 0.98)
+    expect(mid(entry)).toBe(!reduced)
+    expect(mid(exit)).toBe(!reduced)
+    if (!reduced) {
+      const offset = (f: typeof baseline) =>
+        Math.hypot(f.x - baseline.x, f.y - baseline.y)
+      const travel = Math.max(...entry.map(offset))
+      expect(travel).toBeGreaterThan(2)
+      expect(
+        Math.max(...entry.map((f) => Math.abs(f.angle - baseline.angle)))
+      ).toBeGreaterThan(0.5)
+      for (const part of [entry, exit])
+        expect(
+          part.some((f) => offset(f) > 0.25 && offset(f) < travel - 0.25)
+        ).toBe(true)
+      expect(offset(exit.at(-1)!)).toBeLessThan(1)
+    }
+    await expect(card.getByRole("link")).toHaveAttribute(
+      "href",
+      /^https:\/\/github\.com\/?$/
+    )
+  })
+}

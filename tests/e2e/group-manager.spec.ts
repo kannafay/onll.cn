@@ -29,6 +29,17 @@ for (const touch of [false, true]) {
             })
           )
           localStorage.setItem(
+            keys.bookmarks,
+            JSON.stringify(
+              Array.from({ length: 117 }, (_, i) => ({
+                id: "bookmark-" + i,
+                title: "书签 " + i,
+                url: "https://example.com/" + i,
+                groupId: i < 102 ? "extra-1" : "extra-2",
+              }))
+            )
+          )
+          localStorage.setItem(
             keys.groups,
             JSON.stringify([
               ...groups,
@@ -48,8 +59,41 @@ for (const touch of [false, true]) {
         }
       )
       await page.goto("/", { waitUntil: "domcontentloaded" })
-      await page.getByRole("button", { name: "分组与书签管理" }).click()
+      await page.getByRole("button", { name: "分组管理", exact: true }).click()
       const panel = page.getByRole("dialog", { name: "分组排序与管理" })
+      const title = panel.getByRole("heading", { name: "分组管理" })
+      await expect(title).toBeVisible()
+      const headerCount = title.locator("..").locator("[data-group-count]")
+      const counts = [
+        [headerCount, "15", true],
+        [
+          panel.locator('[data-group-chip="extra-1"] [data-group-count]'),
+          "102",
+          false,
+        ],
+        [
+          panel.locator('[data-group-chip="extra-2"] [data-group-count]'),
+          "15",
+          true,
+        ],
+        [
+          panel.locator('[data-group-chip="extra-0"] [data-group-count]'),
+          "0",
+          true,
+        ],
+      ] as const
+      for (const [badge, value, circular] of counts) {
+        await expect(badge).toContainText(value)
+        const box = await badge.boundingBox()
+        expect(box).not.toBeNull()
+        if (circular) expect(Math.abs(box!.width - box!.height)).toBeLessThan(1)
+        else expect(box!.width - box!.height).toBeGreaterThan(3)
+        expect(
+          await badge.evaluate((el) =>
+            parseFloat(getComputedStyle(el).borderRadius)
+          )
+        ).toBeGreaterThanOrEqual(box!.height / 2)
+      }
       const rail = panel.locator(
         ".os-scrollbar-vertical.os-scrollbar-visible:not(.os-scrollbar-unusable)"
       )
@@ -102,7 +146,12 @@ for (const touch of [false, true]) {
         ).toBe(true)
       }
       if (touch) await edit.tap()
-      else await edit.click()
+      else {
+        await row.getByRole("button", { name: /调整分组/ }).focus()
+        await page.keyboard.press("Tab")
+        await expect(edit).toBeFocused()
+        await page.keyboard.press("Enter")
+      }
       const form = page.getByRole("dialog", { name: "编辑书签分组" })
       await expect(form).toBeVisible()
       await form.getByRole("button", { name: "取消", exact: true }).click()

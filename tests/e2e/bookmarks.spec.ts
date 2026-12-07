@@ -1,12 +1,17 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 
 async function editBookmarks(page: Page) {
-  await page.getByRole("button", { name: "分组与书签管理" }).click()
-  const editSwitch = page.getByRole("switch", { name: "编辑卡片布局" })
-  await editSwitch.click()
-  await expect(editSwitch).toBeChecked()
-  await page.getByRole("button", { name: "收起分组管理" }).click()
+  await page.getByRole("button", { name: "编辑卡片布局", exact: true }).click()
+  await expect(
+    page.getByRole("button", { name: "完成卡片编辑", exact: true })
+  ).toBeVisible()
   await expect(page.getByRole("dialog")).toHaveCount(0)
+}
+
+async function pickUpBookmark(page: Page, handle: Locator) {
+  await handle.focus()
+  await page.keyboard.press("Space")
+  await expect(handle).toHaveAttribute("aria-pressed", "true")
 }
 
 test("Enter follows the focused bookmark without starting a drag", async ({
@@ -27,7 +32,7 @@ test("Enter follows the focused bookmark without starting a drag", async ({
   await page.keyboard.press("Enter")
   const opened = await newPage
   await expect(opened).toHaveURL(/^https:\/\/github\.com\/?$/)
-  await expect(page.getByRole("button", { name: "完成书签编辑" })).toHaveCount(
+  await expect(page.getByRole("button", { name: "完成卡片编辑" })).toHaveCount(
     0
   )
   await opened.close()
@@ -51,9 +56,14 @@ test("desktop editing keeps four columns and saves horizontal reordering", async
   const positions = () =>
     grid.evaluate((el) => {
       const origin = el.getBoundingClientRect()
-      return Array.from(el.children, (card) => {
+      return Array.from(el.querySelectorAll("[data-bm-card-id]"), (card) => {
         const box = card.getBoundingClientRect()
-        return [Math.round(box.x - origin.x), Math.round(box.y - origin.y)]
+        return [
+          Math.round(box.x - origin.x),
+          Math.round(box.y - origin.y),
+          Math.round(box.width),
+          Math.round(box.height),
+        ]
       })
     })
   await expect(cards).toHaveCount(12)
@@ -92,9 +102,7 @@ test("desktop editing keeps four columns and saves horizontal reordering", async
 
   // Exercise the enlarged drag preview with motion enabled.
   await page.emulateMedia({ reducedMotion: "no-preference" })
-  await handle.focus()
-  await page.keyboard.press("Space")
-  await expect(handle).toHaveAttribute("aria-pressed", "true")
+  await pickUpBookmark(page, handle)
   await page.keyboard.press("ArrowRight")
   await expect(
     page
@@ -106,6 +114,33 @@ test("desktop editing keeps four columns and saves horizontal reordering", async
   await expect.poll(order).toEqual(reordered)
   await page.reload()
   await expect.poll(order).toEqual(reordered)
+})
+
+test("the first directional key after keyboard pickup moves exactly one card", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.setViewportSize({ width: 1366, height: 935 })
+  await page.goto("/")
+  await editBookmarks(page)
+  const cards = page.locator("[data-bookmark-grid] [data-bm-card-id]")
+  const source = cards
+    .first()
+    .getByRole("button", { name: "调整 GitHub 的顺序" })
+  await source.focus()
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  // Deliver both real keys before any deferred pickup listeners can run.
+  await page.keyboard.press("Space")
+  await page.keyboard.press("ArrowRight")
+  await page.clock.runFor(96)
+  await expect(page.locator('[aria-live="assertive"]')).toContainText(
+    "over droppable area bm-vercel"
+  )
+  await page.keyboard.press("Space")
+  await page.clock.runFor(96)
+  await expect(cards.nth(0)).toHaveAttribute("data-bm-card-id", "bm-vercel")
+  await expect(cards.nth(1)).toHaveAttribute("data-bm-card-id", "bm-github")
+  await expect(cards.nth(2)).toHaveAttribute("data-bm-card-id", "bm-bilibili")
 })
 
 test.describe("phone bookmarks", () => {
@@ -133,7 +168,19 @@ test.describe("phone bookmarks", () => {
     expect(await name.evaluate((el) => el.clientWidth >= el.scrollWidth)).toBe(
       true
     )
+    const layout = () =>
+      cards.evaluateAll((els) => {
+        const first = els[0].getBoundingClientRect()
+        return els.map((el) => {
+          const r = el.getBoundingClientRect()
+          return [r.x - first.x, r.y - first.y, r.width, r.height].map(
+            Math.round
+          )
+        })
+      })
+    const browsing = await layout()
     await editBookmarks(page)
+    await expect.poll(layout).toEqual(browsing)
     const handle = grid.getByRole("button", {
       name: "调整 GitHub 的顺序",
       exact: true,
@@ -145,26 +192,24 @@ test.describe("phone bookmarks", () => {
     const remove = await grid
       .getByRole("button", { name: "删除 GitHub", exact: true })
       .boundingBox()
-    expect(edit?.width).toBeGreaterThanOrEqual(44)
-    expect(remove?.height).toBeGreaterThanOrEqual(44)
-    expect(remove!.x - edit!.x - edit!.width).toBeGreaterThanOrEqual(4)
+    expect(edit?.width).toBeGreaterThanOrEqual(24)
+    expect(remove?.height).toBeGreaterThanOrEqual(24)
+    expect(remove!.x - edit!.x - edit!.width).toBeGreaterThanOrEqual(0)
 
-    await handle.focus()
-    await page.keyboard.press("Space")
-    await expect(handle).toHaveAttribute("aria-pressed", "true")
+    await pickUpBookmark(page, handle)
     await page.keyboard.press("ArrowDown")
     await expect(
       page
         .locator('[aria-live="assertive"]')
-        .filter({ hasText: "over droppable area bm-vercel" })
+        .filter({ hasText: "over droppable area bm-youtube" })
     ).toHaveCount(1)
     await page.keyboard.press("Space")
-    await expect(cards.nth(1)).toHaveAttribute("data-bm-card-id", "bm-github")
+    await expect(cards.nth(3)).toHaveAttribute("data-bm-card-id", "bm-github")
     await handle.focus()
     await page.keyboard.press("Escape")
     await expect(grid.locator('[data-bm-card-id="bm-github"] a')).toBeFocused()
     await page.reload()
-    await expect(cards.nth(1)).toHaveAttribute("data-bm-card-id", "bm-github")
+    await expect(cards.nth(3)).toHaveAttribute("data-bm-card-id", "bm-github")
   })
 
   test("touch can enter edit mode by holding a card and scroll its body afterwards", async ({
@@ -202,7 +247,7 @@ test.describe("phone bookmarks", () => {
     await send("touchEnd")
     const scrollable = page.locator("[data-overlayscrollbars-viewport]").first()
     const position = () => scrollable.evaluate((el) => el.scrollTop)
-    const body = card.locator("span.truncate")
+    const body = card.locator(".bookmark-card-copy")
     await body.scrollIntoViewIfNeeded()
     const box = (await body.boundingBox())!
     const x = box.x + box.width / 2

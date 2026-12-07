@@ -125,16 +125,29 @@ test("group, appearance and weather popovers use the shared action roles", async
   page,
 }) => {
   await openPage(page, "dark")
-  await page.getByRole("button", { name: "分组与书签管理" }).click()
+  await page.getByRole("button", { name: "分组管理", exact: true }).click()
   const groups = page.getByRole("dialog", { name: "分组排序与管理" })
   const create = groups.getByRole("button", { name: "新建", exact: true })
   await expect(create.locator("..")).toHaveAttribute(
     "data-glass-action-frame",
-    "primary"
+    "secondary"
   )
   await expect(
     groups.getByRole("button", { name: /删除分组/ }).first()
   ).toHaveAttribute("data-glass-icon", "destructive")
+  const edit = groups.getByRole("button", { name: /编辑分组/ }).first()
+  const remove = groups.getByRole("button", { name: /删除分组/ }).first()
+  await expect(remove).toHaveCSS(
+    "color",
+    await edit.evaluate((el) => getComputedStyle(el).color)
+  )
+  await expect(remove).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+  await create.click()
+  const form = page.getByRole("dialog", { name: "新建书签分组" })
+  await expect(form).toBeVisible()
+  await form.getByRole("button", { name: "取消", exact: true }).click()
+  await expect(form).toHaveCount(0)
+  await expect(groups).toBeVisible()
   const close = groups.getByRole("button", { name: "收起分组管理" })
   const base = await iconStyle(close)
   await close.click()

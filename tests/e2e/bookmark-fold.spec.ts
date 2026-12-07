@@ -327,9 +327,7 @@ test("expanded keyboard sorting crosses the twelfth bookmark and survives reload
   await page.setViewportSize({ width: 1366, height: 935 })
   await start(page)
   await page.locator(toggleSelector).click()
-  await page.getByRole("button", { name: "分组与书签管理" }).click()
-  await page.getByRole("switch", { name: "编辑卡片布局" }).click()
-  await page.getByRole("button", { name: "收起分组管理" }).click()
+  await page.getByRole("button", { name: "编辑卡片布局", exact: true }).click()
   await expect(page.getByRole("dialog")).toHaveCount(0)
   const cards = page.locator(gridSelector + " [data-bm-card-id]")
   const prior = await cards.evaluateAll((nodes) =>
