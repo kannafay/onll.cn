@@ -322,7 +322,7 @@ function GroupSelectField({
               damping: 30,
               mass: 0.65,
             }}
-            className="absolute inset-x-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-xl border border-foreground/[0.12] bg-[#f8fafc]/96 text-[13px] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.58),inset_0_1px_0_var(--glass-highlight)] backdrop-blur-2xl dark:bg-[#10141f]/96"
+            className="absolute inset-x-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-xl border border-foreground/[0.12] glass-material-panel text-[13px] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.58),inset_0_1px_0_var(--glass-highlight)]"
           >
             <OverlayScrollbarsComponent
               defer

@@ -7,6 +7,8 @@ export type SpotlightShape = 'circle' | 'beam';
 
 export type SpotlightCardProps = React.HTMLAttributes<HTMLDivElement> & {
   ref?: React.Ref<HTMLDivElement>;
+  /** Only standalone surfaces sample the page. Inset controls share their parent's glass. */
+  material?: 'glass' | 'panel' | 'inset';
   spotlightColor?: string;
   intensity?: number;
   spotlightSize?: number;
@@ -21,7 +23,7 @@ export type SpotlightCardProps = React.HTMLAttributes<HTMLDivElement> & {
   theme?: 'dark' | 'light';
 };
 
-type Palette = { surface: string; border: string; shadow: string; light: string; fill: number; edge: number };
+type Palette = { light: string; fill: number; edge: number };
 
 type Settings = {
   shape: SpotlightShape;
@@ -39,17 +41,11 @@ type Settings = {
 
 const THEMES: Record<'dark' | 'light', Palette> = {
   dark: {
-    surface: '#111111',
-    border: 'rgba(255, 255, 255, 0.08)',
-    shadow: '0 24px 48px -24px rgba(0, 0, 0, 0.6)',
     light: '#ffffff',
     fill: 1,
     edge: 1
   },
   light: {
-    surface: '#ffffff',
-    border: 'rgba(24, 24, 27, 0.1)',
-    shadow: '0 1px 2px rgba(24, 24, 27, 0.04), 0 18px 40px -20px rgba(24, 24, 27, 0.16)',
     light: '#18181b',
     fill: 0.28,
     edge: 0.7
@@ -88,11 +84,18 @@ const falloff = (color: string, softness: number) => {
 };
 
 const CARD =
-  'relative isolate overflow-hidden rounded-3xl p-8 [background-color:var(--spotlight-card-surface)] [background-image:var(--spotlight-card-sheen,none)] [box-shadow:var(--spotlight-card-shadow)]';
+  'relative overflow-hidden rounded-3xl p-8 [background-image:var(--spotlight-card-sheen,none)] [box-shadow:var(--spotlight-card-shadow)]';
+
+const MATERIAL_SURFACE = {
+  inset: 'var(--glass-inset-tint)',
+  glass: 'var(--glass-tint)',
+  panel: 'var(--glass-panel-tint)',
+};
 
 const SpotlightCard = ({
   ref,
   children,
+  material = 'inset',
   className = '',
   style,
   spotlightColor,
@@ -365,12 +368,21 @@ const SpotlightCard = ({
     <div
       {...rest}
       ref={assignRootRef}
-      className={cn(CARD, className)}
+      className={cn(
+        CARD,
+        material === 'inset'
+          ? 'isolate [background-color:var(--spotlight-card-surface)]'
+          : 'glass-material z-0',
+        material === 'panel' && 'glass-material-panel',
+        className
+      )}
       style={
         {
-          '--spotlight-card-surface': palette.surface,
-          '--spotlight-card-border': palette.border,
-          '--spotlight-card-shadow': palette.shadow,
+          '--spotlight-card-surface': MATERIAL_SURFACE[material],
+          '--spotlight-card-border': 'var(--glass-border-outer)',
+          '--spotlight-card-shadow': material === 'inset' ? 'none' : 'var(--glass-shadow)',
+          '--spotlight-card-rim': material === 'inset' ? 'none' : 'var(--glass-rim-diagonal)',
+          '--spotlight-card-sheen': material === 'inset' ? 'none' : 'var(--glass-surface-sheen)',
           ...style
         } as React.CSSProperties
       }

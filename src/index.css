@@ -67,9 +67,12 @@
   --ring: oklch(0.55 0.12 225);
   --radius: 0.625rem;
 
-  --glass-bg: rgba(255, 255, 255, 0.62);
-  --glass-bg-strong: rgba(252, 253, 255, 0.84);
-  --glass-bg-hover: rgba(255, 255, 255, 0.82);
+  --glass-bg: rgba(250, 252, 255, 0.57);
+  --glass-bg-strong: rgba(248, 251, 255, 0.74);
+  --glass-bg-hover: rgba(251, 253, 255, 0.72);
+  --glass-solid: #edf2f8;
+  --glass-panel-solid: #f7f9fc;
+  --glass-inset-tint: rgba(255, 255, 255, 0.36);
   --glass-highlight: rgba(255, 255, 255, 0.92);
   --glass-border-outer: rgba(15, 23, 42, 0.085);
   --glass-rim-diagonal: linear-gradient(
@@ -92,8 +95,6 @@
   --glass-search-shadow:
     0 20px 44px -18px rgba(15, 23, 42, 0.16),
     0 2px 8px -2px rgba(15, 23, 42, 0.06);
-  --glass-card-surface: rgba(255, 255, 255, 0.62);
-  --glass-card-border: rgba(15, 23, 42, 0.085);
   --glass-card-shadow: 0 10px 28px -16px rgba(15, 23, 42, 0.13);
 }
 
@@ -117,9 +118,12 @@
   --input: rgba(255, 255, 255, 0.13);
   --ring: oklch(0.74 0.11 215);
 
-  --glass-bg: rgba(13, 18, 29, 0.56);
-  --glass-bg-strong: rgba(10, 14, 23, 0.84);
-  --glass-bg-hover: rgba(22, 29, 45, 0.72);
+  --glass-bg: rgba(15, 21, 33, 0.57);
+  --glass-bg-strong: rgba(15, 20, 31, 0.76);
+  --glass-bg-hover: rgba(25, 32, 46, 0.71);
+  --glass-solid: #1b2230;
+  --glass-panel-solid: #151c28;
+  --glass-inset-tint: rgba(225, 236, 255, 0.065);
   --glass-highlight: rgba(255, 255, 255, 0.11);
   --glass-border-outer: rgba(255, 255, 255, 0.09);
   --glass-rim-diagonal: linear-gradient(
@@ -142,9 +146,38 @@
   --glass-search-shadow:
     0 24px 56px -20px rgba(0, 0, 0, 0.75),
     0 4px 14px -6px rgba(0, 0, 0, 0.5);
-  --glass-card-surface: rgba(14, 19, 31, 0.54);
-  --glass-card-border: rgba(255, 255, 255, 0.085);
   --glass-card-shadow: 0 14px 34px -18px rgba(0, 0, 0, 0.65);
+}
+
+/* Resolve the material on the theme root so portaled panels match the page. */
+:root {
+  --glass-filter: none;
+  --glass-scrim-filter: none;
+  --glass-tint: var(--glass-solid);
+  --glass-panel-tint: var(--glass-panel-solid);
+  --glass-hover-tint: var(--glass-panel-solid);
+  --glass-card-surface: var(--glass-tint);
+  --glass-card-border: var(--glass-border-outer);
+}
+
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  :root {
+    --glass-filter: blur(24px) saturate(145%);
+    --glass-scrim-filter: blur(6px);
+    --glass-tint: var(--glass-bg);
+    --glass-panel-tint: var(--glass-bg-strong);
+    --glass-hover-tint: var(--glass-bg-hover);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-filter: none;
+    --glass-scrim-filter: none;
+    --glass-tint: var(--glass-solid);
+    --glass-panel-tint: var(--glass-panel-solid);
+    --glass-hover-tint: var(--glass-panel-solid);
+  }
 }
 
 @layer base {
@@ -167,18 +200,47 @@
   }
 }
 
-.glass-surface {
-  background: var(--glass-bg);
-  backdrop-filter: blur(24px) saturate(155%);
-  -webkit-backdrop-filter: blur(24px) saturate(155%);
-  box-shadow: var(--glass-shadow);
+/* Apply the filter once per independent surface. Keep the WebKit declaration
+   first so the production CSS retains the standard one for other engines. */
+.glass-material,
+.glass-material-panel,
+.glass-surface,
+.glass-surface-strong,
+.glass-pill,
+.glass-search {
+  background-color: var(--glass-tint);
+  background-image: var(--glass-surface-sheen);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
+
+.glass-material-panel,
+.glass-surface-strong {
+  background-color: var(--glass-panel-tint);
+}
+
+.glass-material-inset {
+  background-color: var(--glass-inset-tint);
+}
+
+.glass-scrim {
+  -webkit-backdrop-filter: var(--glass-scrim-filter);
+  backdrop-filter: var(--glass-scrim-filter);
+}
+
+/* Keep the wallpaper edge to edge and interactive controls inside the safe area. */
+.startpage-content {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
+.glass-surface,
+.glass-surface-strong {
   border: 1px solid var(--glass-border-outer);
+  box-shadow: var(--glass-shadow);
 }
 
 .glass-search {
-  background: var(--glass-bg);
-  backdrop-filter: blur(28px) saturate(165%);
-  -webkit-backdrop-filter: blur(28px) saturate(165%);
   box-shadow: var(--glass-search-shadow);
   border: 1px solid var(--glass-border-outer);
   transition:
@@ -189,15 +251,11 @@
 }
 
 .glass-search:focus-within {
-  background: rgba(255, 255, 255, 0.92);
+  background-color: var(--glass-panel-tint);
   border-color: color-mix(in srgb, var(--ring) 45%, var(--glass-border-outer));
   box-shadow:
     var(--glass-search-shadow),
     0 0 0 3px color-mix(in srgb, var(--ring) 16%, transparent);
-}
-
-.dark .glass-search:focus-within {
-  background: rgba(8, 12, 22, 0.78);
 }
 
 .glass-input-field {
@@ -208,29 +266,16 @@
 
 .glass-input-field:focus-within,
 .glass-input-field[data-open="true"] {
-  background-color: rgba(255, 255, 255, 0.92);
+  background-color: var(--glass-hover-tint);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--ring) 45%, var(--glass-border-outer)),
     0 0 0 3px color-mix(in srgb, var(--ring) 16%, transparent);
-}
-
-.dark .glass-input-field:focus-within,
-.dark .glass-input-field[data-open="true"] {
-  background-color: rgba(8, 12, 22, 0.78);
 }
 
 .glass-input-field[data-invalid="true"] {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--destructive) 65%, transparent),
     0 0 0 3px color-mix(in srgb, var(--destructive) 18%, transparent);
-}
-
-.glass-surface-strong {
-  background: var(--glass-bg-strong);
-  backdrop-filter: blur(32px) saturate(175%);
-  -webkit-backdrop-filter: blur(32px) saturate(175%);
-  box-shadow: var(--glass-shadow);
-  border: 1px solid var(--glass-border-outer);
 }
 
 .glass-rim-overlay {
@@ -247,10 +292,6 @@
 
 .glass-pill {
   position: relative;
-  background-color: var(--glass-bg);
-  background-image: var(--glass-surface-sheen);
-  backdrop-filter: blur(24px) saturate(168%);
-  -webkit-backdrop-filter: blur(24px) saturate(168%);
   box-shadow: 0 8px 22px -12px rgba(0, 0, 0, 0.32);
   border: 1px solid var(--glass-border-outer);
   transition:
@@ -280,8 +321,10 @@
   display: none;
 }
 
-.glass-pill:hover {
-  background: var(--glass-bg-hover);
+@media (hover: hover) {
+  .glass-pill:hover {
+    background-color: var(--glass-hover-tint);
+  }
 }
 
 .glass-active-pill {

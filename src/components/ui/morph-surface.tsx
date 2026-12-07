@@ -77,17 +77,8 @@ let morphIdSeed = 0
 const activeMorphControllers = new Set<ActiveMorphController>()
 
 function getShellVisuals(isDark: boolean, isPopover: boolean) {
-  const collapsedBg = isDark
-    ? "rgba(13, 18, 29, 0.56)"
-    : "rgba(255, 255, 255, 0.62)"
-  const expandedBg = isDark
-    ? "rgba(10, 14, 23, 0.84)"
-    : "rgba(252, 253, 255, 0.84)"
-
   if (isPopover) {
     return {
-      collapsedBg,
-      expandedBg,
       collapsed: "0px 8px 22px -12px rgba(0, 0, 0, 0.32)",
       expanded: isDark
         ? "0px 26px 60px -14px rgba(0, 0, 0, 0.68)"
@@ -95,8 +86,6 @@ function getShellVisuals(isDark: boolean, isPopover: boolean) {
     }
   }
   return {
-    collapsedBg,
-    expandedBg,
     collapsed: "0px 8px 22px -12px rgba(0, 0, 0, 0.32)",
     expanded: isDark
       ? "0px 28px 70px -16px rgba(0, 0, 0, 0.72)"
@@ -380,13 +369,13 @@ export function MorphSurface({
   const isClosingRef = useRef(false)
   const morphIdRef = useRef<number | null>(null)
   const onOpenChangeRef = useRef(onOpenChange)
-  const lastOpenedDarkRef = useRef<boolean | null>(null)
   const activeAnchorRef = useRef<HTMLElement | null>(null)
   const anchorOriginalStyleRef = useRef<{
     opacity: string
     pointerEvents: string
   } | null>(null)
   const suppressAnchorClickCleanupRef = useRef<(() => void) | null>(null)
+  const lastThemeModeRef = useRef(themeMode)
   const onClosedRef = useRef(onClosed)
   const resolveCollapsedRectRef = useRef(resolveCollapsedRect)
 
@@ -482,15 +471,25 @@ export function MorphSurface({
 
   const computeTargetRect = useCallback(
     (contentEl: HTMLElement, anchor: HTMLElement | null) => {
-      const vw = window.innerWidth
-      const vh = window.innerHeight
+      const viewport = window.visualViewport
+      const atPageScale = viewport && Math.abs(viewport.scale - 1) < 0.01
+      const bounds = rootRef.current && window.getComputedStyle(rootRef.current)
+      const insetLeft = parseFloat(bounds?.paddingLeft || "0")
+      const insetRight = parseFloat(bounds?.paddingRight || "0")
+      const insetTop = parseFloat(bounds?.paddingTop || "0")
+      const insetBottom = parseFloat(bounds?.paddingBottom || "0")
+      const originX = insetLeft + (atPageScale ? viewport.offsetLeft : 0)
+      const originY = insetTop + (atPageScale ? viewport.offsetTop : 0)
+      const vw = window.innerWidth - insetLeft - insetRight
+      const vh =
+        (atPageScale ? viewport.height : window.innerHeight) - insetTop - insetBottom
 
       if (placement === "right-sheet") {
-        const w = Math.min(maxWidth, Math.max(280, vw - 24))
-        const h = Math.max(240, vh - 24)
+        const w = Math.min(maxWidth, Math.max(1, vw - 24))
+        const h = Math.max(1, vh - 24)
         return {
-          left: Math.round(vw - w - 12),
-          top: 12,
+          left: Math.round(originX + vw - w - 12),
+          top: Math.round(originY + 12),
           width: Math.round(w),
           height: Math.round(h),
           maxHeight: Math.round(h),
@@ -498,7 +497,7 @@ export function MorphSurface({
       }
 
       const horizontalPad = isPopover ? 32 : vw < 640 ? 24 : 32
-      const w = Math.round(Math.min(maxWidth, Math.max(260, vw - horizontalPad)))
+      const w = Math.round(Math.min(maxWidth, Math.max(1, vw - horizontalPad)))
       const frameEl = frameRef.current
       const prevFrameWidth = frameEl?.style.width ?? ""
       const prevContentWidth = contentEl.style.width
@@ -521,9 +520,21 @@ export function MorphSurface({
         const rect = anchor.getBoundingClientRect()
         const rawLeft =
           placement === "anchor-end" ? rect.right - w : rect.left
-        const left = Math.round(Math.max(16, Math.min(vw - w - 16, rawLeft)))
-        const top = Math.round(Math.max(16, rect.top + offsetY))
-        const maxH = Math.max(200, vh - top - 16)
+        const left = Math.round(
+          Math.max(originX + 16, Math.min(originX + vw - w - 16, rawLeft))
+        )
+        // Allow short landscape viewports (and the on-screen keyboard) to
+        // take space from the panel instead of hiding its bottom actions.
+        const top = Math.round(
+          Math.max(
+            originY + 16,
+            Math.min(
+              rect.top + offsetY,
+              originY + vh - Math.min(200, measuredH) - 16
+            )
+          )
+        )
+        const maxH = Math.max(1, originY + vh - top - 16)
         const h = Math.min(maxH, measuredH)
         return {
           left,
@@ -535,11 +546,11 @@ export function MorphSurface({
       }
 
       if (placement === "top-center") {
-        const top = Math.round(Math.max(24, (vh * topVh) / 100))
-        const maxH = Math.max(220, vh - top - 24)
+        const top = Math.round(originY + Math.max(24, (vh * topVh) / 100))
+        const maxH = Math.max(1, originY + vh - top - 24)
         const h = Math.min(maxH, measuredH)
         return {
-          left: Math.round((vw - w) / 2),
+          left: Math.round(originX + (vw - w) / 2),
           top,
           width: w,
           height: Math.round(h),
@@ -547,11 +558,11 @@ export function MorphSurface({
         }
       }
 
-      const maxH = Math.max(220, vh - 32)
+      const maxH = Math.max(1, vh - 32)
       const h = Math.min(maxH, measuredH)
       return {
-        left: Math.round((vw - w) / 2),
-        top: Math.round(Math.max(16, (vh - h) / 2)),
+        left: Math.round(originX + (vw - w) / 2),
+        top: Math.round(originY + Math.max(16, (vh - h) / 2)),
         width: w,
         height: Math.round(h),
         maxHeight: Math.round(maxH),
@@ -601,55 +612,59 @@ export function MorphSurface({
   }, [open, hasBackdrop, suppressNextClickOnAnchor])
 
   useEffect(() => {
-    const shell = shellRef.current
-    if (!rendered || !shell) return
-    if (open) {
-      const isDarkNow =
-        themeMode !== undefined
-          ? themeMode === "dark"
-          : document.documentElement.classList.contains("dark")
-      lastOpenedDarkRef.current = isDarkNow
-      gsap.killTweensOf(shell, "backgroundColor")
-      gsap.set(shell, { clearProps: "backgroundColor" })
+    const material = glassSurfaceRef.current
+    const changed = lastThemeModeRef.current !== themeMode
+    lastThemeModeRef.current = themeMode
+    if (changed && open && rendered && material) {
+      gsap.killTweensOf(material, "backgroundColor")
+      gsap.set(material, { clearProps: "backgroundColor" })
     }
   }, [themeMode, rendered, open])
 
   useEffect(() => {
     if (!open || !rendered) return
-    const onResize = () => {
+    let pendingFrame = 0
+    const updateGeometry = () => {
+      pendingFrame = 0
+      // iOS may finish resizing its visual viewport before the opening tween ends.
+      if (tlRef.current?.isActive()) {
+        pendingFrame = window.requestAnimationFrame(updateGeometry)
+        return
+      }
       const frame = frameRef.current
       const shell = shellRef.current
       const content = contentRef.current
-      if (!frame || !shell || !content || tlRef.current?.isActive()) return
+      if (!frame || !shell || !content) return
       const anchor = isUsableAnchor(activeAnchorRef.current)
         ? activeAnchorRef.current
         : isUsableAnchor(anchorEl)
           ? anchorEl
           : null
       const target = computeTargetRect(content, anchor)
-      if (placement === "right-sheet" || fixedHeight) {
-        gsap.set(frame, {
-          x: Math.round(target.left),
-          y: Math.round(target.top),
-          width: target.width,
-          height: target.height,
-          scale: 1,
-          force3D: true,
-        })
-      } else {
-        gsap.set(frame, {
-          x: Math.round(target.left),
-          y: Math.round(target.top),
-          width: target.width,
-          maxHeight: target.maxHeight,
-          scale: 1,
-          force3D: true,
-        })
-        gsap.set(shell, { maxHeight: target.maxHeight })
-      }
+      gsap.set(frame, {
+        x: Math.round(target.left),
+        y: Math.round(target.top),
+        width: target.width,
+        height: placement === "right-sheet" || fixedHeight ? target.height : "auto",
+        maxHeight: `${target.maxHeight}px`,
+        scale: 1,
+        force3D: true,
+      })
+      gsap.set(shell, { maxHeight: `${target.maxHeight}px` })
     }
+    const onResize = () => {
+      if (!pendingFrame) pendingFrame = window.requestAnimationFrame(updateGeometry)
+    }
+    const viewport = window.visualViewport
     window.addEventListener("resize", onResize)
-    return () => window.removeEventListener("resize", onResize)
+    viewport?.addEventListener("resize", onResize)
+    viewport?.addEventListener("scroll", onResize)
+    return () => {
+      window.removeEventListener("resize", onResize)
+      viewport?.removeEventListener("resize", onResize)
+      viewport?.removeEventListener("scroll", onResize)
+      if (pendingFrame) window.cancelAnimationFrame(pendingFrame)
+    }
   }, [open, rendered, anchorEl, computeTargetRect, placement, fixedHeight])
 
   useLayoutEffect(() => {
@@ -681,10 +696,11 @@ export function MorphSurface({
     const frame = frameRef.current
     const shadowCollapsed = shadowCollapsedRef.current
     const shadowExpanded = shadowExpandedRef.current
-    const glassSurface = glassSurfaceRef.current
+    const material = glassSurfaceRef.current
+    const glassSurface = isTransparentAnchor ? material : null
     const shell = shellRef.current
     const content = contentRef.current
-    if (!frame || !shell || !content) return
+    if (!frame || !shell || !material || !content) return
 
     const wasOpen = prevOpenRef.current
     if (open === wasOpen) return
@@ -692,11 +708,10 @@ export function MorphSurface({
 
     const reduceMotion =
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-    const isDark =
-      themeMode !== undefined
-        ? themeMode === "dark"
-        : document.documentElement.classList.contains("dark")
-    const visuals = getShellVisuals(isDark, isPopover)
+    // Resolve the current theme and transparency preference only when a morph starts.
+    const glass = window.getComputedStyle(document.documentElement)
+    const collapsedBg = glass.getPropertyValue("--glass-tint").trim()
+    const expandedBg = glass.getPropertyValue("--glass-panel-tint").trim()
 
     tlRef.current?.kill()
 
@@ -726,7 +741,6 @@ export function MorphSurface({
         rootRef.current.style.pointerEvents = ""
       }
       frame.style.pointerEvents = ""
-      lastOpenedDarkRef.current = isDark
       restoreAnchor(true)
       const anchor = isUsableAnchor(anchorEl) ? anchorEl : null
       const target = computeTargetRect(content, anchor)
@@ -759,18 +773,16 @@ export function MorphSurface({
           width: target.width,
           height:
             placement === "right-sheet" || fixedHeight ? target.height : "auto",
-          maxHeight: target.maxHeight,
+          maxHeight: `${target.maxHeight}px`,
           borderRadius: resolvedRadius,
           opacity: 1,
           scale: 1,
           force3D: true,
         })
         gsap.set(shell, {
-          clearProps:
-            "backgroundColor,borderColor,backdropFilter,webkitBackdropFilter",
-          maxHeight: target.maxHeight,
+          maxHeight: `${target.maxHeight}px`,
           overflowX: "clip",
-          overflowY: placement === "center" ? "auto" : "clip",
+          overflowY: placement === "right-sheet" ? "clip" : "auto",
         })
         gsap.set(content, { opacity: 1, scale: 1, y: 0, width: "100%" })
         if (staggerItems.length > 0) {
@@ -793,27 +805,25 @@ export function MorphSurface({
               force3D: true,
             })
             gsap.set(shell, {
-              overflow: "clip",
-              clearProps:
-                "backgroundColor,borderColor,backdropFilter,webkitBackdropFilter",
+              overflowX: "clip",
+              overflowY: placement === "right-sheet" ? "clip" : "auto",
             })
           } else {
             gsap.set(frame, {
               x: Math.round(target.left),
               y: Math.round(target.top),
               height: "auto",
-              maxHeight: target.maxHeight,
+              maxHeight: `${target.maxHeight}px`,
               scale: 1,
               force3D: true,
             })
             gsap.set(shell, {
-              maxHeight: target.maxHeight,
+              maxHeight: `${target.maxHeight}px`,
               overflowX: "clip",
-              overflowY: placement === "center" ? "auto" : "clip",
-              clearProps:
-                "backgroundColor,borderColor,backdropFilter,webkitBackdropFilter",
+              overflowY: "auto",
             })
           }
+          gsap.set(material, { clearProps: "backgroundColor" })
           gsap.set(content, { width: "100%" })
           floatingBadgeHostRef.current?.replaceChildren()
         },
@@ -881,13 +891,10 @@ export function MorphSurface({
           scale: 1,
           force3D: true,
         })
-        gsap.set(shell, {
-          maxHeight: "none",
-          overflow: "clip",
-          ...(isTransparentAnchor || useInterruptedRect
-            ? {}
-            : { backgroundColor: visuals.collapsedBg }),
-        })
+        gsap.set(shell, { maxHeight: "none", overflow: "clip" })
+        if (!isTransparentAnchor && !useInterruptedRect) {
+          gsap.set(material, { backgroundColor: collapsedBg })
+        }
 
         if (collapsedEl) {
           if (useInterruptedRect) {
@@ -1089,9 +1096,9 @@ export function MorphSurface({
 
         if (!isTransparentAnchor) {
           tl.to(
-            shell,
+            material,
             {
-              backgroundColor: visuals.expandedBg,
+              backgroundColor: expandedBg,
               duration: 0.36,
               ease: EASE_AURORA_EXPO,
             },
@@ -1410,30 +1417,15 @@ export function MorphSurface({
               0.02
             )
           } else {
-            const startDark = lastOpenedDarkRef.current ?? isDark
-            if (startDark !== isDark) {
-              const prevVisuals = getShellVisuals(startDark, isPopover)
-              tl.fromTo(
-                shell,
-                { backgroundColor: prevVisuals.expandedBg },
-                {
-                  backgroundColor: visuals.collapsedBg,
-                  duration: 0.34,
-                  ease: EASE_ISLAND_SUCTION,
-                },
-                0.02
-              )
-            } else {
-              tl.to(
-                shell,
-                {
-                  backgroundColor: visuals.collapsedBg,
-                  duration: 0.36,
-                  ease: EASE_ISLAND_SUCTION,
-                },
-                0.02
-              )
-            }
+            tl.to(
+              material,
+              {
+                backgroundColor: collapsedBg,
+                duration: 0.36,
+                ease: EASE_ISLAND_SUCTION,
+              },
+              0.02
+            )
           }
 
           if (collapsedEl) {
@@ -1488,9 +1480,9 @@ export function MorphSurface({
             0.02
           )
             .to(
-              shell,
+              material,
               {
-                backgroundColor: visuals.collapsedBg,
+                backgroundColor: collapsedBg,
                 duration: 0.32,
                 ease: EASE_ISLAND_SUCTION,
               },
@@ -1568,9 +1560,9 @@ export function MorphSurface({
             )
           } else {
             tl.to(
-              shell,
+              material,
               {
-                backgroundColor: visuals.collapsedBg,
+                backgroundColor: collapsedBg,
                 duration: 0.36,
                 ease: EASE_ISLAND_SUCTION,
               },
@@ -1675,6 +1667,9 @@ export function MorphSurface({
     <div
       ref={rootRef}
       data-slot="morph-surface-root"
+      style={{
+        padding: "env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px)",
+      }}
       className={cn(
         "fixed inset-0 z-50",
         (!open || !hasBackdrop) && "pointer-events-none"
@@ -1691,7 +1686,7 @@ export function MorphSurface({
               onOpenChange(false)
             }
           }}
-          className="fixed inset-0 bg-black/38 backdrop-blur-md dark:bg-black/58"
+          className="fixed inset-0 glass-scrim bg-black/38 dark:bg-black/58"
         />
       )}
       <div
@@ -1702,7 +1697,6 @@ export function MorphSurface({
         data-slot="morph-surface-shell"
         className={cn(
           "pointer-events-auto fixed top-0 left-0 z-10 outline-none",
-          !isTransparentAnchor && "backdrop-blur-[24px] backdrop-saturate-[168%]",
           !open && "pointer-events-none"
         )}
       >
@@ -1718,25 +1712,25 @@ export function MorphSurface({
           className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0"
           style={{ boxShadow: liveVisuals.expanded }}
         />
-        {isTransparentAnchor && (
-          <div
-            ref={glassSurfaceRef}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 rounded-[inherit] border border-[var(--glass-border-outer)] bg-[var(--glass-bg-strong)] [background-image:var(--glass-surface-sheen)] opacity-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
-          >
-            <span
-              aria-hidden="true"
-              className="glass-rim-overlay pointer-events-none absolute -inset-px rounded-[inherit]"
-            />
-          </div>
-        )}
+        {/* Keep the filter outside the scrolling / transformed content. WebKit
+            can sample through this layer throughout the morph and while scrolling. */}
+        <div
+          ref={glassSurfaceRef}
+          data-slot="morph-surface-material"
+          aria-hidden="true"
+          className={cn(
+            "glass-material-panel pointer-events-none absolute inset-0 rounded-[inherit] border border-[var(--glass-border-outer)]",
+            isTransparentAnchor && "opacity-0"
+          )}
+        >
+          {isTransparentAnchor && (
+            <span className="glass-rim-overlay pointer-events-none absolute -inset-px rounded-[inherit]" />
+          )}
+        </div>
         <div
           ref={shellRef}
           className={cn(
-            "no-scrollbar relative size-full overflow-clip rounded-[inherit] text-popover-foreground",
-            isTransparentAnchor
-              ? "border border-transparent bg-transparent"
-              : "border border-[var(--glass-border-outer)] bg-[var(--glass-bg-strong)] [background-image:var(--glass-surface-sheen)]",
+            "no-scrollbar relative size-full overflow-clip overscroll-contain rounded-[inherit] border border-transparent text-popover-foreground",
             shellClassName
           )}
         >

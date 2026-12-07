@@ -294,7 +294,7 @@ function StaticBackgroundPreview({
                 : `radial-gradient(ellipse 85% 75% at 50% 25%, color-mix(in srgb, ${preset.spotlight} 20%, rgba(255, 255, 255, 0.92)) 0%, #e7eef8 100%)`,
             }}
           >
-            <span className="flex size-7 items-center justify-center rounded-full border border-foreground/12 bg-foreground/[0.06] text-muted-foreground/85 backdrop-blur-xs">
+            <span className="flex size-7 items-center justify-center rounded-full glass-material-inset border border-foreground/12 text-muted-foreground/85">
               <ImageIcon className="size-3.5" />
             </span>
           </div>

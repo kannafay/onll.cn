@@ -23,16 +23,17 @@ const Toaster = ({ theme = "dark", ...props }: ToasterProps) => {
       }}
       style={
         {
-          "--normal-bg": "var(--popover)",
+          "--normal-bg": "var(--glass-panel-tint)",
           "--normal-text": "var(--popover-foreground)",
-          "--normal-border": "var(--border)",
+          "--normal-border": "var(--glass-border-outer)",
           "--border-radius": "14px",
         } as React.CSSProperties
       }
       toastOptions={{
+        style: { backgroundImage: "var(--glass-surface-sheen)" },
         classNames: {
           toast:
-            "cn-toast backdrop-blur-2xl shadow-lg border border-border/80",
+            "cn-toast glass-material-panel shadow-lg border border-border/80",
           closeButton: "cn-toast-close",
           actionButton:
             "!rounded-lg !bg-foreground !text-background hover:!opacity-90 !font-medium !px-2.5 !py-1 !text-xs transition-opacity",

@@ -28,7 +28,7 @@ function DialogOverlay({
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-50 bg-black/38 transition-opacity duration-200 ease-out supports-backdrop-filter:backdrop-blur-md dark:bg-black/60 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0",
+        "fixed inset-0 isolate z-50 bg-black/38 transition-opacity duration-200 ease-out glass-scrim dark:bg-black/60 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0",
         className
       )}
       {...props}
@@ -50,7 +50,7 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-5 rounded-[22px] bg-popover p-6 text-sm text-popover-foreground shadow-[0_28px_70px_-18px_rgba(0,0,0,0.62)] ring-1 ring-white/10 transition-[opacity,scale] duration-260 ease-[cubic-bezier(0.22,1.22,0.36,1)] outline-none sm:max-w-sm data-[ending-style]:scale-[0.95] data-[ending-style]:opacity-0 data-[ending-style]:duration-150 data-[ending-style]:ease-in data-[starting-style]:scale-[0.94] data-[starting-style]:opacity-0",
+          "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-5 rounded-[22px] glass-material-panel p-6 text-sm text-popover-foreground shadow-[0_28px_70px_-18px_rgba(0,0,0,0.62)] ring-1 ring-white/10 transition-[opacity,scale] duration-260 ease-[cubic-bezier(0.22,1.22,0.36,1)] outline-none sm:max-w-sm data-[ending-style]:scale-[0.95] data-[ending-style]:opacity-0 data-[ending-style]:duration-150 data-[ending-style]:ease-in data-[starting-style]:scale-[0.94] data-[starting-style]:opacity-0",
           className
         )}
         {...props}

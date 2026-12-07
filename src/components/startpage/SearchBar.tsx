@@ -199,6 +199,7 @@ export function SearchBar({
       aria-label="站外搜索"
     >
       <SpotlightCard
+        material="glass"
         data-intro="search-bar"
         theme={themeMode}
         spotlightColor={spotlightColor}
@@ -208,15 +209,6 @@ export function SearchBar({
         softness={0.85}
         proximity={56}
         className="glass-search flex h-[50px] items-center gap-1.5 rounded-2xl border-0 p-1.5 sm:h-[54px] sm:gap-2"
-        style={
-          {
-            "--spotlight-card-surface": "var(--glass-bg)",
-            "--spotlight-card-border": "var(--glass-border-outer)",
-            "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-            "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-            "--spotlight-card-shadow": "var(--glass-search-shadow)",
-          } as React.CSSProperties
-        }
       >
         <div
           data-intro-sheen
@@ -407,14 +399,10 @@ export function SearchBar({
                   style={
                     {
                       "--spotlight-card-surface": selected
-                        ? themeMode === "dark"
-                          ? "rgba(255, 255, 255, 0.085)"
-                          : "rgba(255, 255, 255, 0.85)"
+                        ? "var(--accent)"
                         : "transparent",
                       "--spotlight-card-border": selected
-                        ? themeMode === "dark"
-                          ? "rgba(255, 255, 255, 0.14)"
-                          : "rgba(15, 23, 42, 0.1)"
+                        ? "var(--glass-border-outer)"
                         : "transparent",
                       "--spotlight-card-shadow": "none",
                     } as React.CSSProperties

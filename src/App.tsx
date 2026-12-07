@@ -1580,7 +1580,7 @@ export function App() {
             events={SCROLLBAR_EVENTS}
             className="relative z-10 h-svh w-full"
           >
-            <div className="flex min-h-svh flex-col overflow-x-clip">
+            <div className="startpage-content flex min-h-svh flex-col overflow-x-clip">
               <nav
                 aria-label="顶部工具栏"
                 className="relative z-30 mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-5 pt-4 sm:px-6 sm:pt-5"

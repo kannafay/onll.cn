@@ -242,23 +242,14 @@ function SortableGroupRow({
           spotlightSize={180}
           softness={0.85}
           proximity={36}
-          className={cn(
-            "rounded-lg p-0 transition-shadow duration-150",
-            isDragging && "backdrop-blur-2xl"
-          )}
+          className="rounded-lg p-0 transition-shadow duration-150"
           style={
             {
               "--spotlight-card-surface": isDragging
-                ? isDark
-                  ? "rgba(18, 23, 36, 0.94)"
-                  : "rgba(255, 255, 255, 0.96)"
+                ? "var(--glass-panel-tint)"
                 : isCurrent
-                  ? isDark
-                    ? "rgba(255, 255, 255, 0.085)"
-                    : "rgba(255, 255, 255, 0.88)"
-                  : isDark
-                    ? "rgba(255, 255, 255, 0.035)"
-                    : "rgba(255, 255, 255, 0.62)",
+                  ? "var(--accent)"
+                  : "var(--muted)",
               "--spotlight-card-border": isDragging
                 ? "color-mix(in srgb, var(--ring) 48%, transparent)"
                 : isCurrent
@@ -540,7 +531,7 @@ function SortableBookmarkCard({
         }}
         className={cn(
           "relative h-full",
-          cardEditMode ? "touch-none" : "touch-pan-y"
+          cardEditMode ? "touch-none" : "[touch-action:pan-y_pinch-zoom]"
         )}
         {...attributes}
         {...listeners}
@@ -563,6 +554,7 @@ function SortableBookmarkCard({
             )}
           >
             <MotionSpotlightCard
+              material="glass"
               data-intro="bm-card"
               data-bm-card-id={item.id}
               data-editing={cardEditMode ? "true" : undefined}
@@ -616,19 +608,16 @@ function SortableBookmarkCard({
                   : undefined
               }
               className={cn(
-                "group/card h-full rounded-2xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%] sm:rounded-xl",
+                "group/card h-full rounded-2xl p-0 sm:rounded-xl",
                 cardEditMode && (isDragging ? "cursor-grabbing" : "cursor-grab")
               )}
               style={
                 {
-                  "--spotlight-card-surface": "var(--glass-card-surface)",
                   "--spotlight-card-border": cardEditMode
                     ? isDark
                       ? "color-mix(in srgb, var(--ring) 32%, var(--glass-card-border))"
                       : "color-mix(in srgb, var(--ring) 28%, var(--glass-card-border))"
                     : "var(--glass-card-border)",
-                  "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                  "--spotlight-card-sheen": "var(--glass-surface-sheen)",
                   "--spotlight-card-shadow": "var(--glass-card-shadow)",
                 } as React.CSSProperties
               }
@@ -705,10 +694,10 @@ function SortableBookmarkCard({
                     }}
                     aria-label={`编辑 ${item.title}`}
                     className={cn(
-                      "flex size-5 items-center justify-center rounded-full border shadow-md backdrop-blur-xl transition-transform duration-150 hover:scale-110 active:scale-92 focus-visible:outline-2 focus-visible:outline-ring sm:size-6",
+                      "glass-material glass-material-panel flex size-5 items-center justify-center rounded-full border shadow-md transition-transform duration-150 hover:scale-110 active:scale-92 focus-visible:outline-2 focus-visible:outline-ring sm:size-6",
                       isDark
-                        ? "border-white/18 bg-[rgba(18,24,38,0.92)] text-foreground/90 hover:border-white/30 hover:text-white"
-                        : "border-slate-900/12 bg-white/95 text-slate-700 hover:border-slate-900/22 hover:text-slate-950"
+                        ? "border-white/18 text-foreground/90 hover:border-white/30 hover:text-white"
+                        : "border-slate-900/12 text-slate-700 hover:border-slate-900/22 hover:text-slate-950"
                     )}
                   >
                     <PencilIcon className="size-2.5 sm:size-3" />
@@ -728,10 +717,10 @@ function SortableBookmarkCard({
                     }}
                     aria-label={`删除 ${item.title}`}
                     className={cn(
-                      "flex size-5 items-center justify-center rounded-full border shadow-md backdrop-blur-xl transition-all duration-150 hover:scale-110 active:scale-92 focus-visible:outline-2 focus-visible:outline-ring sm:size-6",
+                      "glass-material glass-material-panel flex size-5 items-center justify-center rounded-full border shadow-md transition-colors duration-150 hover:scale-110 active:scale-92 focus-visible:outline-2 focus-visible:outline-ring sm:size-6",
                       isDark
-                        ? "border-rose-400/32 bg-[rgba(48,16,26,0.92)] text-rose-300 hover:border-rose-400/55 hover:bg-rose-500/85 hover:text-white"
-                        : "border-rose-500/24 bg-rose-50/96 text-rose-600 hover:border-rose-500/45 hover:bg-rose-500 hover:text-white"
+                        ? "border-rose-400/32 text-rose-300 hover:border-rose-400/55 hover:text-rose-200"
+                        : "border-rose-500/24 text-rose-700 hover:border-rose-500/45 hover:text-rose-800"
                     )}
                   >
                     <Trash2Icon className="size-2.5 sm:size-3" />
@@ -1335,6 +1324,7 @@ export function BookmarkSection({
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial">
           <LayoutGroup id="bookmark-group-tabs">
             <SpotlightCard
+              material="glass"
               data-intro="bm-toolbar"
               theme={themeMode}
               spotlightColor={spotlightColor}
@@ -1343,16 +1333,7 @@ export function BookmarkSection({
               spotlightSize={200}
               softness={0.85}
               proximity={48}
-              className="flex min-w-0 flex-1 overflow-hidden rounded-full p-1 backdrop-blur-xl sm:flex-initial"
-              style={
-                {
-                  "--spotlight-card-surface": "var(--glass-bg)",
-                  "--spotlight-card-border": "var(--glass-border-outer)",
-                  "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                  "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-                  "--spotlight-card-shadow": "var(--glass-shadow)",
-                } as React.CSSProperties
-              }
+              className="flex min-w-0 flex-1 overflow-hidden rounded-full p-1 sm:flex-initial"
             >
               <motion.div
                 ref={bindTabScrollRef}
@@ -1447,6 +1428,7 @@ export function BookmarkSection({
           </LayoutGroup>
 
           <SpotlightCard
+            material="glass"
             data-intro="bm-toolbar"
             data-morph-anchor="add-group"
             theme={themeMode}
@@ -1456,17 +1438,7 @@ export function BookmarkSection({
             spotlightSize={140}
             softness={0.85}
             proximity={44}
-            className="hidden shrink-0 rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%] sm:block"
-            style={
-              {
-                "--spotlight-card-surface": "var(--glass-bg)",
-                "--spotlight-card-border": "var(--glass-border-outer)",
-                "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-                "--spotlight-card-shadow":
-                  "0 8px 22px -12px rgba(0, 0, 0, 0.32)",
-              } as React.CSSProperties
-            }
+            className="hidden shrink-0 rounded-full p-0 sm:block"
           >
             <SimpleTooltip content="新建分组" side="top">
               <button
@@ -1484,6 +1456,7 @@ export function BookmarkSection({
 
         <div className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-2">
           <SpotlightCard
+            material="glass"
             data-intro="bm-toolbar"
             data-manage-pill
             theme={themeMode}
@@ -1493,17 +1466,12 @@ export function BookmarkSection({
             spotlightSize={160}
             softness={0.85}
             proximity={44}
-            className="rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
+            className="rounded-full p-0"
             style={
               {
-                "--spotlight-card-surface": "var(--glass-bg)",
                 "--spotlight-card-border": cardEditMode
                   ? "color-mix(in srgb, var(--ring) 38%, var(--glass-border-outer))"
                   : "var(--glass-border-outer)",
-                "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-                "--spotlight-card-shadow":
-                  "0 8px 22px -12px rgba(0, 0, 0, 0.32)",
               } as React.CSSProperties
             }
           >
@@ -1659,7 +1627,7 @@ export function BookmarkSection({
                   className="rounded-full p-0 transition-transform duration-150 active:scale-[0.95]"
                   style={
                     {
-                      "--spotlight-card-surface": "var(--glass-card-surface)",
+                      "--spotlight-card-surface": "var(--accent)",
                       "--spotlight-card-border": "var(--glass-card-border)",
                       "--spotlight-card-rim": "var(--glass-rim-diagonal)",
                       "--spotlight-card-sheen": "var(--glass-surface-sheen)",
@@ -1785,6 +1753,7 @@ export function BookmarkSection({
           </MorphSurface>
 
           <SpotlightCard
+            material="glass"
             data-intro="bm-toolbar"
             data-morph-anchor="add-bookmark"
             theme={themeMode}
@@ -1794,17 +1763,7 @@ export function BookmarkSection({
             spotlightSize={160}
             softness={0.85}
             proximity={44}
-            className="rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%]"
-            style={
-              {
-                "--spotlight-card-surface": "var(--glass-bg)",
-                "--spotlight-card-border": "var(--glass-border-outer)",
-                "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-                "--spotlight-card-shadow":
-                  "0 8px 22px -12px rgba(0, 0, 0, 0.32)",
-              } as React.CSSProperties
-            }
+            className="rounded-full p-0"
           >
             <button
               type="button"
@@ -1879,6 +1838,7 @@ export function BookmarkSection({
                     const activeHostname = getHostname(activeItem.url)
                     return (
                       <SpotlightCard
+                        material="panel"
                         theme={themeMode}
                         spotlightColor={spotlightColor}
                         intensity={themeMode === "dark" ? 0.18 : 0.44}
@@ -1886,18 +1846,11 @@ export function BookmarkSection({
                         spotlightSize={220}
                         softness={0.85}
                         proximity={56}
-                        className="h-full scale-[1.03] cursor-grabbing rounded-2xl p-0 backdrop-blur-[24px] backdrop-saturate-[168%] sm:rounded-xl"
+                        className="h-full scale-[1.03] cursor-grabbing rounded-2xl p-0 sm:rounded-xl"
                         style={
                           {
-                            "--spotlight-card-surface":
-                              themeMode === "dark"
-                                ? "rgba(18, 24, 38, 0.88)"
-                                : "rgba(255, 255, 255, 0.92)",
                             "--spotlight-card-border":
                               "color-mix(in srgb, var(--ring) 50%, var(--glass-card-border))",
-                            "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                            "--spotlight-card-sheen":
-                              "var(--glass-surface-sheen)",
                             "--spotlight-card-shadow":
                               themeMode === "dark"
                                 ? "0 22px 46px -16px rgba(0, 0, 0, 0.78), 0 0 0 2px color-mix(in srgb, var(--ring) 20%, transparent)"
@@ -1968,7 +1921,7 @@ export function BookmarkSection({
                   className="mt-1 rounded-full p-0"
                   style={
                     {
-                      "--spotlight-card-surface": "var(--glass-bg)",
+                      "--spotlight-card-surface": "var(--accent)",
                       "--spotlight-card-border": "var(--glass-border-outer)",
                       "--spotlight-card-rim": "var(--glass-rim-diagonal)",
                       "--spotlight-card-shadow":
@@ -2002,7 +1955,6 @@ export function BookmarkSection({
           {canCollapse && (
             <motion.div
               key="bookmark-expand-toggle"
-              data-intro="footer"
               initial={
                 cardMotionArmed ? { opacity: 0, y: 8, scale: 0.94 } : false
               }
@@ -2019,6 +1971,8 @@ export function BookmarkSection({
               className="mt-3.5 flex w-full justify-center sm:mt-4.5"
             >
               <SpotlightCard
+                material="glass"
+                data-intro="footer"
                 theme={themeMode}
                 spotlightColor={spotlightColor}
                 intensity={themeMode === "dark" ? 0.12 : 0.34}
@@ -2026,17 +1980,7 @@ export function BookmarkSection({
                 spotlightSize={160}
                 softness={0.85}
                 proximity={44}
-                className="rounded-full p-0 backdrop-blur-[24px] backdrop-saturate-[168%] transition-transform duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.95]"
-                style={
-                  {
-                    "--spotlight-card-surface": "var(--glass-bg)",
-                    "--spotlight-card-border": "var(--glass-border-outer)",
-                    "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                    "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-                    "--spotlight-card-shadow":
-                      "0 8px 22px -12px rgba(0, 0, 0, 0.28)",
-                  } as React.CSSProperties
-                }
+                className="rounded-full p-0 transition-transform duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.95]"
               >
                 <button
                   type="button"

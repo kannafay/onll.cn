@@ -596,11 +596,11 @@ export function CustomBackgroundControls({
               style={{ background: accentSwatch }}
             />
           </span>
-          <span className="pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[9.5px] font-medium text-white/90 backdrop-blur-xs">
+          <span className="pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded glass-material-panel px-1.5 py-0.5 text-[9.5px] font-medium text-foreground">
             <MoveIcon className="size-2.5" />
             <span>拖拽定位</span>
           </span>
-          <span className="pointer-events-none absolute right-1.5 bottom-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9.5px] font-medium text-white/90 tabular-nums backdrop-blur-xs">
+          <span className="pointer-events-none absolute right-1.5 bottom-1.5 rounded glass-material-panel px-1.5 py-0.5 text-[9.5px] font-medium text-foreground tabular-nums">
             {settings.posX}%, {settings.posY}%
           </span>
         </div>
