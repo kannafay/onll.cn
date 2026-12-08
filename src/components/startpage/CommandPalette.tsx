@@ -92,14 +92,17 @@ export function CommandPalette({
   const createBookmarkRef = useRef<HTMLDivElement>(null)
   const createGroupRef = useRef<HTMLDivElement>(null)
   const openNotesRef = useRef<HTMLDivElement>(null)
+  const returningFrame = '[data-slot="morph-surface-shell"][data-state="closed"]'
 
   // Opening a command should only render the palette, including for toolbar
   // and keyboard triggers that live elsewhere on the page.
   useImperativeHandle(ref, () => ({
     isOpen: open,
     open(anchor) {
+      if (anchor !== anchorEl || !contentRef.current?.closest(returningFrame)) {
+        setSearch("")
+      }
       setAnchorEl(anchor)
-      setSearch("")
       setOpen(true)
     },
     close() {
@@ -108,13 +111,12 @@ export function CommandPalette({
     resumeReturn() {
       // During its return the dialog still owns focus. Reverse the same
       // surface, retaining its original button, input and search results.
-      const frame = contentRef.current?.closest('[data-slot="morph-surface-shell"]')
-      if (!frame?.matches('[data-state="closed"]') || frame.closest("[inert]"))
-        return false
+      const frame = contentRef.current?.closest(returningFrame)
+      if (!frame || frame.closest("[inert]")) return false
       setOpen(true)
       return true
     },
-  }), [open])
+  }), [anchorEl, open])
 
   const bookmarkCommands = useMemo(() => {
     const groupMap = new Map(groups.map((g) => [g.id, g]))

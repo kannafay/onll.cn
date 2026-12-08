@@ -448,20 +448,18 @@ export function MorphSurface({
 
   const closeLayer = useCallback(
     (switching = false) => {
-      onOpenChangeRef.current(false)
-      if (!switching) return
-      tlRef.current?.kill()
-      tlRef.current = null
-      prevOpenRef.current = false
-      isClosingRef.current = false
-      returnPress.current = null
-      returnDestinationRef.current = null
-      suppressAnchorClickCleanupRef.current?.()
-      restoreAnchor(true)
-      setRendered(false)
-      onClosedRef.current?.()
+      if (switching) {
+        suppressAnchorClickCleanupRef.current?.()
+        const anchor = activeAnchorRef.current
+        // The returning portal is inert once a sibling opens. Its real
+        // toolbar button can still reverse the return from the current frame.
+        if (anchor && toolbar?.contains(anchor)) {
+          anchor.style.pointerEvents = anchorOriginalStyleRef.current?.pointerEvents ?? ""
+        }
+      }
+      if (!isClosingRef.current) onOpenChangeRef.current(false)
     },
-    [restoreAnchor]
+    [toolbar]
   )
 
   useMorphFocus(

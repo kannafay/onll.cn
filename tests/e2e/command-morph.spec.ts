@@ -106,7 +106,7 @@ for (const hasTouch of [false, true]) {
       viewport: hasTouch ? { width: 390, height: 844 } : { width: 1160, height: 800 },
     })
 
-    test("switches directly between panels during opening and return", async ({ page }) => {
+    test("switches panels while each surface runs its own return", async ({ page }) => {
       await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") })
       await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"))
       await page.addInitScript(
@@ -118,33 +118,64 @@ for (const hasTouch of [false, true]) {
       )
       await page.goto("/", { waitUntil: "domcontentloaded" })
       const toolbar = page.getByRole("navigation", { name: "顶部工具栏" })
-      const steps = await Promise.all([
+      const [command, settings, notes, mode] = await Promise.all([
         ["打开命令面板", "全局命令面板"],
         ["背景主题与备份设置", "背景与主题"],
         ["打开便签待办", "待办与便签"],
         ["切换外观模式", "外观模式"],
-        ["打开命令面板", "全局命令面板"],
       ].map(async ([trigger, name]) => ({
         name,
         bounds: await rect(toolbar.getByRole("button", { name: trigger, exact: true })),
       })))
-      const panel = page.locator('[data-slot="morph-surface-shell"]')
+      const shellSelector = '[data-slot="morph-surface-shell"]'
+      const panels = page.locator(shellSelector)
+      const active = page.locator(`${shellSelector}[data-state="open"]`)
+      const commandPanel = page.locator(`${shellSelector}[aria-label="${command.name}"]`)
+      const settingsPanel = page.locator(`${shellSelector}[aria-label="${settings.name}"]`)
+      const notesPanel = page.locator(`${shellSelector}[aria-label="${notes.name}"]`)
+      const openPanel = async ({ name, bounds }: typeof command) => {
+        const point = [bounds.x + bounds.width / 2, bounds.y + bounds.height / 2] as const
+        if (hasTouch) await page.touchscreen.tap(...point)
+        else await page.mouse.click(...point)
+        await expect(active).toHaveCount(1)
+        await expect(active).toHaveAttribute("aria-label", name)
+      }
       await page.emulateMedia({ reducedMotion: "no-preference" })
       try {
-        for (const { name, bounds } of steps) {
-          const point = [bounds.x + bounds.width / 2, bounds.y + bounds.height / 2] as const
-          if (hasTouch) await page.touchscreen.tap(...point)
-          else await page.mouse.click(...point)
-          await expect(panel).toHaveCount(1)
-          await expect(panel).toHaveAttribute("aria-label", name)
-          await expect(panel).toHaveAttribute("data-state", "open")
-          await page.clock.runFor(64)
-          if (name === "待办与便签") {
-            await page.keyboard.press("Escape")
-            await expect(panel).toHaveAttribute("data-state", "closed")
-            await page.clock.runFor(64)
-          }
-        }
+        await openPanel(command)
+        await page.clock.runFor(96)
+        const input = commandPanel.getByRole("combobox")
+        await input.fill("Spotify")
+        const original = await commandPanel.elementHandle()
+
+        await openPanel(settings)
+        await expect(commandPanel).toHaveAttribute("data-state", "closed")
+        await expect(commandPanel).toBeVisible()
+        const start = await rect(commandPanel)
+        await page.clock.runFor(80)
+        const returning = await rect(commandPanel)
+        expect(returning.width).toBeLessThan(start.width - 2)
+        expect(returning.width).toBeGreaterThan(command.bounds.width + 2)
+
+        await openPanel(command)
+        expect(await commandPanel.evaluate((el, node) => el === node, original)).toBe(true)
+        expect(Math.abs((await rect(commandPanel)).width - returning.width)).toBeLessThan(2)
+        await expect(input).toHaveValue("Spotify")
+        await expect(settingsPanel).toHaveAttribute("data-state", "closed")
+        await page.clock.runFor(64)
+
+        await openPanel(notes)
+        await page.clock.runFor(64)
+        await page.keyboard.press("Escape")
+        await expect(notesPanel).toHaveAttribute("data-state", "closed")
+        await page.clock.runFor(64)
+        await openPanel(mode)
+        await expect(notesPanel).toBeVisible()
+        await page.clock.runFor(64)
+        await openPanel(settings)
+        await page.clock.runFor(720)
+        await expect(panels).toHaveCount(1)
+        await expect(active).toHaveAttribute("aria-label", settings.name)
       } finally {
         await page.clock.resume()
       }
