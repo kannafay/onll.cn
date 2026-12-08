@@ -917,8 +917,9 @@ export function MorphSurface({
       })
       tlRef.current = tl
 
+      const materialIn = { duration: 0.26, ease: EASE_AURORA_EXPO }
       if (wasInterrupted && triggerFace.firstChild) {
-        tl.to(triggerFace, { opacity: 0, duration: 0.13 }, 0)
+        tl.to(triggerFace, { opacity: 0, ...materialIn }, 0)
         tl.to(shell, { opacity: 1, duration: 0.13 }, 0)
       }
 
@@ -1089,7 +1090,7 @@ export function MorphSurface({
         }
         tl.to(
           material,
-          { opacity: 1, "--morph-anchor-mix": "0%", duration: 0.26, ease: EASE_AURORA_EXPO },
+          { opacity: 1, "--morph-anchor-mix": "0%", ...materialIn },
           0
         )
 
@@ -1452,11 +1453,6 @@ export function MorphSurface({
         } else if (!retargeted) {
           tl.to(glass, { "--morph-optics": 1, duration: 0.08 }, 0)
         }
-        tl.to(
-          material,
-          { opacity: 0, duration: 0.22, ease: "sine.inOut" },
-          isTransparentAnchor ? 0.1 : 0.15
-        )
         // Accept a new press at the resting destination immediately. A
         // compound pill can contain a separate action such as "Done".
         const hit = dockHitRef.current
@@ -1504,7 +1500,13 @@ export function MorphSurface({
               opacity: anchorOriginalStyleRef.current?.restingOpacity ?? 1,
             },
             0.23
-          ).to(shell, { ...blend, opacity: 0 }, "<")
+          ).to([material, shell], { ...blend, opacity: 0 }, "<")
+        } else {
+          tl.to(
+            material,
+            { opacity: 0, duration: 0.22, ease: "sine.inOut" },
+            isTransparentAnchor ? 0.1 : 0.15
+          )
         }
 
         if (isPopover && !retargeted) {
@@ -1858,13 +1860,25 @@ export function MorphSurface({
           className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0"
           style={{ boxShadow: getPanelShadow(isDarkNow, isPopover) }}
         />
+        {/* Blend the two tints inside their own group so their alpha adds up.
+            The backdrop filter stays outside and keeps sampling the page. */}
         <div
-          ref={glassSurfaceRef}
-          data-slot="morph-surface-material"
           aria-hidden="true"
-          className="morph-surface-material pointer-events-none absolute inset-0 rounded-[inherit] border border-[var(--glass-border-outer)]"
+          className="pointer-events-none absolute inset-0 isolate rounded-[inherit]"
         >
-          <span className="glass-rim-overlay pointer-events-none absolute -inset-px rounded-[inherit]" />
+          <div
+            ref={glassSurfaceRef}
+            data-slot="morph-surface-material"
+            className="morph-surface-material absolute inset-0 rounded-[inherit] border border-[var(--glass-border-outer)]"
+          >
+            <span className="glass-rim-overlay pointer-events-none absolute -inset-px rounded-[inherit]" />
+          </div>
+          <div
+            ref={triggerFaceRef}
+            data-slot="morph-surface-trigger-face"
+            inert
+            className="absolute inset-0 rounded-[inherit] opacity-0 mix-blend-plus-lighter"
+          />
         </div>
         <div
           ref={shellRef}
@@ -1909,13 +1923,6 @@ export function MorphSurface({
             )}
           </div>
         </div>
-        <div
-          ref={triggerFaceRef}
-          data-slot="morph-surface-trigger-face"
-          aria-hidden="true"
-          inert
-          className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0"
-        />
         <div
           ref={floatingBadgeHostRef}
           aria-hidden="true"

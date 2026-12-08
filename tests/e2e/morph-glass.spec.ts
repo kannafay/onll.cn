@@ -39,7 +39,9 @@ async function contrast(panel: Locator) {
     Math.min(64, Math.floor((r.x + r.width - 4 - x) / 16) * 16)
   )
   const clip = { x, y: Math.floor(r.y + r.height / 2 - 3), width, height: 6 }
-  const ink = `${frame} > .no-scrollbar > :first-child { visibility:hidden !important }`
+  const ink = `${frame} > .no-scrollbar > :first-child,
+    ${frame} [data-slot="morph-surface-trigger-face"] svg,
+    ${frame} [data-slot="morph-surface-collapsed"] svg { visibility:hidden !important }`
   const optics = `${frame}, ${frame} [data-slot="morph-surface-material"], ${frame} [data-slot="morph-surface-glass"]`
   const withBlur = await page.screenshot({ clip, scale: "css", style: ink })
   const withoutBlur = await page.screenshot({
@@ -135,6 +137,104 @@ async function contours(panel: Locator, source: Locator) {
 
 const stripes =
   "repeating-linear-gradient(90deg,#101010 0 8px,#f0f0f0 8px 16px)"
+
+// Sample the fill above the glyph, keeping the real background, tint and rim.
+async function fillSample(target: Locator) {
+  const { x, y, width } = (await target.boundingBox())!
+  const sample = await target.page().screenshot({
+    clip: {
+      x: Math.floor(x + width / 2) - 4,
+      y: Math.floor(y + 5),
+      width: 8,
+      height: 3,
+    },
+    scale: "css",
+    // Sample the glass separately from the focused button's spotlight and hint.
+    style: "[data-spotlight-layer], [data-slot='tooltip-content'] { visibility: hidden !important }",
+  })
+  return target.page().evaluate(async (png) => {
+    const image = new Image()
+    image.src = "data:image/png;base64," + png
+    await image.decode()
+    const canvas = document.createElement("canvas")
+    const ctx = canvas.getContext("2d")!
+    ctx.drawImage(image, 0, 0)
+    const { data } = ctx.getImageData(0, 0, image.width, image.height)
+    let green = 0
+    for (let i = 1; i < data.length; i += 4) green += data[i]
+    return green / (data.length / 4)
+  }, sample.toString("base64"))
+}
+
+for (const mode of ["dark", "light"] as const)
+  for (const [button, panel] of [
+    ["切换外观模式", "外观模式"],
+    ["新增标签", "添加书签"],
+  ]) {
+    test(`${mode} · ${panel} 收回按钮时底色连续`, async ({ page }) => {
+      test.setTimeout(60_000)
+      await page.clock.install()
+      await page.addInitScript(
+        ({ key, value }) => localStorage.setItem(key, JSON.stringify(value)),
+        {
+          key: STORAGE_KEYS.theme,
+          value: {
+            ...DEFAULT_THEME,
+            mode,
+            modePreference: mode,
+            backgroundType: "dot-grid",
+            auroraPaused: true,
+          },
+        }
+      )
+      await page.goto("/", { waitUntil: "domcontentloaded" })
+      const trigger = page.getByRole("button", { name: button, exact: true })
+      await trigger.waitFor()
+      // High contrast behind both the moving panel and the original button
+      // exposes a dip in tint even when both still blur the backdrop.
+      const backdrop = mode === "dark" ? 255 : 0
+      await page.locator("[data-intro-stage]").evaluate((stage, value) => {
+        const wall = document.createElement("div")
+        Object.assign(wall.style, {
+          position: "absolute",
+          inset: "0",
+          background: `rgb(${value} ${value} ${value})`,
+        })
+        stage.parentElement!.append(wall)
+      }, backdrop)
+      const readButtonMaterial = () => trigger.evaluate((el) => {
+        const { backgroundColor, backgroundImage, backdropFilter, borderColor, opacity } = getComputedStyle(el)
+        return { backgroundColor, backgroundImage, backdropFilter, borderColor, opacity }
+      })
+      const restingMaterial = await readButtonMaterial()
+      const resting = await fillSample(trigger)
+      expect(Math.abs(resting - backdrop)).toBeGreaterThan(80)
+      await page.emulateMedia({ reducedMotion: "no-preference" })
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1200))
+      await press(trigger)
+      await page.mouse.move(0, 0)
+      const surface = shell(page, panel)
+      await expect(surface).toHaveAttribute("data-state", "open")
+      await page.clock.runFor(800)
+      await page.keyboard.press("Escape")
+      await expect(surface).toHaveAttribute("data-state", "closed")
+      let elapsed = 0
+      for (const ms of [240, 272, 304, 336, 368, 432, 512]) {
+        await page.clock.runFor(ms - elapsed)
+        elapsed = ms
+        const fill = await fillSample(surface)
+        expect(
+          Math.abs(fill - backdrop),
+          `tint at ${ms} ms`
+        ).toBeGreaterThanOrEqual(Math.abs(resting - backdrop) - 5)
+        if (ms === 512) expect(Math.abs(fill - resting)).toBeLessThan(5)
+      }
+      await page.clock.runFor(128)
+      await expect(surface).toHaveCount(0)
+      await expect(trigger).toBeFocused()
+      await expect.poll(readButtonMaterial).toEqual(restingMaterial)
+    })
+  }
 
 async function requireCompositedPixels(page: Page) {
   // A plain standard lens and its unfiltered control isolate the screenshot
@@ -262,13 +362,18 @@ for (const nested of [false, true])
       await page.clock.runFor(64)
       await inspect("reopening")
       if (nested) await expect(settings).toHaveAttribute("data-state", "open")
-      if (verify === "structure") {
-        await page.clock.runFor(600)
-        await page.keyboard.press("Escape")
+      await page.clock.runFor(600)
+      await page.keyboard.press("Escape")
+      await expect(surface).toHaveAttribute("data-state", "closed")
+      if (nested) {
         await page.clock.runFor(640)
-        await expect(surface).toHaveCount(0)
-        await expect(trigger).toBeFocused()
-        if (nested) await expect(settings).toHaveAttribute("data-state", "open")
+      } else {
+        await page.clock.runFor(480)
+        await inspect("last spring frames before the glass button takes over")
+        await page.clock.runFor(160)
       }
+      await expect(surface).toHaveCount(0)
+      await expect(trigger).toBeFocused()
+      if (nested) await expect(settings).toHaveAttribute("data-state", "open")
     })
   }
