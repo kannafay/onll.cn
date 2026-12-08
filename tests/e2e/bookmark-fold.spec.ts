@@ -499,8 +499,11 @@ test("closing at the end of a long list keeps the disclosure in view and focused
   await page.emulateMedia({ reducedMotion: "no-preference" })
   const grid = page.locator(gridSelector)
   const toggle = page.locator(toggleSelector)
+  await expect(page.getByRole("tablist", { name: "书签分组" })).toHaveCSS("height", "36px")
+  await expect(toggle).toHaveCSS("height", "36px")
   await toggle.press("Enter")
   await expect(grid.getByRole("link")).toHaveCount(40)
+  await expect(toggle).toHaveCSS("height", "36px")
   await expect(page.locator("[data-bookmark-fold-viewport]")).not.toHaveAttribute(
     "data-bookmark-fold-motion",
     /.+/
@@ -567,6 +570,7 @@ test("closing at the end of a long list keeps the disclosure in view and focused
   }
   await expect(toggle).toBeFocused()
   await expect(toggle).toBeInViewport()
+  await expect(toggle).toHaveCSS("height", "36px")
   await checkContinuousGrid(page, 12)
 })
 
