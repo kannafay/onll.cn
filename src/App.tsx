@@ -1302,7 +1302,7 @@ export function App() {
                             stiffness: 460,
                             damping: 30,
                           }}
-                          className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center overflow-hidden rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums shadow-xs sm:static sm:shadow-none"
+                          className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center overflow-hidden rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums shadow-xs"
                         >
                           <AnimatePresence mode="popLayout" initial={false}>
                             <motion.span

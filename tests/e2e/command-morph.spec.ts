@@ -41,6 +41,43 @@ test("keeps backdrop dimming steady when switching from notes to commands", asyn
   await expect(dimmer).toHaveCSS("opacity", "0")
 })
 
+test("keeps the desktop notes return target fixed when the floating badge disappears", async ({ page }) => {
+  await page.clock.install()
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  const trigger = page.getByRole("button", { name: "打开便签待办" })
+  const badge = trigger.locator("[data-morph-floating-badge]")
+  const dock = await rect(trigger)
+  const badgeBounds = await rect(badge)
+  expect(badgeBounds.y).toBeLessThan(dock.y)
+  expect(badgeBounds.x + badgeBounds.width).toBeGreaterThan(dock.x + dock.width)
+
+  await trigger.click()
+  const shell = page.locator('[data-slot="morph-surface-shell"][aria-label="待办与便签"]')
+  const pending = shell.getByRole("checkbox", { name: /^标记 /, checked: false })
+  await expect(pending).toHaveCount(2)
+  await pending.first().click()
+  await pending.first().click()
+  await expect(badge).toHaveCount(0)
+  expect(await rect(trigger)).toEqual(dock)
+
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  try {
+    await page.keyboard.press("Escape")
+    await page.clock.runFor(440)
+    await expect(shell).toHaveAttribute("data-state", "closed")
+    const returning = await rect(shell)
+    for (const edge of ["x", "y", "width", "height"] as const) {
+      expect(Math.abs(returning[edge] - dock[edge])).toBeLessThan(2)
+    }
+    await page.clock.runFor(230)
+    await expect(shell).toHaveCount(0)
+    expect(await rect(trigger)).toEqual(dock)
+  } finally {
+    await page.clock.resume()
+  }
+})
+
 for (const via of ["toolbar", "search", "shortcut"] as const) {
   test(`command palette morphs from its ${via} trigger and keeps the return interactive`, async ({
     page,
