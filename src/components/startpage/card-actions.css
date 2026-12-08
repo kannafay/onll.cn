@@ -1,12 +1,12 @@
 .card-action-button {
-  --card-action-inset: 1px;
+  --card-action-hit-size: 24px;
   position: relative;
   isolation: isolate;
   display: grid;
-  width: 24px;
-  height: 24px;
+  width: var(--card-action-hit-size);
+  height: var(--card-action-hit-size);
   /* The hit area extends into the gap while the painted face stays aligned. */
-  margin: calc(0px - var(--card-action-inset));
+  margin: -1px;
   place-items: center;
   border-radius: 4px;
   background: transparent;
@@ -17,7 +17,7 @@
   content: "";
   position: absolute;
   z-index: -1;
-  inset: var(--card-action-inset);
+  inset: calc((var(--card-action-hit-size) - 22px) / 2);
   border-radius: inherit;
   background-color: transparent;
   pointer-events: none;
@@ -38,6 +38,17 @@
 .card-action-button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.group-row-actions .card-action-button {
+  --card-action-hit-size: 2rem;
+  margin: 0;
+}
+
+@media (pointer: coarse) {
+  .group-row-actions .card-action-button {
+    --card-action-hit-size: 2.75rem;
+  }
 }
 
 .todo-card-actions {

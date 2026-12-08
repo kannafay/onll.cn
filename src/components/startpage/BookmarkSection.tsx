@@ -1,4 +1,4 @@
-import { GlassActionButton, GlassCloseButton, GlassIconButton } from "@/components/ui/glass-action-button"
+import { GlassActionButton, GlassCloseButton } from "@/components/ui/glass-action-button"
 import {
   memo,
   startTransition,
@@ -278,9 +278,6 @@ function SortableGroupRow({
     isDragging,
   } = useSortable({ id: group.id })
   const isDark = themeMode === "dark"
-  // Give touch and pen users a full hit target around the smaller icon.
-  const actionClass =
-    "size-8 bg-transparent bg-clip-content p-1 text-muted-foreground dark:text-muted-foreground focus-visible:outline-offset-[-2px] pointer-coarse:size-11 pointer-coarse:p-2 [&>svg]:size-3.5"
 
   return (
     <div
@@ -331,7 +328,7 @@ function SortableGroupRow({
               {...attributes}
               {...listeners}
               aria-label={`调整分组 ${group.name} 的顺序`}
-              className="inline-flex h-8 w-11 shrink-0 touch-none cursor-grab items-center justify-center gap-0.5 rounded-lg text-muted-foreground hover:bg-foreground/10 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring pointer-coarse:h-11"
+              className="inline-flex h-8 w-11 shrink-0 touch-none cursor-grab items-center justify-center gap-0.5 rounded-lg text-muted-foreground active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring pointer-coarse:h-11"
             >
               <GripVerticalIcon className="size-3.5 text-muted-foreground/65" />
               <span
@@ -355,35 +352,34 @@ function SortableGroupRow({
             <GroupCount count={count} unit="个书签" />
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="flex shrink-0 items-center gap-0.5"
+              className="group-row-actions flex shrink-0 items-center gap-0.5 text-muted-foreground"
             >
               <SimpleTooltip content="编辑图标与标题" side="top">
-                <GlassIconButton
+                <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
                     onEdit(e.currentTarget)
                   }}
                   aria-label={`编辑分组 ${group.name}`}
-                  className={actionClass}
+                  className="card-action-button"
                 >
-                  <PencilIcon className="size-3" />
-                </GlassIconButton>
+                  <PencilIcon aria-hidden="true" size={13} />
+                </button>
               </SimpleTooltip>
               {canDelete && (
                 <SimpleTooltip content="删除分组" side="top">
-                  <GlassIconButton
-                    variant="destructive"
+                  <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation()
                       onDelete()
                     }}
                     aria-label={`删除分组 ${group.name}`}
-                    className={cn(actionClass, "enabled:hover:bg-rose-500/12 enabled:hover:text-rose-700 dark:enabled:hover:text-rose-300")}
+                    className="card-action-button card-action-danger"
                   >
-                    <Trash2Icon className="size-3" />
-                  </GlassIconButton>
+                    <Trash2Icon aria-hidden="true" size={14} />
+                  </button>
                 </SimpleTooltip>
               )}
             </div>

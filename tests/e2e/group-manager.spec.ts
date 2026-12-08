@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Locator } from "@playwright/test"
 import {
   DEFAULT_GROUPS,
   DEFAULT_THEME,
@@ -6,6 +6,20 @@ import {
 } from "../../src/data/presets"
 
 const lastName = "项目设计参考与灵感收藏的长分组名称"
+const transparent = "rgba(0, 0, 0, 0)"
+
+function actionFace(button: Locator) {
+  return button.evaluate((element) => {
+    const face = getComputedStyle(element, "::before")
+    return {
+      width: face.width,
+      height: face.height,
+      radius: face.borderRadius,
+      fill: face.backgroundColor,
+    }
+  })
+}
+
 for (const touch of [false, true]) {
   test.describe(touch ? "narrow touch" : "desktop", () => {
     test.use({
@@ -102,6 +116,7 @@ for (const touch of [false, true]) {
       await expect(rail).toHaveCSS("opacity", "1")
       const row = panel.locator('[data-group-chip="long-name"]')
       await row.scrollIntoViewIfNeeded()
+      const drag = row.getByRole("button", { name: /调整分组/ })
       const edit = row.getByRole("button", { name: "编辑分组 " + lastName })
       const remove = row.getByRole("button", { name: "删除分组 " + lastName })
       const name = row.getByText(lastName, { exact: true })
@@ -126,13 +141,12 @@ for (const touch of [false, true]) {
       for (const action of [edit, remove]) {
         await expect(action).toHaveCSS("width", hitSize + "px")
         await expect(action).toHaveCSS("height", hitSize + "px")
-        await expect(action).toHaveCSS("background-clip", "content-box")
-        const compact = await action.evaluate(
-          (el) =>
-            el.clientWidth - 2 * parseFloat(getComputedStyle(el).paddingLeft)
-        )
-        expect(compact).toBeGreaterThanOrEqual(24)
-        expect(compact).toBeLessThanOrEqual(28)
+        const { width, height, radius } = await actionFace(action)
+        expect({ width, height, radius }).toEqual({
+          width: "22px",
+          height: "22px",
+          radius: "4px",
+        })
         expect(
           await action.evaluate((el) => {
             const r = el.getBoundingClientRect()
@@ -149,7 +163,16 @@ for (const touch of [false, true]) {
       }
       if (touch) await edit.tap()
       else {
-        await row.getByRole("button", { name: /调整分组/ }).focus()
+        await drag.hover()
+        await expect(drag).toHaveCSS("background-color", transparent)
+        await expect(drag).toHaveCSS("cursor", "grab")
+        for (const action of [edit, remove]) {
+          await action.hover()
+          await expect
+            .poll(async () => (await actionFace(action)).fill)
+            .not.toBe(transparent)
+        }
+        await drag.focus()
         await page.keyboard.press("Tab")
         await expect(edit).toBeFocused()
         await page.keyboard.press("Enter")
