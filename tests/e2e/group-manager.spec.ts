@@ -99,6 +99,7 @@ for (const touch of [false, true]) {
         ".os-scrollbar-vertical.os-scrollbar-visible:not(.os-scrollbar-unusable)"
       )
       await expect(rail).toHaveCount(1)
+      await expect(rail).toHaveCSS("opacity", "1")
       const row = panel.locator('[data-group-chip="long-name"]')
       await row.scrollIntoViewIfNeeded()
       const edit = row.getByRole("button", { name: "编辑分组 " + lastName })

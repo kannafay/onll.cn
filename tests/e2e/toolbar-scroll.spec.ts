@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
+import { DEFAULT_THEME, STORAGE_KEYS } from "../../src/data/presets"
 
 const viewport = (page: Page) => page.locator(".startpage-scroll-viewport")
 const glass = (page: Page) => page.locator(".startpage-toolbar-glass")
@@ -15,6 +16,51 @@ async function scrollTo(page: Page, top: number) {
     )
     .toBe(Math.min(top / 96, 1))
 }
+
+test("首页和待办滚动条在停止滚动后仍显示，只在内容溢出时出现", async ({ page }) => {
+  await page.setViewportSize({ width: 1160, height: 640 })
+  await page.clock.install()
+  await page.addInitScript(
+    ({ keys, theme }) => {
+      localStorage.setItem(keys.theme, JSON.stringify(theme))
+      const todos = Array.from({ length: 20 }, (_, i) => ({
+        id: `todo-${i}`,
+        text: `待办 ${i + 1}`,
+        done: false,
+        createdAt: Date.now(),
+      }))
+      localStorage.setItem(keys.todos, JSON.stringify(todos))
+    },
+    {
+      keys: STORAGE_KEYS,
+      theme: { ...DEFAULT_THEME, backgroundType: "dot-grid", auroraPaused: true },
+    }
+  )
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+
+  const railSelector = ".os-scrollbar-vertical.os-theme-onll"
+  const expectVisibleAfterScrolling = async (area: Locator, rail: Locator) => {
+    await expect(rail).toHaveCSS("opacity", "1")
+    await area.evaluate((el) => { el.scrollTop = 80 })
+    await expect(area).toHaveJSProperty("scrollTop", 80)
+    await page.clock.runFor(2000)
+    await expect(rail).toHaveCSS("visibility", "visible")
+    await expect(rail).toHaveCSS("opacity", "1")
+  }
+
+  const homeRail = page.locator(railSelector)
+  await expectVisibleAfterScrolling(viewport(page), homeRail)
+  await page.setViewportSize({ width: 1160, height: 1560 })
+  await expect(homeRail).toHaveCSS("visibility", "hidden")
+
+  await page.setViewportSize({ width: 1160, height: 640 })
+  await page.getByRole("button", { name: "打开便签待办" }).click()
+  const notes = page.getByRole("dialog", { name: "待办与便签" })
+  await expectVisibleAfterScrolling(
+    notes.locator("[data-overlayscrollbars-viewport]"),
+    notes.locator(railSelector)
+  )
+})
 
 for (const width of [360, 1160]) {
   test(`顶栏在 ${width}px 保持原位，渐变跟随滚轮和右侧滚动条`, async ({

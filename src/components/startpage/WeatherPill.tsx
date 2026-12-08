@@ -59,20 +59,10 @@ const EXPANDED_OFFSET_Y = 44
 
 const LIQUID_EASE = [0.16, 1, 0.3, 1] as const
 
-const WEATHER_CITY_SCROLLBAR_OPTIONS = {
+const WEATHER_SCROLLBAR_OPTIONS = {
   overflow: { x: "hidden" as const, y: "scroll" as const },
   scrollbars: {
     theme: "os-theme-onll",
-    autoHide: "leave" as const,
-    autoHideDelay: 450,
-  },
-}
-
-const WEATHER_REGION_SCROLLBAR_OPTIONS = {
-  overflow: { x: "hidden" as const, y: "scroll" as const },
-  scrollbars: {
-    theme: "os-theme-onll",
-    autoHide: "never" as const,
   },
 }
 
@@ -1655,7 +1645,7 @@ export function WeatherPill({
                       <div className="relative min-h-0 flex-1">
                         <OverlayScrollbarsComponent
                           defer
-                          options={WEATHER_CITY_SCROLLBAR_OPTIONS}
+                          options={WEATHER_SCROLLBAR_OPTIONS}
                           className={cn(
                             "-mx-1.5 -mt-1.5 h-[calc(100%+6px)] transition-all duration-200",
                             regionMenuOpen &&
@@ -1874,7 +1864,7 @@ export function WeatherPill({
                             >
                               <OverlayScrollbarsComponent
                                 defer
-                                options={WEATHER_REGION_SCROLLBAR_OPTIONS}
+                                options={WEATHER_SCROLLBAR_OPTIONS}
                                 className="h-full"
                               >
                                 <div className="grid grid-cols-3 gap-1.5 p-2 pr-3">

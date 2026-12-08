@@ -83,8 +83,6 @@ const NOTES_SCROLLBAR_OPTIONS = {
   overflow: { x: "hidden" as const, y: "scroll" as const },
   scrollbars: {
     theme: "os-theme-onll",
-    autoHide: "scroll" as const,
-    autoHideDelay: 600,
   },
 }
 

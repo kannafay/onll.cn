@@ -8,8 +8,6 @@ const scrollOptions = {
   overflow: { x: "hidden" as const, y: "scroll" as const },
   scrollbars: {
     theme: "os-theme-onll",
-    autoHide: "scroll" as const,
-    autoHideDelay: 650,
     clickScroll: true,
   },
 }
@@ -22,9 +20,9 @@ export function StartpageScrollLayout({
   children: ReactNode
 }) {
   const glass = useRef<HTMLDivElement>(null)
+  const searchHints = useRef<HTMLElement>(null)
   const lastProgress = useRef(-1)
   const events = useMemo(() => {
-    let searchHints: HTMLElement | null = null
     const syncScrollEffects = (instance: OverlayScrollbars) => {
       const surface = glass.current
       if (!surface) return
@@ -34,17 +32,17 @@ export function StartpageScrollLayout({
       lastProgress.current = progress
       surface.style.setProperty("--toolbar-scroll", String(progress))
       surface.hidden = progress === 0
-      searchHints?.style.setProperty(
+      searchHints.current?.style.setProperty(
         "--search-hints-scroll-opacity",
         String(1 - progress)
       )
-      searchHints?.toggleAttribute("data-faded", progress === 1)
+      searchHints.current?.toggleAttribute("data-faded", progress === 1)
     }
     return {
       initialized(instance: OverlayScrollbars) {
         const viewport = instance.elements().scrollOffsetElement
         viewport.classList.add("startpage-scroll-viewport")
-        searchHints = viewport.querySelector<HTMLElement>(
+        searchHints.current = viewport.querySelector<HTMLElement>(
           "[data-search-hints-scroll]"
         )
         lastProgress.current = -1

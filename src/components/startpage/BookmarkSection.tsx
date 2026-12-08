@@ -78,8 +78,6 @@ const MANAGE_SCROLLBAR_OPTIONS = {
   overflow: { x: "hidden" as const, y: "scroll" as const },
   scrollbars: {
     theme: "os-theme-onll",
-    autoHide: "leave" as const,
-    autoHideDelay: 400,
   },
 }
 
