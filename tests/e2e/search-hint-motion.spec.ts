@@ -149,10 +149,10 @@ test("只有当前 Enter 操作参与朗读，输入时固定的快捷键不移�
     await expect(rail.getByRole("button")).toHaveCount(0)
     await expect(rail.locator("[aria-live]")).toHaveCount(0)
   }
-  await check("", "打开命令面板")
+  await check("", "打开引擎首页")
   await check("example", "搜索")
   await check("example.com", "访问网址")
-  await check(" ", "打开命令面板")
+  await check(" ", "打开引擎首页")
   await page.keyboard.press("Shift+Tab")
   await expect(page.getByRole("button", { name: /切换搜索引擎/ })).toBeFocused()
 })

@@ -57,7 +57,7 @@ test("命令面板打开即可输入，能找到靠后的书签并重新打开",
   await expect(input).toHaveValue("")
   await page.keyboard.press("Escape")
   await expect(dialog).toHaveCount(0)
-  const searchOpener = page.getByRole("button", { name: "打开搜索与命令面板" })
+  const searchOpener = page.getByRole("button", { name: "Ctrl K 命令面板", exact: true })
   await searchOpener.click()
   await expect(input).toBeFocused()
   await page.keyboard.press("Escape")

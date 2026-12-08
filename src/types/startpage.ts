@@ -87,6 +87,7 @@ export interface ThemeSettings {
 export interface SearchEngine {
   id: string
   name: string
+  homepageUrl: string
   urlTemplate: string
   placeholder: string
   accent: string

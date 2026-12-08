@@ -131,7 +131,9 @@ export function SearchBar({
     return () => window.clearTimeout(timer)
   }, [nameWidth, nameAnimReady])
 
-  const isDirectUrl = looksLikeUrl(query)
+  const trimmedQuery = query.trim()
+  const hasQuery = Boolean(trimmedQuery)
+  const isDirectUrl = looksLikeUrl(trimmedQuery)
 
   useEffect(() => {
     const onGlobalKey = (event: KeyboardEvent) => {
@@ -169,15 +171,12 @@ export function SearchBar({
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault()
-    const trimmed = query.trim()
-    if (!trimmed) {
-      const submitter = (event.nativeEvent as SubmitEvent).submitter
-      onOpenCommand(submitter instanceof HTMLElement ? submitter : inputRef.current)
-      return
+    let targetUrl = activeEngine.homepageUrl
+    if (hasQuery) {
+      targetUrl = isDirectUrl
+        ? normalizeUrl(trimmedQuery)
+        : activeEngine.urlTemplate.replace("{q}", encodeURIComponent(trimmedQuery))
     }
-    const targetUrl = looksLikeUrl(trimmed)
-      ? normalizeUrl(trimmed)
-      : activeEngine.urlTemplate.replace("{q}", encodeURIComponent(trimmed))
     window.open(targetUrl, "_blank", "noopener,noreferrer")
   }
 
@@ -493,15 +492,16 @@ export function SearchBar({
 
         <motion.button
           type="submit"
-          data-morph-transparent={!query.trim() || undefined}
           layout
           whileHover={{ scale: 1.03 }}
           whileTap={{ scale: 0.94 }}
           transition={ENGINE_SPRING}
-          aria-label={!query.trim() ? "打开搜索与命令面板" : isDirectUrl ? "直接访问网址" : "搜索"}
+          aria-label={
+            !hasQuery ? `打开 ${activeEngine.name} 首页` : isDirectUrl ? "直接访问网址" : "搜索"
+          }
           className={cn(
             "relative flex h-9 shrink-0 items-center justify-center overflow-hidden rounded-lg px-2.5 text-xs font-medium transition-colors duration-200 sm:h-10 sm:px-3",
-            isDirectUrl || query.trim()
+            hasQuery
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:bg-foreground/8 hover:text-foreground"
           )}
@@ -519,7 +519,7 @@ export function SearchBar({
                 <GlobeIcon className="size-3.5" />
                 <span>访问</span>
               </motion.span>
-            ) : query.trim() ? (
+            ) : hasQuery ? (
               <motion.span
                 key="submit"
                 initial={{ opacity: 0, scale: 0.72, x: -6 }}
@@ -549,7 +549,7 @@ export function SearchBar({
       <div data-search-hints-scroll className="flow-root">
         <SearchHints
           focused={focused}
-          hasQuery={Boolean(query.trim())}
+          hasQuery={hasQuery}
           directUrl={isDirectUrl}
           descriptionId={hintId}
           onOpenCommand={onOpenCommand}

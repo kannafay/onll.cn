@@ -291,6 +291,7 @@ export const SEARCH_ENGINES: SearchEngine[] = [
   {
     id: "google",
     name: "Google",
+    homepageUrl: "https://www.google.com/",
     urlTemplate: "https://www.google.com/search?q={q}",
     placeholder: "搜索网页或直接输入网址…",
     accent: "#4285F4",
@@ -299,6 +300,7 @@ export const SEARCH_ENGINES: SearchEngine[] = [
   {
     id: "bing",
     name: "Bing",
+    homepageUrl: "https://www.bing.com/",
     urlTemplate: "https://www.bing.com/search?q={q}",
     placeholder: "使用必应搜索，或直接输入网址…",
     accent: "#008373",
@@ -307,6 +309,7 @@ export const SEARCH_ENGINES: SearchEngine[] = [
   {
     id: "baidu",
     name: "百度",
+    homepageUrl: "https://www.baidu.com/",
     urlTemplate: "https://www.baidu.com/s?wd={q}",
     placeholder: "百度一下，或直接输入网址…",
     accent: "#2932E1",
@@ -315,6 +318,7 @@ export const SEARCH_ENGINES: SearchEngine[] = [
   {
     id: "github",
     name: "GitHub",
+    homepageUrl: "https://github.com/",
     urlTemplate: "https://github.com/search?q={q}",
     placeholder: "搜索 GitHub 仓库、代码或议题…",
     accent: "#A855F7",
@@ -323,6 +327,7 @@ export const SEARCH_ENGINES: SearchEngine[] = [
   {
     id: "bilibili",
     name: "Bilibili",
+    homepageUrl: "https://www.bilibili.com/",
     urlTemplate: "https://search.bilibili.com/all?keyword={q}",
     placeholder: "搜索哔哩哔哩视频、UP 主或专栏…",
     accent: "#FB7299",
@@ -331,6 +336,7 @@ export const SEARCH_ENGINES: SearchEngine[] = [
   {
     id: "perplexity",
     name: "Perplexity",
+    homepageUrl: "https://www.perplexity.ai/",
     urlTemplate: "https://www.perplexity.ai/search?q={q}",
     placeholder: "向 Perplexity 发起 AI 联网检索…",
     accent: "#22D3EE",

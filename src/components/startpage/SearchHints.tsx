@@ -4,7 +4,7 @@ import { cn } from "cn"
 import "./search-hints.css"
 import { PILL_SPRING } from "./theme-control-motion"
 
-const actions = ["打开命令面板", "搜索", "访问网址"] as const
+const actions = ["打开引擎首页", "搜索", "访问网址"] as const
 const hintSpring = spring({ ...PILL_SPRING, keyframes: [0, 1] }).toString()
 
 function HintLine({

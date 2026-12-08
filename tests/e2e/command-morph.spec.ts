@@ -59,7 +59,7 @@ for (const via of ["toolbar", "search", "shortcut"] as const) {
     )
     await page.goto("/", { waitUntil: "domcontentloaded" })
     const trigger = page.getByRole("button", {
-      name: via === "search" ? "打开搜索与命令面板" : "打开命令面板",
+      name: via === "search" ? "Ctrl K 命令面板" : "打开命令面板",
       exact: true,
     })
     const search = page.getByRole("search").getByRole("textbox")

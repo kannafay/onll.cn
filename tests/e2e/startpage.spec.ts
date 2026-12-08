@@ -142,7 +142,7 @@ test("搜索框保留原生 Tab 顺序，切换引擎后可继续输入", async 
   await expect(input).toBeFocused()
   await page.keyboard.press("Tab")
   await expect(
-    form.getByRole("button", { name: "打开搜索与命令面板" })
+    form.getByRole("button", { name: "打开 Google 首页" })
   ).toBeFocused()
   await page.keyboard.press("Shift+Tab")
   await expect(input).toBeFocused()
@@ -157,6 +157,41 @@ test("搜索框保留原生 Tab 顺序，切换引擎后可继续输入", async 
   await expect(engine).toHaveAccessibleName(/Bing/)
   await page.keyboard.type("example.com")
   await expect(form.getByRole("button", { name: "直接访问网址" })).toBeVisible()
+})
+
+test("空白搜索提交打开当前引擎首页，关键词和网址分别提交", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.open = (url, target, features) => {
+      const calls = JSON.parse(sessionStorage.getItem("test-search-opens") ?? "[]")
+      calls.push([String(url), target, features])
+      sessionStorage.setItem("test-search-opens", JSON.stringify(calls))
+      return null
+    }
+  })
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  const form = page.getByRole("search", { name: "站外搜索" })
+  const input = form.getByRole("textbox")
+  await form.getByRole("button", { name: /切换搜索引擎/ }).click()
+  const menu = page.getByRole("dialog", { name: "切换搜索引擎" })
+  await menu.getByRole("button", { name: "Bilibili" }).click()
+  const homepage = form.getByRole("button", { name: "打开 Bilibili 首页" })
+  await expect(homepage).toBeVisible()
+  await input.press("Enter")
+  await input.fill("   ")
+  await homepage.click()
+  await input.fill("视频 测试")
+  await input.press("Enter")
+  await input.fill("example.com")
+  await form.getByRole("button", { name: "直接访问网址" }).click()
+
+  const calls = await page.evaluate(() => JSON.parse(sessionStorage.getItem("test-search-opens")!))
+  expect(calls).toEqual([
+    "https://www.bilibili.com/",
+    "https://www.bilibili.com/",
+    `https://search.bilibili.com/all?keyword=${encodeURIComponent("视频 测试")}`,
+    "https://example.com",
+  ].map((url) => [url, "_blank", "noopener,noreferrer"]))
+  await expect(page.getByRole("dialog", { name: "全局命令面板" })).toHaveCount(0)
 })
 
 test("首次、带旧标记的刷新和同一浏览器的新标签都完整播放一次入场", async ({
