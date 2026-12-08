@@ -105,6 +105,10 @@
   pointer-events: none;
 }
 
+.bookmark-card-delete {
+  border-radius: 50%;
+}
+
 .bookmark-card-action:focus-visible::before,
 .bookmark-card-action:active::before {
   background-color: color-mix(in srgb, currentColor 16%, transparent);
@@ -155,8 +159,7 @@
   }
 
   .bookmark-card-actions {
-    top: 4px;
-    right: 6px;
+    inset: 4px 4px auto auto;
     flex-direction: row;
     transform: translateX(10px);
   }

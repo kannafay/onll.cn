@@ -44,7 +44,8 @@ test("borderless card actions show hover fill and turn delete red on hover", asy
   await expect(tray).toHaveCSS("background-color", transparent)
   await expect(tray).toHaveCSS("border-top-width", "0px")
   await expect(card).toHaveCSS("--spotlight-card-border", "transparent")
-  await expect(remove.locator("svg.lucide-x")).toHaveCount(1)
+  await expect(remove.locator("svg.lucide-trash-2")).toHaveCount(1)
+  expect(await remove.evaluate((el) => getComputedStyle(el, "::before").borderRadius)).toBe("50%")
   const colors = await remove.evaluate((el) => {
     const probe = document.createElement("span")
     probe.style.color = "var(--destructive)"
@@ -58,12 +59,15 @@ test("borderless card actions show hover fill and turn delete red on hover", asy
   await expect(edit).toHaveCSS("color", restingColor)
   const geometry = await tray.evaluate((el) => {
     const rect = el.getBoundingClientRect()
+    const card = el.closest("[data-bm-card-id]")!.getBoundingClientRect()
     const [first, second] = Array.from(el.querySelectorAll("button"), (b) => {
       const hit = b.getBoundingClientRect(), fill = getComputedStyle(b, "::before")
       return { x: hit.x + parseFloat(fill.left), y: hit.y + parseFloat(fill.top),
         w: parseFloat(fill.width), h: parseFloat(fill.height) }
     })
-    return { size: [rect.width, rect.height], face: [first.w, first.h], gaps: [
+    return { size: [rect.width, rect.height], face: [first.w, first.h], deleteInsets: [
+      second.y - card.top, card.right - second.x - second.w,
+    ], gaps: [
       first.x - rect.left, first.y - rect.top,
       second.x - first.x - first.w, rect.right - second.x - second.w,
       rect.bottom - first.y - first.h,
@@ -72,6 +76,7 @@ test("borderless card actions show hover fill and turn delete red on hover", asy
   expect(geometry.size).toEqual([52, 28])
   expect(geometry.face).toEqual([22, 22])
   expect(geometry.gaps).toEqual([3, 3, 2, 3, 3])
+  expect(geometry.deleteInsets[0]).toBeCloseTo(geometry.deleteInsets[1], 2)
   expect(await fill(edit)).toBe(transparent)
   expect(await fill(remove)).toBe(transparent)
   await remove.hover()
