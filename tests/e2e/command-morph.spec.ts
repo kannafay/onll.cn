@@ -32,9 +32,11 @@ test("keeps backdrop dimming steady when switching from notes to commands", asyn
   expect(opacities.length).toBeGreaterThan(1)
   expect(opacities.every((opacity) => opacity === 1)).toBe(true)
   const hitAreas = page.locator('[data-slot="morph-surface-backdrop"]')
-  for (const hitArea of await hitAreas.all()) {
-    await expect(hitArea).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
-  }
+  const colors = await hitAreas.evaluateAll((nodes) =>
+    nodes.map((node) => getComputedStyle(node).backgroundColor)
+  )
+  expect(colors.length).toBeGreaterThan(0)
+  expect(colors.every((color) => color === "rgba(0, 0, 0, 0)")).toBe(true)
 
   await page.mouse.click(24, 340)
   await expect(command).toHaveCount(0)

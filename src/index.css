@@ -288,7 +288,7 @@
     transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.glass-search:focus-within {
+.glass-search:focus-within:not([data-input-focused]) {
   background-color: var(--glass-panel-tint);
   border-color: color-mix(in srgb, var(--ring) 45%, var(--glass-border-outer));
   box-shadow:

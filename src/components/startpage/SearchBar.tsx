@@ -18,6 +18,7 @@ import { SEARCH_ENGINES } from "@/data/presets"
 import { isPageShortcutBlocked } from "@/lib/pageShortcuts"
 import { looksLikeUrl, normalizeUrl } from "@/lib/url"
 import type { SearchEngine, ThemeMode } from "@/types/startpage"
+import "./search-focus.css"
 
 interface SearchBarProps {
   engineId: string
@@ -190,6 +191,7 @@ export function SearchBar({
       <SpotlightCard
         material="glass"
         data-intro="search-bar"
+        data-input-focused={focused || undefined}
         theme={themeMode}
         spotlightColor={spotlightColor}
         intensity={themeMode === "dark" ? 0.11 : 0.34}
@@ -198,7 +200,25 @@ export function SearchBar({
         softness={0.85}
         proximity={56}
         className="glass-search flex h-[50px] items-center gap-1.5 rounded-2xl border-0 p-1.5 sm:h-[54px] sm:gap-2"
+        style={{ "--search-focus-color": spotlightColor } as React.CSSProperties}
       >
+        <span className="search-focus-light" aria-hidden="true" />
+        <AnimatePresence>
+          {focused && (
+            <motion.span
+              key="focus-traces"
+              aria-hidden="true"
+              className="search-focus-traces"
+              initial={false}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16, ease: "easeOut" }}
+            >
+              <span className="search-focus-trace search-focus-trace-top" />
+              <span className="search-focus-trace search-focus-trace-bottom" />
+            </motion.span>
+          )}
+        </AnimatePresence>
         <div
           data-intro-sheen
           aria-hidden="true"
@@ -492,6 +512,7 @@ export function SearchBar({
 
         <motion.button
           type="submit"
+          data-search-empty={!hasQuery || undefined}
           layout
           whileHover={{ scale: 1.03 }}
           whileTap={{ scale: 0.94 }}

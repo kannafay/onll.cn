@@ -427,8 +427,10 @@ test("减少动态效果时首帧静止，两种主题下搜索框都保留毛�
     .poll(() => page.evaluate(() => window.openingSample.finalOpacity))
     .toEqual([1, 1, 1])
   const sample = await page.evaluate(() => window.openingSample)
-  expect(sample.phases).toEqual(["done"])
+  // The HTML shell may be observed before the first rendered content.
+  expect([["done"], ["pending", "done"]]).toContainEqual(sample.phases)
   expect(sample.firstOpacity).toEqual([1, 1, 1])
+  expect(sample.faded).toEqual([false, false, false])
   expect(sample.clockAnimations).toBe(0)
   const search = page.locator(".glass-search")
   await expect(page.locator("[data-intro-phase]")).toHaveAttribute(

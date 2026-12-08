@@ -182,6 +182,57 @@ test("快捷键提示随上下滚动淡入淡出，键盘聚焦时恢复可见",
   await expect(hints).toHaveCSS("opacity", "1")
 })
 
+test("聚焦时两道边缘高光错开展开，快速再次聚焦可接续", async ({ page }) => {
+  const input = await open(page)
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  const bar = page.locator(".glass-search")
+  const light = bar.locator(".search-focus-light")
+  const traces = bar.locator(".search-focus-traces")
+  const bounds = await bar.boundingBox()
+
+  await page.keyboard.press("/")
+  await expect(input).toBeFocused()
+  const { early, expanded } = await traces.evaluate((layer) => {
+    const lines = Array.from(layer.children)
+    const animations = lines.map((line) => line.getAnimations()[0]!)
+    for (const animation of animations) animation.pause()
+    const sample = (time: number) => {
+      for (const animation of animations) animation.currentTime = time
+      return lines.map((line) => ({
+        opacity: Number(getComputedStyle(line).opacity),
+        width: line.getBoundingClientRect().width,
+      }))
+    }
+    return { early: sample(76), expanded: sample(290) }
+  })
+  expect(early[0].opacity).toBeGreaterThan(early[1].opacity)
+  expect(expanded[0].width).toBeGreaterThan(early[0].width)
+  expect(expanded[1].width).toBeGreaterThan(early[1].width)
+  expect(await bar.boundingBox()).toEqual(bounds)
+
+  const reused = await bar.evaluate(async (frame) => {
+    const layer = frame.querySelector(".search-focus-traces")
+    const field = frame.querySelector("input")!
+    field.blur()
+    await Promise.resolve()
+    field.focus()
+    await Promise.resolve()
+    return layer === frame.querySelector(".search-focus-traces")
+  })
+  expect(reused).toBe(true)
+  await expect(traces).toHaveCount(1)
+  await traces.evaluate((layer) => {
+    for (const animation of layer.getAnimations({ subtree: true })) animation.finish()
+  })
+  for (const line of await traces.locator(".search-focus-trace").all()) {
+    await expect(line).toHaveCSS("opacity", "0")
+  }
+  await expect(light).toHaveCSS("opacity", "1")
+  await input.blur()
+  await expect(traces).toHaveCount(0)
+  await expect(light).toHaveCSS("opacity", "0")
+})
+
 test("减少动态时第一帧即就位，窄屏继续隐藏桌面提示", async ({ page }) => {
   await open(page)
   const { samples } = await focusFrames(page, "focus")
@@ -193,6 +244,8 @@ test("减少动态时第一帧即就位，窄屏继续隐藏桌面提示", async
         s.idle.opacity === 0
     )
   ).toBe(true)
+  await expect(page.locator(".search-focus-light")).toHaveCSS("opacity", "1")
+  await expect(page.locator(".search-focus-traces")).toBeHidden()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.locator('[data-intro="search-hints"]')).toBeHidden()
 })

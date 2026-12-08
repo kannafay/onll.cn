@@ -1,0 +1,130 @@
+.glass-search {
+  --search-focus-tone: color-mix(in srgb, var(--search-focus-color) 58%, var(--ring));
+  --search-focus-edge: color-mix(in srgb, var(--search-focus-tone) 60%, var(--foreground));
+}
+
+.search-focus-light,
+.search-focus-traces {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.search-focus-light {
+  z-index: -1;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse 76% 155% at 30% 112%,
+    color-mix(in srgb, var(--search-focus-tone) 18%, transparent),
+    transparent 74%
+  );
+}
+
+.search-focus-light::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(
+    108deg,
+    color-mix(in srgb, var(--search-focus-edge) 70%, transparent),
+    color-mix(in srgb, var(--search-focus-tone) 28%, transparent) 52%,
+    color-mix(in srgb, var(--search-focus-edge) 62%, transparent)
+  );
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.glass-search[data-input-focused] .search-focus-light {
+  opacity: 1;
+}
+
+.glass-search[data-input-focused] [data-search-empty]:not(:hover) {
+  background-color: color-mix(in srgb, var(--search-focus-tone) 13%, transparent);
+  color: var(--foreground);
+}
+
+.search-focus-traces {
+  z-index: 2;
+}
+
+.search-focus-trace {
+  position: absolute;
+  height: 2px;
+  border-radius: 999px;
+  opacity: 0;
+  background: linear-gradient(
+    var(--search-trace-direction),
+    transparent,
+    color-mix(in srgb, var(--search-focus-tone) 68%, transparent) 18%,
+    var(--search-focus-edge) 55%,
+    transparent 92%
+  );
+}
+
+.search-focus-trace-top {
+  --search-trace-direction: 90deg;
+  inset: 0 7% auto 16%;
+  transform-origin: left;
+}
+
+.search-focus-trace-bottom {
+  --search-trace-direction: 270deg;
+  inset: auto 21% 0 8%;
+  transform-origin: right;
+}
+
+@keyframes search-focus-trace {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.04);
+  }
+  28% {
+    opacity: 1;
+  }
+  62% {
+    opacity: 0.86;
+    transform: scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .search-focus-light {
+    transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .search-focus-trace {
+    animation: search-focus-trace 540ms cubic-bezier(0.28, 0.7, 0.36, 1) both;
+  }
+
+  .search-focus-trace-bottom {
+    animation-delay: 52ms;
+  }
+
+  .glass-search[data-input-focused] [data-search-empty]:not(:hover) {
+    transition-delay: 120ms;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-focus-traces {
+    display: none;
+  }
+
+  .glass-search [data-search-empty] {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .glass-search[data-input-focused] {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
