@@ -130,7 +130,7 @@ export function BookmarkGroupPicker({
           data-morph-anchor="bookmark-group-picker"
           data-morph-trigger
           data-morph-transparent="true"
-          className="relative isolate flex size-11 shrink-0 items-center justify-center rounded-full text-foreground/85 transition-colors hover:bg-foreground/8 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring data-popup-open:bg-foreground/8 data-popup-open:text-foreground lg:hidden"
+          className="relative isolate flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/85 transition-colors hover:bg-foreground/8 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring data-popup-open:bg-foreground/8 data-popup-open:text-foreground lg:hidden"
         >
           <ToolbarSpotlight theme={themeMode} color={spotlightColor} />
           <EllipsisIcon aria-hidden="true" className="size-4.5" />

@@ -1600,7 +1600,7 @@ export function BookmarkSection({
               spotlightSize={200}
               softness={0.85}
               proximity={48}
-              className="flex h-11 min-w-0 flex-1 items-center overflow-hidden rounded-full p-0 lg:h-9"
+              className="flex h-9 min-w-0 flex-1 items-center overflow-hidden rounded-full p-0"
             >
               <motion.div
                 ref={bindTabScrollRef}
@@ -1658,7 +1658,7 @@ export function BookmarkSection({
                           )}
                           <BookmarkGroupIcon
                             group={tab.group}
-                            className={cn("hidden size-3.5 shrink-0 sm:block", active ? "opacity-100" : "opacity-65")}
+                            className={cn("size-3.5 shrink-0", active ? "opacity-100" : "opacity-65")}
                           />
                           <span className="max-w-40 truncate" title={tab.name}>{tab.name}</span>
                           <span className="hidden text-[11px] text-foreground/60 tabular-nums sm:inline">
@@ -1809,7 +1809,7 @@ export function BookmarkSection({
             aria-pressed={cardEditMode}
             aria-controls={BOOKMARK_GRID_ID}
             onClick={toggleCardEditMode}
-            className="size-11 lg:size-9"
+            className="size-9"
           >
             <span aria-hidden="true" className="grid">
               <PencilIcon className={cn(

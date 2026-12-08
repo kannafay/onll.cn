@@ -24,9 +24,9 @@ for (const width of [320, 390]) {
       const picker = toolbar.getByRole("button", { name: "全部分组与书签操作" })
       await expect(toolbar.getByRole("button")).toHaveCount(1)
       const barWidth = (await toolbar.boundingBox())!.width
-      expect((await groups.boundingBox())!.width).toBeGreaterThanOrEqual(barWidth - 46)
-      await expect(picker).toHaveCSS("width", "44px")
-      await expect(picker).toHaveCSS("height", "44px")
+      expect((await groups.boundingBox())!.width).toBeGreaterThanOrEqual(barWidth - 38)
+      await expect(picker).toHaveCSS("width", "36px")
+      await expect(picker).toHaveCSS("height", "36px")
       await expect(picker.locator(".lucide-ellipsis")).toHaveCount(1)
       await picker.tap()
       const menu = page.getByRole("dialog", { name: "全部分组与书签操作" })
@@ -47,6 +47,13 @@ for (const width of [320, 390]) {
       await page.keyboard.press("Escape")
       await expect(manager).toHaveCount(0)
       await expect(picker).toBeFocused()
+
+      await picker.tap()
+      await menu.getByRole("button", { name: "标签管理", exact: true }).tap()
+      const done = toolbar.getByRole("button", { name: "完成卡片编辑" })
+      await expect(done).toHaveCSS("height", "36px")
+      await expect(toolbar).toHaveCSS("height", "36px")
+      await done.tap()
     })
   })
 }
@@ -95,17 +102,18 @@ test("the compact menu caps its list, fades both scrolling edges and keeps the i
 for (const hasTouch of [false, true]) {
   test.describe(hasTouch ? "touch input" : "mouse input", () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch })
-    test("toolbar height follows the viewport and keeps the active tab visible", async ({ page }) => {
+    test("the toolbar matches the header across widths and keeps tab icons visible", async ({ page }) => {
       await page.goto("/", { waitUntil: "domcontentloaded" })
       const toolbar = page.locator("[data-bookmark-toolbar]")
-      await expect(toolbar).toHaveCSS("height", "44px")
-      await expect(toolbar.getByRole("tablist")).toHaveCSS("height", "44px")
-      await page.setViewportSize({ width: 1366, height: 850 })
       const headerControl = page.getByRole("button", { name: "背景主题与备份设置" })
       const headerHeight = await headerControl.evaluate((button) => getComputedStyle(button).height)
-      await expect(toolbar).toHaveCSS("height", headerHeight)
       const tablist = toolbar.getByRole("tablist")
-      await expect(tablist).toHaveCSS("height", headerHeight)
+      for (const width of [390, 639, 640, 940, 1023, 1024, 1366]) {
+        await page.setViewportSize({ width, height: 850 })
+        await expect(toolbar).toHaveCSS("height", headerHeight)
+        await expect(tablist).toHaveCSS("height", headerHeight)
+        await expect(tablist.locator('[role="tab"] > svg:visible')).toHaveCount(7)
+      }
       for (const button of await toolbar.getByRole("button").all()) {
         await expect(button).toHaveCSS("width", headerHeight)
         await expect(button).toHaveCSS("height", headerHeight)
@@ -114,7 +122,7 @@ for (const hasTouch of [false, true]) {
       await last.click()
       await expect(last).toHaveAttribute("aria-selected", "true")
       await page.setViewportSize({ width: 390, height: 844 })
-      await expect(toolbar).toHaveCSS("height", "44px")
+      await expect(toolbar).toHaveCSS("height", headerHeight)
       await expect.poll(async () => {
         const rail = (await tablist.boundingBox())!
         const tab = (await last.boundingBox())!
