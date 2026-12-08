@@ -1,3 +1,14 @@
+@media (prefers-reduced-motion: no-preference) {
+  [data-search-hints-scroll]:not(:focus-within) {
+    opacity: var(--search-hints-scroll-opacity, 1);
+    transition: opacity 140ms ease-out;
+  }
+
+  [data-search-hints-scroll][data-faded]:not(:focus-within) {
+    pointer-events: none;
+  }
+}
+
 [data-hint-line] {
   transition: transform 310ms cubic-bezier(0.22, 0.78, 0.32, 1), opacity 250ms ease-out;
 }

@@ -546,13 +546,15 @@ export function SearchBar({
         </motion.button>
       </SpotlightCard>
 
-      <SearchHints
-        focused={focused}
-        hasQuery={Boolean(query.trim())}
-        directUrl={isDirectUrl}
-        descriptionId={hintId}
-        onOpenCommand={onOpenCommand}
-      />
+      <div data-search-hints-scroll className="flow-root">
+        <SearchHints
+          focused={focused}
+          hasQuery={Boolean(query.trim())}
+          directUrl={isDirectUrl}
+          descriptionId={hintId}
+          onOpenCommand={onOpenCommand}
+        />
+      </div>
     </form>
   )
 }

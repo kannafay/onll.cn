@@ -24,7 +24,8 @@ export function StartpageScrollLayout({
   const glass = useRef<HTMLDivElement>(null)
   const lastProgress = useRef(-1)
   const events = useMemo(() => {
-    const syncGlass = (instance: OverlayScrollbars) => {
+    let searchHints: HTMLElement | null = null
+    const syncScrollEffects = (instance: OverlayScrollbars) => {
       const surface = glass.current
       if (!surface) return
       const distance = instance.elements().scrollOffsetElement.scrollTop
@@ -33,15 +34,23 @@ export function StartpageScrollLayout({
       lastProgress.current = progress
       surface.style.setProperty("--toolbar-scroll", String(progress))
       surface.hidden = progress === 0
+      searchHints?.style.setProperty(
+        "--search-hints-scroll-opacity",
+        String(1 - progress)
+      )
+      searchHints?.toggleAttribute("data-faded", progress === 1)
     }
     return {
       initialized(instance: OverlayScrollbars) {
-        instance
-          .elements()
-          .scrollOffsetElement.classList.add("startpage-scroll-viewport")
-        syncGlass(instance)
+        const viewport = instance.elements().scrollOffsetElement
+        viewport.classList.add("startpage-scroll-viewport")
+        searchHints = viewport.querySelector<HTMLElement>(
+          "[data-search-hints-scroll]"
+        )
+        lastProgress.current = -1
+        syncScrollEffects(instance)
       },
-      scroll: syncGlass,
+      scroll: syncScrollEffects,
       updated(instance: OverlayScrollbars) {
         const { scrollOffsetElement } = instance.elements()
         if (
@@ -49,7 +58,7 @@ export function StartpageScrollLayout({
           scrollOffsetElement.scrollTop !== 0
         )
           scrollOffsetElement.scrollTop = 0
-        syncGlass(instance)
+        syncScrollEffects(instance)
       },
     }
   }, [])

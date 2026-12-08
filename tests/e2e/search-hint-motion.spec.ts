@@ -157,6 +157,31 @@ test("只有当前 Enter 操作参与朗读，输入时固定的快捷键不移�
   await expect(page.getByRole("button", { name: /切换搜索引擎/ })).toBeFocused()
 })
 
+test("快捷键提示随上下滚动淡入淡出，键盘聚焦时恢复可见", async ({ page }) => {
+  await page.setViewportSize({ width: 1160, height: 640 })
+  await open(page)
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  const viewport = page.locator(".startpage-scroll-viewport")
+  const hints = page.locator("[data-search-hints-scroll]")
+  const scrollTo = (top: number) =>
+    viewport.evaluate((el, y) => { el.scrollTop = y }, top)
+  await expect(hints).toHaveCSS("opacity", "1")
+  await scrollTo(48)
+  await expect(hints).toHaveCSS("opacity", "0.5")
+  await scrollTo(96)
+  await expect(hints).toHaveCSS("opacity", "0")
+  await expect(hints).toHaveCSS("pointer-events", "none")
+  const command = hints.getByRole("button", { name: "Ctrl K 命令面板" })
+  await command.focus()
+  await expect(hints).toHaveCSS("opacity", "1")
+  await command.blur()
+  await expect(hints).toHaveCSS("opacity", "0")
+  await scrollTo(48)
+  await expect(hints).toHaveCSS("opacity", "0.5")
+  await scrollTo(0)
+  await expect(hints).toHaveCSS("opacity", "1")
+})
+
 test("减少动态时第一帧即就位，窄屏继续隐藏桌面提示", async ({ page }) => {
   await open(page)
   const { samples } = await focusFrames(page, "focus")
