@@ -72,6 +72,7 @@ import { BookmarkGroupIcon, BookmarkGroupPicker, type BookmarkGroupTab } from ".
 import { BookmarkToolbarButton } from "./BookmarkToolbarButton"
 import { playBookmarkFoldMotion, type BookmarkFoldMotion } from "./bookmark-fold-motion"
 import "./bookmark-card.css"
+import "./card-actions.css"
 
 const MANAGE_SCROLLBAR_OPTIONS = {
   overflow: { x: "hidden" as const, y: "scroll" as const },
@@ -591,7 +592,7 @@ const BookmarkCardFace = memo(function BookmarkCardFace({
               type="button"
               aria-label={`编辑 ${item.title}`}
               onClick={(e) => onEdit?.(e.currentTarget)}
-              className="bookmark-card-action"
+              className="card-action-button"
             >
               <PencilIcon aria-hidden="true" size={13} />
             </button>
@@ -601,7 +602,7 @@ const BookmarkCardFace = memo(function BookmarkCardFace({
               type="button"
               aria-label={`删除 ${item.title}`}
               onClick={onDelete}
-              className="bookmark-card-action bookmark-card-delete"
+              className="card-action-button card-action-danger"
             >
               <Trash2Icon aria-hidden="true" size={14} />
             </button>

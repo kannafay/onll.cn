@@ -1,0 +1,79 @@
+.card-action-button {
+  --card-action-inset: 1px;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  /* The hit area extends into the gap while the painted face stays aligned. */
+  margin: calc(0px - var(--card-action-inset));
+  place-items: center;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.card-action-button::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: var(--card-action-inset);
+  border-radius: inherit;
+  background-color: transparent;
+  pointer-events: none;
+}
+
+.card-action-button:focus-visible,
+.todo-card-actions .card-action-button:focus {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.card-action-button:focus-visible::before,
+.todo-card-actions .card-action-button:focus::before,
+.card-action-button:active:not(:disabled)::before {
+  background-color: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.card-action-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.todo-card-actions {
+  position: absolute;
+  inset: 8px 8px auto auto;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  color: var(--muted-foreground);
+}
+
+@media (hover: hover) {
+  .card-action-button:hover:not(:disabled)::before {
+    background-color: color-mix(in srgb, currentColor 16%, transparent);
+  }
+
+  .card-action-danger:hover {
+    color: var(--destructive);
+  }
+
+  .todo-card:not(:hover) .todo-card-actions:not(:focus-within, [data-editing]) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card-action-button::before {
+    transition: background-color 140ms ease-out;
+  }
+
+  .card-action-danger {
+    transition: color 140ms ease-out;
+  }
+
+  .todo-card-actions {
+    transition: opacity 180ms ease-out;
+  }
+}

@@ -71,7 +71,6 @@
 
 .bookmark-card-actions {
   --action-gap: 2px;
-  --action-hit-inset: 1px;
   top: 50%;
   right: 4px;
   flex-direction: column;
@@ -81,36 +80,7 @@
   transform: translate(10px, -50%);
 }
 
-.bookmark-card-action {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  width: 24px;
-  height: 24px;
-  /* The hit area extends into the gap. The painted face stays on the grid. */
-  margin: calc(0px - var(--action-hit-inset));
-  place-items: center;
-  border-radius: 4px;
-  background: transparent;
-  cursor: pointer;
-}
-
-.bookmark-card-action::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: var(--action-hit-inset);
-  border-radius: inherit;
-  background-color: transparent;
-  pointer-events: none;
-}
-
-.bookmark-card-action:focus-visible::before,
-.bookmark-card-action:active::before {
-  background-color: color-mix(in srgb, currentColor 16%, transparent);
-}
-
-.bookmark-card-tools button:focus-visible {
+.bookmark-card-handle:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
@@ -168,14 +138,6 @@
 @media (hover: hover) {
   .bookmark-card-handle:hover {
     color: var(--foreground);
-  }
-
-  .bookmark-card-action:hover::before {
-    background-color: color-mix(in srgb, currentColor 16%, transparent);
-  }
-
-  .bookmark-card-delete:hover {
-    color: var(--destructive);
   }
 }
 
@@ -271,14 +233,6 @@
     transition:
       transform 240ms cubic-bezier(0.22, 0.8, 0.23, 1),
       opacity 180ms ease-out;
-  }
-
-  .bookmark-card-action::before {
-    transition: background-color 140ms ease-out;
-  }
-
-  .bookmark-card-delete {
-    transition: color 140ms ease-out;
   }
 }
 

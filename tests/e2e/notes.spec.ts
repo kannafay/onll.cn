@@ -135,3 +135,99 @@ test("删除后可在面板内撤销，标题、正文和顺序均能恢复", as
     await page.evaluate((k) => JSON.parse(localStorage.getItem(k)!), key)
   ).toEqual(initial)
 })
+
+test("待办卡片悬停或键盘聚焦时显示右上角操作", async ({ page }) => {
+  await page.getByRole("button", { name: "打开便签待办" }).click()
+  const drawer = page.getByRole("dialog", { name: "待办与便签" })
+  const cards = drawer.locator(".todo-card")
+  const card = cards.first()
+  const actions = card.locator(".todo-card-actions")
+  const edit = card.getByRole("button", { name: "编辑待办" })
+  const remove = card.getByRole("button", { name: "删除待办" })
+  await expect(actions).toHaveCSS("opacity", "0")
+  const restingBox = await card.boundingBox()
+  await card.hover()
+  await expect(actions).toHaveCSS("opacity", "1")
+  await expect(edit.locator("svg.lucide-pencil")).toHaveCount(1)
+  await expect(remove.locator("svg.lucide-trash-2")).toHaveCount(1)
+  expect(await card.boundingBox()).toEqual(restingBox)
+
+  const corner = await remove.evaluate((button) => {
+    const card = button.closest(".todo-card")!.getBoundingClientRect()
+    const hit = button.getBoundingClientRect()
+    const fill = getComputedStyle(button, "::before")
+    return {
+      radius: fill.borderRadius,
+      size: [fill.width, fill.height],
+      top: hit.top - card.top + parseFloat(fill.top),
+      right: card.right - hit.right + parseFloat(fill.right),
+    }
+  })
+  expect(corner.radius).toBe("4px")
+  expect(corner.size).toEqual(["22px", "22px"])
+  expect(corner.top).toBeCloseTo(8, 1)
+  expect(corner.right).toBeCloseTo(8, 1)
+
+  const otherCard = cards.nth(1)
+  await otherCard.hover()
+  await expect(actions).toHaveCSS("opacity", "0")
+  const lastDelete = otherCard.getByRole("button", { name: "删除待办" })
+  await page.mouse.move(1, 1)
+  await page.keyboard.press("Shift+Tab")
+  await expect(lastDelete).toBeFocused()
+  await expect(otherCard.locator(".todo-card-actions")).toHaveCSS("opacity", "1")
+})
+
+test("待办可取消编辑、保存原卡片并删除指定事项", async ({ page }) => {
+  const trigger = page.getByRole("button", { name: "打开便签待办" })
+  await trigger.click()
+  const drawer = page.getByRole("dialog", { name: "待办与便签" })
+  const card = drawer.locator(".todo-card").first()
+  const checkbox = card.getByRole("checkbox")
+  const edit = card.getByRole("button", { name: "编辑待办" })
+  const editor = card.getByRole("textbox", { name: "待办内容" })
+  const originalText = "整理常用书签分组，按自己的习惯增删卡片"
+  await card.hover()
+  await edit.click()
+  await expect(editor).toBeFocused()
+  await expect(editor).toHaveValue(originalText)
+  await editor.fill("  ")
+  await expect(card.getByRole("button", { name: "保存待办" })).toBeDisabled()
+  await editor.press("Enter")
+  await card.getByRole("button", { name: "取消编辑" }).click()
+  await expect(card.getByText(originalText)).toBeVisible()
+  await expect(checkbox).toBeFocused()
+
+  await checkbox.click()
+  await edit.click()
+  await editor.fill("  更新后的待办  ")
+  await editor.press("Enter")
+  await expect(card.getByText("更新后的待办", { exact: true })).toBeVisible()
+  await expect(checkbox).toBeChecked()
+
+  await page.reload({ waitUntil: "domcontentloaded" })
+  await trigger.click()
+  await expect(checkbox).toHaveAccessibleName("标记 更新后的待办")
+  await expect(checkbox).toBeChecked()
+  await card.hover()
+  await card.getByRole("button", { name: "删除待办" }).click()
+  await expect(drawer.getByText("更新后的待办", { exact: true })).toHaveCount(0)
+  await expect(drawer.getByText("按 Ctrl + K 体验全局命令面板", { exact: true })).toBeVisible()
+})
+
+test.describe("触屏上的待办", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  test("可直接点按编辑和删除操作", async ({ page }) => {
+    await page.getByRole("button", { name: "打开便签待办" }).tap()
+    const drawer = page.getByRole("dialog", { name: "待办与便签" })
+    const card = drawer.locator(".todo-card").first()
+    await expect(card.locator(".todo-card-actions")).toHaveCSS("opacity", "1")
+    await card.getByRole("button", { name: "编辑待办" }).tap()
+    await card.getByRole("textbox", { name: "待办内容" }).fill("触屏编辑")
+    await card.getByRole("button", { name: "保存待办" }).tap()
+    await expect(card.getByText("触屏编辑", { exact: true })).toBeVisible()
+    await card.getByRole("button", { name: "删除待办" }).tap()
+    await expect(drawer.getByText("触屏编辑", { exact: true })).toHaveCount(0)
+  })
+})

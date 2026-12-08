@@ -19,6 +19,7 @@ import {
   ListChecksIcon,
   ListPlusIcon,
   NotebookPenIcon,
+  PencilIcon,
   PlusIcon,
   SparklesIcon,
   StickyNoteIcon,
@@ -36,6 +37,7 @@ import { EASE_AURORA_EXPO, gsap } from "@/lib/gsap"
 import { extractNotePlainText, getNoteStats } from "@/lib/noteContent"
 import { createId } from "@/lib/url"
 import type { NoteItem, ThemeMode, TodoItem } from "@/types/startpage"
+import "./card-actions.css"
 
 const NoteRichEditor = lazy(
   () => import("@/components/startpage/NoteRichEditor")
@@ -228,6 +230,7 @@ export function NotesTodoSheet({
 }: NotesTodoSheetProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>("todo")
   const [todoDraft, setTodoDraft] = useState("")
+  const [todoEdit, setTodoEdit] = useState<{ id: string; text: string } | null>(null)
   const [filter, setFilter] = useState<TodoFilter>("all")
   const [todoEnterDelay, setTodoEnterDelay] = useState(0)
   const [activeNoteId, setActiveNoteId] = useState<string>(notes[0]?.id ?? "")
@@ -388,6 +391,7 @@ export function NotesTodoSheet({
         })
         .map((item) => item.id)
     )
+    if (todoEdit && !nextIds.has(todoEdit.id)) setTodoEdit(null)
     const hasExiting = visibleTodos.some((item) => !nextIds.has(item.id))
     setTodoEnterDelay(hasExiting ? 0.085 : 0)
     setFilter(nextFilter)
@@ -409,7 +413,30 @@ export function NotesTodoSheet({
     if (filter === "done") setFilter("all")
   }
 
+  const finishTodoEdit = (form: HTMLFormElement | null) => {
+    setTodoEdit(null)
+    form?.parentElement
+      ?.querySelector<HTMLButtonElement>('[role="checkbox"]')
+      ?.focus({ preventScroll: true })
+  }
+
+  const handleSaveTodo = (
+    event: React.FormEvent<HTMLFormElement>,
+    item: TodoItem
+  ) => {
+    event.preventDefault()
+    const text = todoEdit?.id === item.id ? todoEdit.text.trim() : ""
+    if (!text) return
+    if (text !== item.text) {
+      onChangeTodos((prev) =>
+        prev.map((todo) => (todo.id === item.id ? { ...todo, text } : todo))
+      )
+    }
+    finishTodoEdit(event.currentTarget)
+  }
+
   const handleToggleTodo = (id: string) => {
+    if (todoEdit?.id === id && filter !== "all") setTodoEdit(null)
     setTodoEnterDelay(0)
     onChangeTodos((prev) =>
       prev.map((item) =>
@@ -424,6 +451,9 @@ export function NotesTodoSheet({
   }
 
   const handleClearCompleted = () => {
+    if (todoEdit && todos.some((item) => item.id === todoEdit.id && item.done)) {
+      setTodoEdit(null)
+    }
     setTodoEnterDelay(0)
     onChangeTodos((prev) => prev.filter((item) => !item.done))
     toast.success("已清理完成的待办")
@@ -527,6 +557,7 @@ export function NotesTodoSheet({
       themeMode={themeMode}
       ariaLabel="待办与便签"
       contentClassName="flex h-full flex-col"
+      onClosed={() => setTodoEdit(null)}
     >
       <span
         aria-hidden="true"
@@ -713,7 +744,10 @@ export function NotesTodoSheet({
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    onClick={() => setActiveTab(id)}
+                    onClick={() => {
+                      if (id !== activeTab) setTodoEdit(null)
+                      setActiveTab(id)
+                    }}
                     className={cn(
                       "relative z-10 inline-flex h-8.5 items-center justify-center rounded-full text-xs font-medium transition-colors duration-200",
                       selected
@@ -1062,6 +1096,9 @@ export function NotesTodoSheet({
                           visibleTodos.map((item, index) => {
                             const enterDelay =
                               todoEnterDelay + Math.min(index, 8) * 0.02
+                            const draft = todoEdit?.id === item.id ? todoEdit : null
+                            const editLabel = draft ? "保存待办" : "编辑待办"
+                            const secondaryLabel = draft ? "取消编辑" : "删除待办"
                             return (
                               <motion.li
                                 key={item.id}
@@ -1120,7 +1157,7 @@ export function NotesTodoSheet({
                                   spotlightSize={220}
                                   softness={0.85}
                                   proximity={44}
-                                  className="group relative flex items-start gap-3 rounded-xl px-3.5 py-3 transition-opacity duration-200"
+                                  className="todo-card relative flex items-start gap-3 rounded-xl py-3 pr-15 pl-3.5 transition-opacity duration-200"
                                   style={
                                     {
                                       "--spotlight-card-surface": item.done
@@ -1238,47 +1275,110 @@ export function NotesTodoSheet({
                                     </AnimatePresence>
                                   </motion.button>
 
-                                  <div
-                                    onClick={() => handleToggleTodo(item.id)}
-                                    className="min-w-0 flex-1 cursor-pointer select-none"
+                                  <form
+                                    onSubmit={(event) => handleSaveTodo(event, item)}
+                                    className="min-w-0 flex-1"
                                   >
-                                    <p
-                                      className={cn(
-                                        "text-[13.5px] leading-relaxed break-words transition-colors duration-300",
-                                        item.done
-                                          ? "text-muted-foreground/65"
-                                          : "text-foreground/95"
+                                    <div
+                                      onClick={draft ? undefined : () => handleToggleTodo(item.id)}
+                                      className={draft ? undefined : "cursor-pointer select-none"}
+                                    >
+                                      {draft ? (
+                                        <textarea
+                                          autoFocus
+                                          aria-label="待办内容"
+                                          rows={1}
+                                          value={draft.text}
+                                          onChange={(event) =>
+                                            setTodoEdit({
+                                              id: item.id,
+                                              text: event.currentTarget.value,
+                                            })
+                                          }
+                                          onKeyDown={(event) => {
+                                            const { isComposing, keyCode } = event.nativeEvent
+                                            if (
+                                              event.key === "Enter" &&
+                                              !event.shiftKey &&
+                                              !isComposing &&
+                                              keyCode !== 229
+                                            ) {
+                                              event.preventDefault()
+                                              event.currentTarget.form?.requestSubmit()
+                                            }
+                                          }}
+                                          className="block max-h-32 min-h-[1lh] w-full resize-none rounded-sm bg-transparent text-[13.5px] leading-relaxed text-foreground outline-1 outline-offset-2 outline-ring [field-sizing:content]"
+                                        />
+                                      ) : (
+                                        <p
+                                          className={cn(
+                                            "text-[13.5px] leading-relaxed break-words whitespace-pre-wrap transition-colors duration-300",
+                                            item.done
+                                              ? "text-muted-foreground/65"
+                                              : "text-foreground/95"
+                                          )}
+                                        >
+                                          <span
+                                            className="bg-no-repeat transition-[background-size] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                                            style={{
+                                              backgroundImage:
+                                                "linear-gradient(currentColor, currentColor)",
+                                              backgroundPosition: "0 54%",
+                                              backgroundSize: item.done
+                                                ? "100% 1.25px"
+                                                : "0% 1.25px",
+                                            }}
+                                          >
+                                            {item.text}
+                                          </span>
+                                        </p>
                                       )}
-                                    >
-                                      <span
-                                        className="bg-no-repeat transition-[background-size] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                                        style={{
-                                          backgroundImage:
-                                            "linear-gradient(currentColor, currentColor)",
-                                          backgroundPosition: "0 54%",
-                                          backgroundSize: item.done
-                                            ? "100% 1.25px"
-                                            : "0% 1.25px",
-                                        }}
-                                      >
-                                        {item.text}
+                                      <span className="mt-0.5 block text-[10.5px] text-muted-foreground/55 tabular-nums">
+                                        {formatTodoTime(item.createdAt)}
                                       </span>
-                                    </p>
-                                    <span className="mt-0.5 block text-[10.5px] text-muted-foreground/55 tabular-nums">
-                                      {formatTodoTime(item.createdAt)}
-                                    </span>
-                                  </div>
+                                    </div>
 
-                                  <SimpleTooltip content="删除待办" side="left">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteTodo(item.id)}
-                                      aria-label="删除待办"
-                                      className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground/70 opacity-80 transition-all hover:bg-destructive/15 hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100"
+                                    <div
+                                      className="todo-card-actions"
+                                      data-editing={draft ? true : undefined}
                                     >
-                                      <Trash2Icon className="size-3.5" />
-                                    </button>
-                                  </SimpleTooltip>
+                                      <SimpleTooltip content={editLabel}>
+                                        <button
+                                          type="button"
+                                          onClick={(event) => {
+                                            if (draft) event.currentTarget.form?.requestSubmit()
+                                            else setTodoEdit({ id: item.id, text: item.text })
+                                          }}
+                                          disabled={draft !== null && !draft.text.trim()}
+                                          aria-label={editLabel}
+                                          className="card-action-button"
+                                        >
+                                          {draft ? (
+                                            <CheckIcon aria-hidden="true" size={14} />
+                                          ) : (
+                                            <PencilIcon aria-hidden="true" size={13} />
+                                          )}
+                                        </button>
+                                      </SimpleTooltip>
+                                      <SimpleTooltip content={secondaryLabel}>
+                                        <button
+                                          type="button"
+                                          onClick={(event) => {
+                                            if (draft) finishTodoEdit(event.currentTarget.form)
+                                            else handleDeleteTodo(item.id)
+                                          }}
+                                          aria-label={secondaryLabel}
+                                          className={cn("card-action-button", !draft && "card-action-danger")}
+                                        >
+                                          {draft ? (
+                                            <XIcon aria-hidden="true" size={14} />
+                                          ) : (
+                                            <Trash2Icon aria-hidden="true" size={14} />
+                                          )}
+                                        </button>
+                                      </SimpleTooltip>
+                                    </div>
+                                  </form>
                                 </SpotlightCard>
                               </motion.li>
                             )
