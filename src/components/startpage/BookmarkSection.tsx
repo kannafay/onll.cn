@@ -1594,7 +1594,7 @@ export function BookmarkSection({
           cardEditMode && "sticky top-[max(0.5rem,env(safe-area-inset-top))] z-20"
         )}
       >
-        <div className="flex min-w-0 flex-1 items-center lg:flex-initial">
+        <div className="flex min-w-0 flex-1 items-center lg:flex-initial lg:gap-3">
           <LayoutGroup id="bookmark-group-tabs">
             <SpotlightCard
               material="glass"
@@ -1694,6 +1694,22 @@ export function BookmarkSection({
             </SpotlightCard>
           </LayoutGroup>
 
+          <BookmarkToolbarButton
+            label="分组管理"
+            tooltipDisabled={manageOpen}
+            themeMode={themeMode}
+            spotlightColor={spotlightColor}
+            data-intro="bm-toolbar"
+            data-morph-anchor="manage-groups"
+            data-morph-trigger
+            aria-expanded={manageOpen && manageAnchorEl?.dataset.morphAnchor === "manage-groups"}
+            aria-haspopup="dialog"
+            onClick={(event) => openGroupManager(event.currentTarget)}
+            className="hidden lg:inline-flex lg:size-9"
+          >
+            <SlidersHorizontalIcon aria-hidden="true" />
+          </BookmarkToolbarButton>
+
           <MorphSurface
             open={manageOpen}
             onOpenChange={setManageOpen}
@@ -1790,21 +1806,6 @@ export function BookmarkSection({
         </div>
 
         <div className={cn("shrink-0 items-center gap-1.5 lg:flex", cardEditMode ? "flex" : "hidden")}>
-          <BookmarkToolbarButton
-            label="分组管理"
-            tooltipDisabled={manageOpen}
-            themeMode={themeMode}
-            spotlightColor={spotlightColor}
-            data-intro="bm-toolbar"
-            data-morph-anchor="manage-groups"
-            data-morph-trigger
-            aria-expanded={manageOpen && manageAnchorEl?.dataset.morphAnchor === "manage-groups"}
-            aria-haspopup="dialog"
-            onClick={(event) => openGroupManager(event.currentTarget)}
-            className="hidden lg:inline-flex lg:size-9"
-          >
-            <SlidersHorizontalIcon aria-hidden="true" />
-          </BookmarkToolbarButton>
           <BookmarkToolbarButton
             ref={editCardsButtonRef}
             label={cardEditMode ? "完成卡片编辑" : "标签管理"}

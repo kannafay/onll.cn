@@ -139,6 +139,15 @@ test("desktop tabs support arrow keys and direct actions restore focus", async (
       })
     )
     .toBeLessThan(1)
+  await expect
+    .poll(() =>
+      toolbar.evaluate((row) => {
+        const rail = row.querySelector('[role="tablist"]')!.getBoundingClientRect()
+        const manager = row.querySelector('[data-morph-anchor="manage-groups"]')!.getBoundingClientRect()
+        return Math.round(manager.left - rail.right)
+      })
+    )
+    .toBe(12)
   await groups.getByRole("tab", { name: /全部/ }).focus()
   await page.keyboard.press("ArrowRight")
   const daily = groups.getByRole("tab", { name: /常用/ })
