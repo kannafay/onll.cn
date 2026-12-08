@@ -9,7 +9,7 @@ test("bookmark actions use the shared tooltip for pointer and keyboard input", a
   page,
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" })
-  await page.getByRole("button", { name: "编辑卡片布局", exact: true }).click()
+  await page.getByRole("button", { name: "标签管理", exact: true }).click()
   const card = page.locator('[data-bm-card-id="bm-github"]')
   const edit = card.getByRole("button", { name: "编辑 GitHub", exact: true })
   const remove = card.getByRole("button", { name: "删除 GitHub", exact: true })

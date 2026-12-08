@@ -197,9 +197,7 @@ export function App() {
   const [editingBookmark, setEditingBookmark] = useState<BookmarkItem | null>(
     null
   )
-  const [defaultDialogGroupId, setDefaultDialogGroupId] = useState<string>(
-    groups[0]?.id ?? ""
-  )
+  const [defaultDialogGroupId, setDefaultDialogGroupId] = useState("")
 
   const [groupDialogOpen, setGroupDialogOpen] = useState(false)
   const [groupDialogSession, setGroupDialogSession] = useState(0)
@@ -853,7 +851,7 @@ export function App() {
     (groupId?: string, anchorEl?: HTMLElement | null) => {
       finishOpeningIntro()
       setEditingBookmark(null)
-      setDefaultDialogGroupId(groupId || groups[0]?.id || "")
+      setDefaultDialogGroupId(groupId ?? "")
       setBookmarkDialogAnchor(
         anchorEl ??
           document.querySelector<HTMLElement>(
@@ -863,7 +861,7 @@ export function App() {
       setBookmarkDialogSession((n) => n + 1)
       setBookmarkDialogOpen(true)
     },
-    [groups, finishOpeningIntro]
+    [finishOpeningIntro]
   )
 
   const handleOpenEditBookmark = useCallback(

@@ -5,7 +5,7 @@ const root = "[data-bm-card-id]"
 const github = (page: Page) => page.locator('[data-bm-card-id="bm-github"]')
 const toggle = (page: Page, editing: boolean) =>
   page.getByRole("button", {
-    name: editing ? "完成卡片编辑" : "编辑卡片布局",
+    name: editing ? "完成卡片编辑" : "标签管理",
     exact: true,
   })
 
@@ -30,7 +30,7 @@ async function center(target: Locator) {
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
 }
 
-test("compact edit controls show only the active button's fill and keep delete red", async ({ page }) => {
+test("borderless card actions show hover fill and turn delete red on hover", async ({ page }) => {
   await start(page)
   await toggle(page, false).click()
   const card = github(page)
@@ -42,6 +42,8 @@ test("compact edit controls show only the active button's fill and keep delete r
     button.evaluate((el) => getComputedStyle(el, "::before").backgroundColor)
   const transparent = "rgba(0, 0, 0, 0)"
   await expect(tray).toHaveCSS("background-color", transparent)
+  await expect(tray).toHaveCSS("border-top-width", "0px")
+  await expect(card).toHaveCSS("--spotlight-card-border", "transparent")
   await expect(remove.locator("svg.lucide-x")).toHaveCount(1)
   const colors = await remove.evaluate((el) => {
     const probe = document.createElement("span")
@@ -51,32 +53,34 @@ test("compact edit controls show only the active button's fill and keep delete r
     probe.remove()
     return [getComputedStyle(el).color, expected]
   })
-  expect(colors[0]).toBe(colors[1])
-  await expect(edit).not.toHaveCSS("color", colors[0])
+  const [restingColor, dangerColor] = colors
+  expect(restingColor).not.toBe(dangerColor)
+  await expect(edit).toHaveCSS("color", restingColor)
   const geometry = await tray.evaluate((el) => {
     const rect = el.getBoundingClientRect()
-    const stroke = parseFloat(getComputedStyle(el).borderTopWidth)
     const [first, second] = Array.from(el.querySelectorAll("button"), (b) => {
       const hit = b.getBoundingClientRect(), fill = getComputedStyle(b, "::before")
       return { x: hit.x + parseFloat(fill.left), y: hit.y + parseFloat(fill.top),
         w: parseFloat(fill.width), h: parseFloat(fill.height) }
     })
     return { size: [rect.width, rect.height], face: [first.w, first.h], gaps: [
-      first.x - rect.left - stroke, first.y - rect.top - stroke,
-      second.x - first.x - first.w, rect.right - stroke - second.x - second.w,
-      rect.bottom - stroke - first.y - first.h,
+      first.x - rect.left, first.y - rect.top,
+      second.x - first.x - first.w, rect.right - second.x - second.w,
+      rect.bottom - first.y - first.h,
     ] }
   })
   expect(geometry.size).toEqual([52, 28])
   expect(geometry.face).toEqual([22, 22])
-  for (const space of geometry.gaps) expect(space).toBeCloseTo(2, 1)
+  expect(geometry.gaps).toEqual([3, 3, 2, 3, 3])
   expect(await fill(edit)).toBe(transparent)
   expect(await fill(remove)).toBe(transparent)
   await remove.hover()
   await expect.poll(() => fill(remove)).not.toBe(transparent)
+  await expect(remove).toHaveCSS("color", dangerColor)
   expect(await fill(edit)).toBe(transparent)
   await page.mouse.move(1, 1)
   await expect.poll(() => fill(remove)).toBe(transparent)
+  await expect(remove).toHaveCSS("color", restingColor)
   await remove.focus()
   await page.keyboard.press("Shift+Tab")
   await expect(edit).toBeFocused()
@@ -91,7 +95,7 @@ for (const width of [320, 360, 390, 1366]) {
       isMobile: width < 500,
       hasTouch: width < 500,
     })
-    test(`${width}px retains the bookmark body with accessible controls in the upper corner`, async ({
+    test(`${width}px retains the bookmark body with accessible controls at the edge`, async ({
       page,
     }) => {
       await start(page)
@@ -120,9 +124,11 @@ for (const width of [320, 360, 390, 1366]) {
           }
         })
       const before = await rows()
-      expect(before.columns).toBe(width === 320 ? 3 : 4)
+      expect(before.columns).toBe(width < 640 ? 2 : 4)
       const activate = (target: Locator) =>
         width < 500 ? target.tap() : target.click()
+      const picker = page.getByRole("button", { name: "全部分组与书签操作" })
+      if (await picker.isVisible()) await activate(picker)
       await activate(toggle(page, false))
       await expect(toggle(page, true)).toBeVisible()
       await expect(page.getByRole("dialog")).toHaveCount(0)
@@ -139,8 +145,7 @@ for (const width of [320, 360, 390, 1366]) {
       expect(await title.evaluate((el, old) => el === old, titleNode)).toBe(
         true
       )
-      if (width >= 500) await expect(description).toBeVisible()
-      else await expect(description).toBeAttached()
+      await expect(description).toBeVisible()
       await card.scrollIntoViewIfNeeded()
       const edit = card.getByRole("button", { name: "编辑 GitHub" })
       const remove = card.getByRole("button", { name: "删除 GitHub" })
@@ -168,51 +173,32 @@ for (const width of [320, 360, 390, 1366]) {
         actionRects.push(r)
       }
       const [grip, e, d] = actionRects
-      expect(d.x - e.x - e.width).toBeGreaterThanOrEqual(-0.01)
-      expect(Math.abs(d.y - e.y)).toBeLessThan(1)
+      const verticalActions = width < 640
+      if (verticalActions) {
+        expect(d.y - e.y - e.height).toBeGreaterThanOrEqual(-0.01)
+        expect(Math.abs(d.x - e.x)).toBeLessThan(1)
+      } else {
+        expect(d.x - e.x - e.width).toBeGreaterThanOrEqual(-0.01)
+        expect(Math.abs(d.y - e.y)).toBeLessThan(1)
+      }
       expect(d.x + d.width).toBeGreaterThan(bounds.x + bounds.width - 16)
-      expect(d.y - bounds.y).toBeLessThan(16)
-      const corners = await card
-        .locator(".bookmark-card-actions")
-        .evaluate((group) => {
-          const radii = (node: Element) => {
-            const s = getComputedStyle(node)
-            return [
-              s.borderTopLeftRadius,
-              s.borderTopRightRadius,
-              s.borderBottomRightRadius,
-              s.borderBottomLeftRadius,
-            ].map(parseFloat)
-          }
-          return {
-            height: group.getBoundingClientRect().height,
-            outer: radii(group),
-            buttons: Array.from(group.querySelectorAll("button"), radii),
-          }
-        })
-      for (const radius of corners.outer) {
-        expect(radius).toBeGreaterThan(0)
-        expect(radius).toBeLessThanOrEqual(corners.height / 4 + 0.5)
-      }
-      for (const inner of corners.buttons) {
-        for (const radius of inner) {
-          expect(radius).toBeGreaterThan(0)
-          expect(radius).toBeLessThan(Math.min(...corners.outer))
-        }
-      }
+      expect(e.y - bounds.y).toBeLessThan(16)
       const frame = (await card.locator(".bookmark-card-actions").boundingBox())!
       for (const inset of [
         e.x - frame.x,
         e.y - frame.y,
         frame.x + frame.width - d.x - d.width,
-        frame.y + frame.height - e.y - e.height,
+        frame.y + frame.height - d.y - d.height,
       ]) {
         expect(inset).toBeGreaterThanOrEqual(1.5)
         expect(inset).toBeLessThanOrEqual(5)
       }
       const icon = (await logo.boundingBox())!,
-        text = (await title.boundingBox())!
-      for (const target of [icon, text, grip])
+        text = (await title.boundingBox())!,
+        detail = (await description.boundingBox())!
+      expect(icon.x + icon.width).toBeLessThanOrEqual(text.x)
+      expect(detail.y).toBeGreaterThanOrEqual(text.y + text.height - 0.5)
+      for (const target of [icon, text, detail, grip])
         for (const action of [e, d]) {
           const overlapX =
             Math.min(target.x + target.width, action.x + action.width) -
@@ -241,7 +227,7 @@ for (const width of [320, 360, 390, 1366]) {
         ).toBeVisible()
       }
       await activate(toggle(page, true))
-      await expect(toggle(page, false)).toBeVisible()
+      await expect(width < 500 ? picker : toggle(page, false)).toBeVisible()
       if (width !== 390) {
         await expect(card.getByRole("link")).toHaveAttribute(
           "href",
@@ -513,6 +499,14 @@ test("bookmark logos move independently and keep their rhythm after reordering",
   const handle = card.getByRole("button", { name: "调整 GitHub 的顺序" })
   await handle.focus()
   await page.keyboard.press("Space")
+  const preview = page.locator(".bookmark-card-drag-preview")
+  await expect(preview).toBeVisible()
+  const borders = await preview.evaluate((el) => {
+    const style = getComputedStyle(el, "::after")
+    return [style.borderTop, style.borderRight, style.borderBottom, style.borderLeft]
+  })
+  expect(new Set(borders).size).toBe(1)
+  expect(borders[0]).toMatch(/^2px solid /)
   await page.keyboard.press("ArrowRight")
   await expect(
     page.locator('[aria-live="assertive"]').filter({

@@ -76,7 +76,7 @@ test("the destination group tab switches immediately while the saved bookmark ed
   page,
 }) => {
   await page.locator('[data-tab-id="grp-daily"]').click()
-  await page.getByRole("button", { name: "编辑卡片布局", exact: true }).click()
+  await page.getByRole("button", { name: "标签管理", exact: true }).click()
   await page.emulateMedia({ reducedMotion: "no-preference" })
   await page.getByRole("button", { name: "编辑 GitHub", exact: true }).click()
   const editor = page.locator('[role="dialog"][aria-label="编辑书签"]')

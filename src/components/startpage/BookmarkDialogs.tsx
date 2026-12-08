@@ -160,12 +160,14 @@ interface BookmarkDialogProps {
 function GroupSelectField({
   groups,
   value,
+  invalid,
   themeMode,
   spotlightColor,
   onChange,
 }: {
   groups: BookmarkGroup[]
   value: string
+  invalid: boolean
   themeMode: ThemeMode
   spotlightColor: string
   onChange: (nextId: string) => void
@@ -175,10 +177,10 @@ function GroupSelectField({
   const [highlight, setHighlight] = useState(-1)
   const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const selected = groups.find((g) => g.id === value) ?? groups[0] ?? null
+  const selected = groups.find((g) => g.id === value)
   const openMenu = () => {
     triggerRef.current?.focus({ preventScroll: true })
-    setHighlight(groups.findIndex((group) => group.id === selected?.id))
+    setHighlight(Math.max(0, groups.findIndex((group) => group.id === selected?.id)))
     setMenuOpen(true)
   }
   const choose = (group: BookmarkGroup) => {
@@ -268,9 +270,13 @@ function GroupSelectField({
       >
         <button
           ref={triggerRef}
+          id="bm-group"
           type="button"
           role="combobox"
           aria-labelledby="bm-group-label bm-group-value"
+          aria-required="true"
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? "bm-group-error" : undefined}
           aria-controls={menuOpen ? "bm-group-list" : undefined}
           aria-activedescendant={
             menuOpen && highlight >= 0 ? `bm-group-option-${highlight}` : undefined
@@ -307,7 +313,9 @@ function GroupSelectField({
                 className="size-3.5 shrink-0 text-muted-foreground"
               />
             )}
-            <span id="bm-group-value" className="truncate">{selected?.name ?? "选择分组"}</span>
+            <span id="bm-group-value" className={cn("truncate", !selected && "text-muted-foreground")}>
+              {selected?.name ?? "选择分组"}
+            </span>
           </span>
           <ChevronDownIcon
             className={cn(
@@ -455,7 +463,7 @@ function BookmarkForm({
     initialBookmark?.description ?? ""
   )
   const [groupId, setGroupId] = useState(
-    initialBookmark?.groupId ?? (defaultGroupId || groups[0]?.id || "")
+    initialBookmark?.groupId ?? defaultGroupId
   )
   const hasPresetInit = Boolean(
     initialBookmark?.icon &&
@@ -475,6 +483,7 @@ function BookmarkForm({
     initialBookmark?.iconColor ?? PRESET_ICON_COLORS[0].value
   )
   const [urlError, setUrlError] = useState(false)
+  const [groupError, setGroupError] = useState(false)
   const [autoPanelHeight, setAutoPanelHeight] = useState<number>(40)
   const [presetPanelHeight, setPresetPanelHeight] = useState<number>(140)
   const [hasSwitchedIconMode, setHasSwitchedIconMode] = useState(false)
@@ -531,10 +540,7 @@ function BookmarkForm({
   const iconPanelHeight =
     iconMode === "auto" ? autoPanelHeight : presetPanelHeight
 
-  const resolvedGroupId = groups.some((g) => g.id === groupId)
-    ? groupId
-    : (groups[0]?.id ?? "")
-  const selectedGroup = groups.find((g) => g.id === resolvedGroupId)
+  const selectedGroup = groups.find((g) => g.id === groupId)
 
   const validUrl = isValidBookmarkUrl(url)
   const normalizedPreview = validUrl ? normalizeUrl(url) : ""
@@ -556,6 +562,11 @@ function BookmarkForm({
       setUrlError(true)
       return
     }
+    if (!selectedGroup) {
+      setGroupError(true)
+      event.currentTarget.querySelector<HTMLButtonElement>("#bm-group")?.focus({ preventScroll: true })
+      return
+    }
     const normalized = normalizeUrl(url)
     const finalTitle = title.trim() || inferTitleFromUrl(normalized)
     onSave({
@@ -563,7 +574,7 @@ function BookmarkForm({
       title: finalTitle,
       url: normalized,
       description: description.trim(),
-      groupId: resolvedGroupId,
+      groupId: selectedGroup.id,
       icon:
         iconMode === "preset"
           ? presetIcon
@@ -719,11 +730,20 @@ function BookmarkForm({
             <span id="bm-group-label" className={FIELD_LABEL_CLASS}>所属分组</span>
             <GroupSelectField
               groups={groups}
-              value={resolvedGroupId}
+              value={groupId}
+              invalid={groupError}
               themeMode={themeMode}
               spotlightColor={spotlightColor}
-              onChange={setGroupId}
+              onChange={(nextId) => {
+                setGroupId(nextId)
+                setGroupError(false)
+              }}
             />
+            {groupError && (
+              <p id="bm-group-error" role="alert" className="text-[11.5px] text-destructive">
+                请选择所属分组
+              </p>
+            )}
           </div>
         </div>
 

@@ -76,13 +76,14 @@ test.describe("touch screen", () => {
   test("opening a modal avoids immediately focusing a text field", async ({
     page,
   }) => {
-    const add = page.locator(
-      'button[data-morph-trigger][aria-label="添加书签"]'
-    )
-    await add.tap()
+    const picker = page.getByRole("button", { name: "全部分组与书签操作" })
+    await picker.tap()
+    const menu = page.getByRole("dialog", { name: "全部分组与书签操作" })
+    await menu.getByRole("button", { name: "新增标签", exact: true }).tap()
     const dialog = page.getByRole("dialog", { name: "添加书签", exact: true })
     await expect(dialog).toBeFocused()
+    await expect(dialog.getByRole("combobox")).toHaveText("选择分组")
     await page.keyboard.press("Escape")
-    await expect(add).toBeFocused()
+    await expect(picker).toBeFocused()
   })
 })

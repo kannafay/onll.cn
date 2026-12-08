@@ -1,7 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
 async function editBookmarks(page: Page) {
-  await page.getByRole("button", { name: "编辑卡片布局", exact: true }).click()
+  const picker = page.getByRole("button", { name: "全部分组与书签操作" })
+  if (await picker.isVisible()) await picker.click()
+  await page.getByRole("button", { name: "标签管理", exact: true }).click()
   await expect(
     page.getByRole("button", { name: "完成卡片编辑", exact: true })
   ).toBeVisible()
@@ -163,7 +165,7 @@ test.describe("phone bookmarks", () => {
           (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length
         )
       )
-      .toBe(3)
+      .toBe(2)
     const name = grid.getByText("DeepSeek", { exact: true })
     expect(await name.evaluate((el) => el.clientWidth >= el.scrollWidth)).toBe(
       true
@@ -179,6 +181,16 @@ test.describe("phone bookmarks", () => {
         })
       })
     const browsing = await layout()
+    const firstLink = cards.first().getByRole("link")
+    const naturalHeight = await firstLink.evaluate((el) => {
+      const { paddingTop, paddingBottom } = getComputedStyle(el)
+      const bodyHeight = Math.max(
+        el.querySelector(".bookmark-card-logo")!.getBoundingClientRect().height,
+        el.querySelector(".bookmark-card-copy")!.getBoundingClientRect().height,
+      )
+      return bodyHeight + parseFloat(paddingTop) + parseFloat(paddingBottom)
+    })
+    expect(browsing[0][3]).toBeCloseTo(naturalHeight, 0)
     await editBookmarks(page)
     await expect.poll(layout).toEqual(browsing)
     const handle = grid.getByRole("button", {
@@ -194,22 +206,22 @@ test.describe("phone bookmarks", () => {
       .boundingBox()
     expect(edit?.width).toBeGreaterThanOrEqual(24)
     expect(remove?.height).toBeGreaterThanOrEqual(24)
-    expect(remove!.x - edit!.x - edit!.width).toBeGreaterThanOrEqual(0)
+    expect(remove!.y - edit!.y - edit!.height).toBeGreaterThanOrEqual(0)
 
     await pickUpBookmark(page, handle)
     await page.keyboard.press("ArrowDown")
     await expect(
       page
         .locator('[aria-live="assertive"]')
-        .filter({ hasText: "over droppable area bm-youtube" })
+        .filter({ hasText: "over droppable area bm-bilibili" })
     ).toHaveCount(1)
     await page.keyboard.press("Space")
-    await expect(cards.nth(3)).toHaveAttribute("data-bm-card-id", "bm-github")
+    await expect(cards.nth(2)).toHaveAttribute("data-bm-card-id", "bm-github")
     await handle.focus()
     await page.keyboard.press("Escape")
     await expect(grid.locator('[data-bm-card-id="bm-github"] a')).toBeFocused()
     await page.reload()
-    await expect(cards.nth(3)).toHaveAttribute("data-bm-card-id", "bm-github")
+    await expect(cards.nth(2)).toHaveAttribute("data-bm-card-id", "bm-github")
   })
 
   test("touch can enter edit mode by holding a card and scroll its body afterwards", async ({

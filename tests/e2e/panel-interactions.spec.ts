@@ -3,9 +3,36 @@ import { PRESET_CATALOG_VERSION, STORAGE_KEYS } from "../../src/data/presets"
 
 async function openBookmarkForm(page: Page) {
   await page.goto("/", { waitUntil: "domcontentloaded" })
-  await page.getByRole("button", { name: "添加书签", exact: true }).click()
+  await page.getByRole("button", { name: "新增标签", exact: true }).click()
   return page.getByRole("dialog", { name: "添加书签", exact: true })
 }
+
+test("新增标签从全部打开需要选分组，从单个分组打开时预选该分组", async ({ page }) => {
+  const dialog = await openBookmarkForm(page)
+  const group = dialog.getByRole("combobox")
+  const submit = dialog.getByRole("button", { name: "添加书签", exact: true })
+  await expect(group).toHaveText("选择分组")
+  await dialog.getByLabel("网址").fill("https://example.org")
+  await dialog.getByLabel("名称").fill("测试书签")
+  await submit.click()
+  await expect(dialog.getByRole("alert")).toHaveText("请选择所属分组")
+  await expect(group).toBeFocused()
+  await group.click()
+  await expect(dialog.getByRole("option", { selected: true })).toHaveCount(0)
+  await dialog.getByRole("option", { name: "开发工具", exact: true }).click()
+  await expect(group).toHaveText("开发工具")
+  await submit.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText("已添加书签「测试书签」", { exact: true })).toBeVisible()
+  await page.getByRole("tab", { name: /AI 与效率/ }).click()
+  const add = page.getByRole("button", { name: "新增标签", exact: true })
+  await add.click()
+  await expect(group).toHaveText("AI 与效率")
+  await page.keyboard.press("Escape")
+  await page.getByRole("tab", { name: /全部/ }).click()
+  await add.click()
+  await expect(group).toHaveText("选择分组")
+})
 
 test("命令面板打开即可输入，能找到靠后的书签并重新打开", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" })

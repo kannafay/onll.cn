@@ -83,6 +83,7 @@ for (const width of [320, 1366]) {
     await confirm.getByRole("button", { name: "取消" }).click()
     await button("收起主题面板").click()
 
+    if (width === 320) await button("全部分组与书签操作").click()
     await button("分组管理").click()
     const group = page.getByRole("dialog", { name: "分组排序与管理" })
     await checkRow(

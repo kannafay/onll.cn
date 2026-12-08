@@ -21,8 +21,9 @@ const DIGIT_SPRING = {
   mass: 0.65,
 }
 
+const CLOCK_SEPARATOR_CLASS = "mx-0.5 inline-block -translate-y-[0.04em]"
 const SECONDS_TEXT_CLASS =
-  "pl-2 text-[1.9rem] leading-none font-normal tracking-[-0.02em] text-foreground/60 tabular-nums sm:pl-3.5 sm:text-[2.75rem]"
+  "text-[1.9rem] leading-none font-normal tracking-[-0.02em] text-foreground/60 tabular-nums sm:text-[2.75rem]"
 
 function RollingDigit({ digit }: { digit: string }) {
   return (
@@ -135,7 +136,7 @@ export function ClockHero({ showSeconds, onToggleSeconds }: ClockHeroProps) {
         aria-hidden="true"
         className={`pointer-events-none invisible fixed -top-96 left-0 inline-flex items-baseline font-[family-name:var(--font-clock)] ${SECONDS_TEXT_CLASS}`}
       >
-        <span className="mr-0.5 opacity-70">:</span>
+        <span className={CLOCK_SEPARATOR_CLASS}>:</span>
         <span>00</span>
       </span>
 
@@ -164,7 +165,7 @@ export function ClockHero({ showSeconds, onToggleSeconds }: ClockHeroProps) {
             <span className="inline-flex items-baseline font-[family-name:var(--font-clock)] text-[3.5rem] leading-none font-normal tracking-[-0.02em] text-foreground tabular-nums drop-shadow-[0_6px_28px_rgba(0,0,0,0.28)] sm:text-[5rem]">
               <RollingDigit digit={hours[0]} />
               <RollingDigit digit={hours[1]} />
-              <span className="mx-0.5 inline-block -translate-y-[0.04em] opacity-80">
+              <span className={`${CLOCK_SEPARATOR_CLASS} opacity-80`}>
                 :
               </span>
               <RollingDigit digit={minutes[0]} />
@@ -196,7 +197,7 @@ export function ClockHero({ showSeconds, onToggleSeconds }: ClockHeroProps) {
                   transition={CLOCK_SPRING}
                   className={`pointer-events-none absolute bottom-1 left-full inline-flex items-baseline font-[family-name:var(--font-clock)] sm:bottom-1.5 ${SECONDS_TEXT_CLASS}`}
                 >
-                  <span className="mr-0.5 inline-block -translate-y-[0.04em] opacity-70">
+                  <span className={`${CLOCK_SEPARATOR_CLASS} opacity-70`}>
                     :
                   </span>
                   <RollingDigit digit={seconds[0]} />

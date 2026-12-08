@@ -59,6 +59,7 @@ for (const touch of [false, true]) {
         }
       )
       await page.goto("/", { waitUntil: "domcontentloaded" })
+      if (touch) await page.getByRole("button", { name: "全部分组与书签操作" }).tap()
       await page.getByRole("button", { name: "分组管理", exact: true }).click()
       const panel = page.getByRole("dialog", { name: "分组排序与管理" })
       const title = panel.getByRole("heading", { name: "分组管理" })
