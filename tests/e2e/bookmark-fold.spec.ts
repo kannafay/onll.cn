@@ -61,10 +61,14 @@ async function checkContinuousGrid(page: Page, count: number) {
 test("one disclosure follows an uninterrupted grid and supports keyboard use and group changes", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
   await start(page)
   const grid = page.locator(gridSelector)
   const toggle = page.locator(toggleSelector)
+  const edit = page.getByRole("button", { name: "标签管理", exact: true })
+  const toolbarHeight = await edit.evaluate((el) => getComputedStyle(el).height)
   await expect(toggle).toHaveAccessibleName(/展开全部.*28/)
+  await expect(toggle).toHaveCSS("height", toolbarHeight)
   await expect(toggle).toHaveAttribute(
     "aria-controls",
     (await page.getByRole("tabpanel").getAttribute("id"))!
@@ -73,6 +77,7 @@ test("one disclosure follows an uninterrupted grid and supports keyboard use and
   await toggle.focus()
   await page.keyboard.press("Enter")
   await expect(grid.getByRole("link")).toHaveCount(40)
+  await expect(toggle).toHaveCSS("height", toolbarHeight)
   await expect(toggle).toBeFocused()
   await checkContinuousGrid(page, 40)
   await page.keyboard.press("Shift+Tab")

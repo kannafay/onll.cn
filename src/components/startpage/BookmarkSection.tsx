@@ -1561,7 +1561,7 @@ export function BookmarkSection({
             foldPressRef.current = null
             if (!event.detail || !press?.moved) handleToggleExpand()
           }}
-          className="inline-flex min-h-11 touch-manipulation items-center gap-1.5 rounded-full px-4 text-xs font-medium text-foreground/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          className="inline-flex min-h-11 touch-manipulation items-center gap-1.5 rounded-full px-4 text-xs font-medium text-foreground/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring lg:min-h-9"
         >
           <span aria-hidden="true" data-bookmark-fold-labels className="grid overflow-hidden text-center">
             <span className={cn(
