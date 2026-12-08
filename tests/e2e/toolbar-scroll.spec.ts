@@ -25,6 +25,16 @@ for (const width of [360, 1160]) {
     const toolbar = page.getByRole("navigation", { name: "顶部工具栏" })
     const buttons = toolbar.getByRole("button")
     await expect(buttons).toHaveCount(5)
+    const [header, nav, spacer] = await Promise.all([
+      page.getByRole("banner").boundingBox(),
+      toolbar.boundingBox(),
+      page.locator(".startpage-toolbar-spacer").boundingBox(),
+    ])
+    expect(header!.height).toBe(spacer!.height)
+    expect(header!.y + header!.height - nav!.y - nav!.height).toBeCloseTo(
+      nav!.y - header!.y,
+      1
+    )
     const positions = () =>
       buttons.evaluateAll((els) =>
         els.map((el) => [
@@ -42,6 +52,7 @@ for (const width of [360, 1160]) {
       )
     await expect.poll(progress).toBeGreaterThan(0)
     expect(await progress()).toBeLessThan(1)
+    expect((await glass(page).boundingBox())!.height).toBe(header!.height)
     expect(await positions()).toEqual(before)
     const thumb = page
       .locator(".os-scrollbar-vertical .os-scrollbar-handle")
@@ -97,7 +108,7 @@ async function contrast(page: Page, style?: string) {
     canvas.height = img.height
     const ctx = canvas.getContext("2d")!
     ctx.drawImage(img, 0, 0)
-    return [8, 37, 60, 75, 96].map((y) => {
+    return [8, 37, 56, 68, 78].map((y) => {
       const data = ctx.getImageData(0, y, canvas.width, 1).data
       const pixels = data.filter((_, i) => i % 4 === 0)
       return Math.max(...pixels) - Math.min(...pixels)

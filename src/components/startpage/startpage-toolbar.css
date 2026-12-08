@@ -31,25 +31,26 @@
   #startpage-toolbar-backdrop { transition: none; }
 }
 
-.startpage-toolbar,
-.startpage-toolbar-spacer {
-  --toolbar-top-space: calc(env(safe-area-inset-top, 0px) + 1rem);
+#startpage {
+  --toolbar-padding-block: 1rem;
+  --toolbar-padding-top: calc(env(safe-area-inset-top, 0px) + var(--toolbar-padding-block));
+  --toolbar-height: calc(var(--toolbar-padding-top) + 2.25rem + var(--toolbar-padding-block));
 }
 
 @media (min-width: 40rem) {
-  .startpage-toolbar,
-  .startpage-toolbar-spacer {
-    --toolbar-top-space: calc(env(safe-area-inset-top, 0px) + 1.25rem);
+  #startpage {
+    --toolbar-padding-block: 1.25rem;
   }
 }
 
 .startpage-toolbar-spacer {
   flex: none;
-  height: calc(var(--toolbar-top-space) + 2.25rem);
+  height: var(--toolbar-height);
 }
 
 .startpage-toolbar {
-  padding: var(--toolbar-top-space) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+  padding-block: var(--toolbar-padding-top) var(--toolbar-padding-block);
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
 }
 
 .startpage-toolbar button {
@@ -59,14 +60,14 @@
 /* Reserve space when a content control is scrolled into view. Applying
    scroll-padding to the whole scroller would also push its pinned buttons. */
 .startpage-content main :where(button, a, input, [tabindex]) {
-  scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 4.5rem);
+  scroll-margin-top: calc(var(--toolbar-height) + 0.5rem);
 }
 
 /* Mask the filters themselves. A faded or masked parent would isolate the
    filters from the actual page moving behind the toolbar. */
 .startpage-toolbar-glass {
   position: absolute;
-  inset: 0 0 -2rem;
+  inset: 0;
   --toolbar-scroll: 0;
 }
 
