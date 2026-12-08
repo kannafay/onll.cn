@@ -1,12 +1,33 @@
-.startpage-toolbar {
-  position: sticky;
-  top: 0;
+#startpage-toolbar {
+  position: fixed;
+  inset: 0 0 auto;
   z-index: 30;
-  flex: none;
-  margin-left: calc(-1 * env(safe-area-inset-left, 0px));
-  margin-right: calc(-1 * env(safe-area-inset-right, 0px));
-  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   pointer-events: none;
+}
+
+#startpage-toolbar[data-morph-switching] {
+  z-index: 51;
+}
+
+.startpage-toolbar,
+.startpage-toolbar-spacer {
+  --toolbar-top-space: calc(env(safe-area-inset-top, 0px) + 1rem);
+}
+
+@media (min-width: 40rem) {
+  .startpage-toolbar,
+  .startpage-toolbar-spacer {
+    --toolbar-top-space: calc(env(safe-area-inset-top, 0px) + 1.25rem);
+  }
+}
+
+.startpage-toolbar-spacer {
+  flex: none;
+  height: calc(var(--toolbar-top-space) + 2.25rem);
+}
+
+.startpage-toolbar {
+  padding: var(--toolbar-top-space) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
 }
 
 .startpage-toolbar button {

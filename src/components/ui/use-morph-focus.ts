@@ -10,9 +10,10 @@ interface Layer {
   parent?: Layer
   opener: HTMLElement | null
   modal: boolean
+  toolbar: HTMLElement | null
   closing: boolean
   replaced: boolean
-  close: () => void
+  close: (switching?: boolean) => void
 }
 
 // Each portal is a sibling in the DOM. Keep its actual opener's branch alive
@@ -35,9 +36,16 @@ function syncLayers() {
       layer.replaced ? 45 : 51 - branch.length + branch.indexOf(layer)
     )
   }
+  const modal = branch.some((layer) => layer.modal)
+  const toolbar = document.getElementById("startpage-toolbar")
+  if (toolbar) {
+    const switching = Boolean(top?.toolbar)
+    toolbar.inert = modal && !switching
+    toolbar.toggleAttribute("data-morph-switching", switching)
+  }
   const app = document.getElementById("root")
   if (!app) return
-  if (branch.some((layer) => layer.modal)) {
+  if (modal) {
     savedAppInert ??= app.inert
     app.inert = true
   } else if (savedAppInert !== undefined) {
@@ -70,7 +78,8 @@ function activate(
   frame: HTMLElement,
   anchor: HTMLElement | null,
   modal: boolean,
-  close: () => void
+  toolbar: HTMLElement | null,
+  close: Layer["close"]
 ) {
   const active =
     document.activeElement instanceof HTMLElement
@@ -91,11 +100,12 @@ function activate(
   } else {
     // Safari pointer activation may leave focus on a scroll container. Page
     // shortcuts, on the other hand, should return to their focused field.
+    const focusedPanel = active?.closest(frameSelector)
+    const switching = focusedPanel && toolbar?.contains(anchor)
     const fromFocus =
       active &&
       (anchor?.contains(active) ||
-        active.closest(frameSelector) ||
-        active.matches(":focus-visible"))
+        (!switching && (focusedPanel || active.matches(":focus-visible"))))
     opener = fromFocus
       ? (resolveOpener(active) ?? resolveOpener(anchor))
       : (resolveOpener(anchor) ?? resolveOpener(active))
@@ -120,6 +130,7 @@ function activate(
     parent,
     opener,
     modal,
+    toolbar: parent ? null : toolbar,
     close,
     closing: false,
     replaced: false,
@@ -128,7 +139,10 @@ function activate(
   layers.delete(frame)
   layers.set(frame, layer)
   syncLayers()
-  for (const outgoing of other) if (!outgoing.closing) outgoing.close()
+  for (const outgoing of other) {
+    if (layer.toolbar && outgoing.toolbar) outgoing.close(true)
+    else if (!outgoing.closing) outgoing.close()
+  }
   return layer
 }
 
@@ -179,7 +193,8 @@ export function useMorphFocus(
   modal: boolean,
   frameRef: RefObject<HTMLDivElement | null>,
   anchor: HTMLElement | null,
-  onOpenChangeRef: RefObject<(open: boolean) => void>
+  toolbar: HTMLElement | null,
+  close: Layer["close"]
 ) {
   useLayoutEffect(() => {
     const frame = frameRef.current
@@ -204,9 +219,7 @@ export function useMorphFocus(
       return
     }
     const active = document.activeElement
-    const layer = activate(frame, anchor, modal, () =>
-      onOpenChangeRef.current(false)
-    )
+    const layer = activate(frame, anchor, modal, toolbar, close)
     if (
       modal ||
       layer.parent ||
@@ -229,6 +242,7 @@ export function useMorphFocus(
       if (
         isActiveModal() &&
         event.target instanceof Element &&
+        !layer.toolbar?.contains(event.target) &&
         !ownsPopupTarget(frame, event.target)
       )
         frame.focus({ preventScroll: true })
@@ -267,5 +281,5 @@ export function useMorphFocus(
       document.removeEventListener("focusin", onFocus)
       document.removeEventListener("keydown", onTab)
     }
-  }, [anchor, frameRef, modal, onOpenChangeRef, open, rendered])
+  }, [anchor, close, frameRef, modal, open, rendered, toolbar])
 }

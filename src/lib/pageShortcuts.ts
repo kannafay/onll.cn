@@ -3,6 +3,7 @@ export function isPageShortcutBlocked(event: KeyboardEvent) {
   return (
     event.defaultPrevented ||
     event.isComposing ||
+    Boolean(document.getElementById("root")?.inert) ||
     Boolean(
       document.querySelector(
         '[role="dialog"][aria-modal="true"][data-state="open"]'

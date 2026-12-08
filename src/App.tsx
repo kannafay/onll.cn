@@ -217,7 +217,6 @@ export function App() {
     () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches
   )
   const introFinishRef = useRef<(() => void) | null>(null)
-  const appRootRef = useRef<HTMLDivElement>(null)
   const themeRef = useRef<ThemeSettings>(theme)
   const themeSwitchTokenRef = useRef(0)
   const activeViewTransitionRef = useRef<ViewTransition | null>(null)
@@ -472,7 +471,7 @@ export function App() {
   ])
 
   useEffect(() => {
-    const root = appRootRef.current
+    const root = document.getElementById("startpage")
     if (!root) return
 
     const motionPreference = window.matchMedia(
@@ -833,7 +832,7 @@ export function App() {
       introFinishRef.current()
       return
     }
-    const root = appRootRef.current
+    const root = document.getElementById("startpage")
     if (root && root.getAttribute("data-intro-phase") !== "done") {
       completeOpeningIntro(root)
     }
@@ -1206,11 +1205,7 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <TooltipProvider>
-        <div
-          ref={appRootRef}
-          data-intro-phase={playOpeningIntro ? "pending" : "done"}
-          className="relative isolate h-svh w-full overflow-hidden"
-        >
+        <div className="relative isolate h-svh w-full overflow-hidden">
           <div
             className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
             aria-hidden="true"

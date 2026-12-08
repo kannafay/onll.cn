@@ -1,4 +1,5 @@
 import { useMemo, useRef, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import type { OverlayScrollbars } from "overlayscrollbars"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
 import "./startpage-toolbar.css"
@@ -54,12 +55,8 @@ export function StartpageScrollLayout({
   }, [])
 
   return (
-    <OverlayScrollbarsComponent
-      options={scrollOptions}
-      events={events}
-      className="relative z-10 h-svh w-full"
-    >
-      <div className="startpage-content flex min-h-svh flex-col overflow-x-clip">
+    <>
+      {createPortal(
         <header className="startpage-toolbar">
           <div
             ref={glass}
@@ -73,13 +70,23 @@ export function StartpageScrollLayout({
           </div>
           <nav
             aria-label="顶部工具栏"
-            className="relative mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-5 pt-4 sm:px-6 sm:pt-5"
+            className="relative mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-5 sm:px-6"
           >
             {toolbar}
           </nav>
-        </header>
-        {children}
-      </div>
-    </OverlayScrollbarsComponent>
+        </header>,
+        document.getElementById("startpage-toolbar")!
+      )}
+      <OverlayScrollbarsComponent
+        options={scrollOptions}
+        events={events}
+        className="relative z-10 h-svh w-full"
+      >
+        <div className="startpage-content flex min-h-svh flex-col overflow-x-clip">
+          <div aria-hidden="true" className="startpage-toolbar-spacer" />
+          {children}
+        </div>
+      </OverlayScrollbarsComponent>
+    </>
   )
 }

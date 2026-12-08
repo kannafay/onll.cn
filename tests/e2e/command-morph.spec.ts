@@ -98,3 +98,56 @@ for (const via of ["toolbar", "search", "shortcut"] as const) {
     }
   })
 }
+
+for (const hasTouch of [false, true]) {
+  test.describe(hasTouch ? "touch toolbar" : "mouse toolbar", () => {
+    test.use({
+      hasTouch,
+      viewport: hasTouch ? { width: 390, height: 844 } : { width: 1160, height: 800 },
+    })
+
+    test("switches directly between panels during opening and return", async ({ page }) => {
+      await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") })
+      await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"))
+      await page.addInitScript(
+        ({ key, theme }) => localStorage.setItem(key, JSON.stringify(theme)),
+        {
+          key: STORAGE_KEYS.theme,
+          theme: { ...DEFAULT_THEME, backgroundType: "dot-grid", auroraPaused: true },
+        }
+      )
+      await page.goto("/", { waitUntil: "domcontentloaded" })
+      const toolbar = page.getByRole("navigation", { name: "顶部工具栏" })
+      const steps = await Promise.all([
+        ["打开命令面板", "全局命令面板"],
+        ["背景主题与备份设置", "背景与主题"],
+        ["打开便签待办", "待办与便签"],
+        ["切换外观模式", "外观模式"],
+        ["打开命令面板", "全局命令面板"],
+      ].map(async ([trigger, name]) => ({
+        name,
+        bounds: await rect(toolbar.getByRole("button", { name: trigger, exact: true })),
+      })))
+      const panel = page.locator('[data-slot="morph-surface-shell"]')
+      await page.emulateMedia({ reducedMotion: "no-preference" })
+      try {
+        for (const { name, bounds } of steps) {
+          const point = [bounds.x + bounds.width / 2, bounds.y + bounds.height / 2] as const
+          if (hasTouch) await page.touchscreen.tap(...point)
+          else await page.mouse.click(...point)
+          await expect(panel).toHaveCount(1)
+          await expect(panel).toHaveAttribute("aria-label", name)
+          await expect(panel).toHaveAttribute("data-state", "open")
+          await page.clock.runFor(64)
+          if (name === "待办与便签") {
+            await page.keyboard.press("Escape")
+            await expect(panel).toHaveAttribute("data-state", "closed")
+            await page.clock.runFor(64)
+          }
+        }
+      } finally {
+        await page.clock.resume()
+      }
+    })
+  })
+}

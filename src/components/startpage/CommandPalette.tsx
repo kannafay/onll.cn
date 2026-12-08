@@ -175,6 +175,8 @@ export function CommandPalette({
       anchorEl={anchorEl}
       onOpenChange={setOpen}
       placement="top-center"
+      backdrop="dim"
+      allowToolbarSwitch
       maxWidth={528}
       topVh={14}
       targetRadius={20}

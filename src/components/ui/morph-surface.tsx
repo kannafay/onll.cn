@@ -45,8 +45,10 @@ export interface MorphSurfaceProps {
   placement?: MorphSurfacePlacement
   /** Reveal at the final size instead of expanding from the trigger. */
   transition?: "morph" | "reveal"
-  /** Whether to render a dimmed blurred backdrop. Defaults to false for anchor-* popovers and true for modals/sheets. */
-  backdrop?: boolean
+  /** Defaults to a blurred backdrop for modals and no backdrop for popovers. Use `dim` for tint only. */
+  backdrop?: boolean | "dim"
+  /** Keep the toolbar available when opening this surface from another page control. */
+  allowToolbarSwitch?: boolean
   /** Vertical offset in px from anchor top for anchor-start / anchor-end placements (default 44). */
   offsetY?: number
   /** Target width in px (clamped to viewport). */
@@ -321,6 +323,7 @@ export function MorphSurface({
   placement = "center",
   transition = "morph",
   backdrop,
+  allowToolbarSwitch = false,
   offsetY = 44,
   maxWidth = 420,
   fixedHeight,
@@ -341,7 +344,12 @@ export function MorphSurface({
   const isPopover = placement === "anchor-start" || placement === "anchor-end"
   const isTransparentAnchor =
     transparentAnchor || anchorEl?.dataset.morphTransparent === "true"
-  const hasBackdrop = backdrop ?? !isPopover
+  const hasBackdrop = (backdrop ?? !isPopover) !== false
+  const toolbar =
+    anchorEl?.closest<HTMLElement>("#startpage-toolbar") ??
+    (allowToolbarSwitch && typeof document !== "undefined"
+      ? document.getElementById("startpage-toolbar")
+      : null)
   const resolvedRadius = targetRadius ?? (isPopover ? 20 : 22)
   const resolvedShowClose = showCloseButton ?? !isPopover
   const hasCustomCollapsed = Boolean(collapsedContent)
@@ -394,8 +402,6 @@ export function MorphSurface({
   const onClosedRef = useRef(onClosed)
   const resolveCollapsedRectRef = useRef(resolveCollapsedRect)
 
-  useMorphFocus(open, rendered, hasBackdrop, frameRef, anchorEl, onOpenChangeRef)
-
   useEffect(() => {
     onClosedRef.current = onClosed
   }, [onClosed])
@@ -439,6 +445,34 @@ export function MorphSurface({
     activeAnchorRef.current = null
     anchorOriginalStyleRef.current = null
   }, [])
+
+  const closeLayer = useCallback(
+    (switching = false) => {
+      onOpenChangeRef.current(false)
+      if (!switching) return
+      tlRef.current?.kill()
+      tlRef.current = null
+      prevOpenRef.current = false
+      isClosingRef.current = false
+      returnPress.current = null
+      returnDestinationRef.current = null
+      suppressAnchorClickCleanupRef.current?.()
+      restoreAnchor(true)
+      setRendered(false)
+      onClosedRef.current?.()
+    },
+    [restoreAnchor]
+  )
+
+  useMorphFocus(
+    open,
+    rendered,
+    hasBackdrop,
+    frameRef,
+    anchorEl,
+    toolbar,
+    closeLayer
+  )
 
   const suppressNextClickOnAnchor = useCallback((anchor: HTMLElement | null) => {
     suppressAnchorClickCleanupRef.current?.()
@@ -501,13 +535,17 @@ export function MorphSurface({
       const vw = window.innerWidth - insetLeft - insetRight
       const vh =
         (atPageScale ? viewport.height : window.innerHeight) - insetTop - insetBottom
+      const toolbarClearance = toolbar
+        ? toolbar.getBoundingClientRect().bottom + 8
+        : 0
 
       if (placement === "right-sheet") {
         const w = Math.min(maxWidth, Math.max(1, vw - 24))
-        const h = Math.max(1, vh - 24)
+        const top = Math.max(originY + 12, toolbarClearance)
+        const h = Math.max(1, originY + vh - top - 12)
         return {
           left: Math.round(originX + vw - w - 12),
-          top: Math.round(originY + 12),
+          top: Math.round(top),
           width: Math.round(w),
           height: Math.round(h),
           maxHeight: Math.round(h),
@@ -546,6 +584,7 @@ export function MorphSurface({
         const top = Math.round(
           Math.max(
             originY + 16,
+            toolbarClearance,
             Math.min(
               rect.top + offsetY,
               originY + vh - Math.min(200, measuredH) - 16
@@ -564,7 +603,9 @@ export function MorphSurface({
       }
 
       if (placement === "top-center") {
-        const top = Math.round(originY + Math.max(24, (vh * topVh) / 100))
+        const top = Math.round(
+          Math.max(toolbarClearance, originY + Math.max(24, (vh * topVh) / 100))
+        )
         const maxH = Math.max(1, originY + vh - top - 24)
         const h = Math.min(maxH, measuredH)
         return {
@@ -586,7 +627,7 @@ export function MorphSurface({
         maxHeight: Math.round(maxH),
       }
     },
-    [fixedHeight, isPopover, maxWidth, offsetY, placement, topVh]
+    [fixedHeight, isPopover, maxWidth, offsetY, placement, toolbar, topVh]
   )
 
   const dismissOnEscape = useCallback((event: KeyboardEvent | ReactKeyboardEvent) => {
@@ -778,12 +819,6 @@ export function MorphSurface({
         return
       }
 
-      gsap.set(frame, { width: target.width, scale: 1 })
-      gsap.set(content, { width: "100%" })
-      const measuredInner = content.offsetWidth
-      const innerWidth =
-        measuredInner > 1 ? measuredInner : Math.max(1, target.width - 2)
-
       const tl = gsap.timeline({
         onComplete: () => {
           if (placement === "right-sheet" || fixedHeight) {
@@ -955,7 +990,7 @@ export function MorphSurface({
         }
 
         gsap.set(content, {
-          width: innerWidth,
+          width: target.width,
           transformOrigin: contentTransformOrigin,
         })
         if (!useInterruptedRect) {
@@ -1055,27 +1090,25 @@ export function MorphSurface({
             Math.abs(ux) > 0.01 ? maxSafeX / Math.abs(ux) : rawOvershootPx,
             Math.abs(uy) > 0.01 ? maxSafeY / Math.abs(uy) : rawOvershootPx
           )
-          const useScaleBreath = placement !== "right-sheet"
-          const flight = { p: 0 }
+          const base = (progress: number) =>
+            EASE_AURORA_EXPO(Math.min(1, progress / 0.65))
+          const bounce = (progress: number) =>
+            (EASE_FLUID_OPEN(progress) - base(progress)) / 0.15
+          const overshoot = dist > 1 ? overshootPx / dist : 0
           tl.to(
-            flight,
+            frame,
             {
-              p: 1,
+              x: target.left,
+              y: target.top,
               duration: 0.56,
-              ease: "none",
-              onUpdate: () => {
-                const base = EASE_AURORA_EXPO(Math.min(1, flight.p / 0.65))
-                const bounce = (EASE_FLUID_OPEN(flight.p) - base) / 0.15
-                gsap.set(frame, {
-                  x: startRect.left + dx * base + ux * overshootPx * bounce,
-                  y: startRect.top + dy * base + uy * overshootPx * bounce,
-                  scale: useScaleBreath ? 1 + 0.018 * bounce : 1,
-                  force3D: true,
-                })
-              },
+              ease: (progress: number) => base(progress) + overshoot * bounce(progress),
+              force3D: true,
             },
             0
           )
+          if (placement !== "right-sheet") {
+            tl.to(frame, { scale: 1.018, duration: 0.56, ease: bounce, force3D: true }, 0)
+          }
         }
 
         if (fadeItems.length > 0) {
@@ -1162,7 +1195,7 @@ export function MorphSurface({
           opacity: 0,
           scale: 0.96,
           y: 10,
-          width: innerWidth,
+          width: target.width,
         })
 
         if (backdropEl) {
@@ -1738,7 +1771,10 @@ export function MorphSurface({
               onOpenChange(false)
             }
           }}
-          className="fixed inset-0 glass-scrim bg-black/38 dark:bg-black/58"
+          className={cn(
+            "fixed inset-0 bg-black/38 dark:bg-black/58",
+            backdrop !== "dim" && "glass-scrim"
+          )}
         />
       )}
       <div
@@ -1747,7 +1783,7 @@ export function MorphSurface({
         tabIndex={open ? -1 : undefined}
         aria-hidden={!open || undefined}
         data-state={open ? "open" : "closed"}
-        aria-modal={hasBackdrop || undefined}
+        aria-modal={(hasBackdrop && !toolbar) || undefined}
         aria-label={ariaLabel}
         data-slot="morph-surface-shell"
         onKeyDownCapture={dismissOnEscape}
