@@ -62,6 +62,60 @@ for (const width of [320, 390]) {
   })
 }
 
+test("the group manager opens above its entry and closing releases focus before hiding", async ({
+  page,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: 392, height: 330 })
+  const consoleWarnings: string[] = []
+  const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : null
+  if (cdp) {
+    cdp.on("Log.entryAdded", ({ entry }) => {
+      if (entry.text.includes("Blocked aria-hidden")) consoleWarnings.push(entry.text)
+    })
+    await cdp.send("Log.enable")
+    await cdp.send("Accessibility.enable")
+  }
+
+  try {
+    await page.goto("/", { waitUntil: "domcontentloaded" })
+    const trigger = page.getByRole("button", { name: "全部分组与书签操作" })
+    await trigger.click()
+    const more = page.getByRole("dialog", { name: "全部分组与书签操作", includeHidden: true })
+    const openManager = more.getByRole("button", { name: "分组管理", exact: true, includeHidden: true })
+    const dock = (await openManager.boundingBox())!
+    await openManager.click()
+    const manager = page.getByRole("dialog", { name: "分组排序与管理" })
+    const closeManager = manager.getByRole("button", { name: "收起分组管理" })
+    await expect(closeManager).toBeInViewport()
+    const bounds = (await manager.boundingBox())!
+    expect(bounds.y).toBeGreaterThanOrEqual(16)
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(dock.y - 7)
+
+    await page.setViewportSize({ width: 392, height: 510 })
+    await expect.poll(async () => {
+      const nextDock = (await openManager.boundingBox())!
+      const nextPanel = (await manager.boundingBox())!
+      const gap = nextDock.y - nextPanel.y - nextPanel.height
+      return nextDock.y > dock.y && gap >= 7 && gap <= 10
+    }).toBe(true)
+
+    await closeManager.focus()
+    await cdp?.send("Accessibility.getFullAXTree")
+    await closeManager.click()
+    await expect(openManager).toBeFocused()
+    const closeMore = more.getByRole("button", { name: "收起书签操作" })
+    await closeMore.focus()
+    await cdp?.send("Accessibility.getFullAXTree")
+    await closeMore.click()
+    await expect(trigger).toBeFocused()
+    await cdp?.send("Accessibility.getFullAXTree")
+    expect(consoleWarnings).toEqual([])
+  } finally {
+    await cdp?.detach()
+  }
+})
+
 test("more expands from its own button and can reopen during return", async ({ page }) => {
   await page.setViewportSize({ width: 520, height: 900 })
   await page.clock.install()

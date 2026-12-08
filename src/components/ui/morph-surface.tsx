@@ -54,6 +54,8 @@ export interface MorphSurfaceProps {
   prepareWhileIdle?: boolean
   /** Vertical offset in px from anchor top for anchor-start / anchor-end placements (default 44). */
   offsetY?: number
+  /** Preferred side for an anchored popover. */
+  popoverSide?: "top" | "bottom"
   /** Target width in px (clamped to viewport). */
   maxWidth?: number
   /** Optional fixed height in px (e.g. multi-view popover like WeatherPill). */
@@ -95,6 +97,12 @@ function isUsableAnchor(el: HTMLElement | null | undefined): el is HTMLElement {
   if (!el || !el.isConnected) return false
   const rect = el.getBoundingClientRect()
   return rect.width > 0 && rect.height > 0
+}
+
+function settledFrameY(target: { top: number; bottom?: number }) {
+  if (target.bottom === undefined) return { y: Math.round(target.top), yPercent: 0 }
+  // Keep the lower edge at the anchor even as the content changes height.
+  return { y: target.bottom, yPercent: -100 }
 }
 
 function samplesBackdrop(el: HTMLElement) {
@@ -329,6 +337,7 @@ export function MorphSurface({
   allowToolbarSwitch = false,
   prepareWhileIdle = false,
   offsetY = 44,
+  popoverSide = "bottom",
   maxWidth = 420,
   fixedHeight,
   targetRadius,
@@ -591,9 +600,13 @@ export function MorphSurface({
       const prevFrameWidth = frameEl?.style.width ?? ""
       const prevContentWidth = contentEl.style.width
       const prevContentTransform = contentEl.style.transform
+      const prevContentMaxHeight = contentEl.style.maxHeight
+      const measureWithoutHeightLimit = isPopover && popoverSide === "top"
       if (frameEl) frameEl.style.width = `${w}px`
       contentEl.style.transform = "none"
       contentEl.style.width = "100%"
+      // The previous viewport's height limit must not affect upward placement.
+      if (measureWithoutHeightLimit) contentEl.style.maxHeight = "none"
       const measuredH = fixedHeight
         ? fixedHeight
         : Math.ceil(
@@ -602,6 +615,7 @@ export function MorphSurface({
               320
           ) + 2
       const contentWidth = fixedHeight ? w : contentEl.offsetWidth || w
+      if (measureWithoutHeightLimit) contentEl.style.maxHeight = prevContentMaxHeight
       contentEl.style.width = prevContentWidth
       contentEl.style.transform = prevContentTransform
       if (frameEl) frameEl.style.width = prevFrameWidth
@@ -613,15 +627,24 @@ export function MorphSurface({
         const left = Math.round(
           Math.max(originX + 16, Math.min(originX + vw - w - 16, rawLeft))
         )
+        const topLimit = Math.max(originY + 16, toolbarClearance)
+        const minHeight = Math.min(200, measuredH)
+        if (popoverSide === "top") {
+          const bottom = Math.floor(rect.top - 8)
+          const maxHeight = bottom - Math.ceil(topLimit)
+          if (maxHeight >= minHeight) {
+            const height = Math.min(maxHeight, measuredH)
+            return { left, top: bottom - height, bottom, width: w, contentWidth, height, maxHeight }
+          }
+        }
         // Allow short landscape viewports (and the on-screen keyboard) to
         // take space from the panel instead of hiding its bottom actions.
         const top = Math.round(
           Math.max(
-            originY + 16,
-            toolbarClearance,
+            topLimit,
             Math.min(
               rect.top + offsetY,
-              originY + vh - Math.min(200, measuredH) - 16
+              originY + vh - minHeight - 16
             )
           )
         )
@@ -664,7 +687,7 @@ export function MorphSurface({
         maxHeight: Math.round(maxH),
       }
     },
-    [fixedHeight, isPopover, maxWidth, offsetY, placement, toolbar, topVh]
+    [fixedHeight, isPopover, maxWidth, offsetY, placement, popoverSide, toolbar, topVh]
   )
 
   const dismissOnEscape = useCallback((event: KeyboardEvent | ReactKeyboardEvent) => {
@@ -735,7 +758,7 @@ export function MorphSurface({
       const target = computeTargetRect(content, anchor)
       gsap.set(frame, {
         x: Math.round(target.left),
-        y: Math.round(target.top),
+        ...settledFrameY(target),
         width: target.width,
         height: placement === "right-sheet" || fixedHeight ? target.height : "auto",
         maxHeight: `${target.maxHeight}px`,
@@ -800,6 +823,7 @@ export function MorphSurface({
       restoreAnchor(true)
       const anchor = transition === "morph" && isUsableAnchor(anchorEl) ? anchorEl : null
       const target = computeTargetRect(content, anchor)
+      const finalY = settledFrameY(target)
       const staggerItems = Array.from(
         content.querySelectorAll<HTMLElement>("[data-morph-stagger]")
       )
@@ -824,7 +848,8 @@ export function MorphSurface({
         }
         gsap.set(frame, {
           x: Math.round(target.left),
-          y: animate ? (liveRect?.top ?? target.top - 6) : target.top,
+          y: animate ? (liveRect?.top ?? target.top - 6) : finalY.y,
+          yPercent: animate ? 0 : finalY.yPercent,
           width: target.width,
           height:
             placement === "right-sheet" || fixedHeight ? target.height : "auto",
@@ -861,7 +886,7 @@ export function MorphSurface({
           if (placement === "right-sheet" || fixedHeight) {
             gsap.set(frame, {
               x: Math.round(target.left),
-              y: Math.round(target.top),
+              ...finalY,
               height: target.height,
               scale: 1,
               force3D: true,
@@ -873,7 +898,7 @@ export function MorphSurface({
           } else {
             gsap.set(frame, {
               x: Math.round(target.left),
-              y: Math.round(target.top),
+              ...finalY,
               height: "auto",
               maxHeight: `${target.maxHeight}px`,
               scale: 1,
@@ -952,6 +977,7 @@ export function MorphSurface({
         gsap.set(frame, {
           x: startRect.left,
           y: startRect.top,
+          yPercent: 0,
           width: startRect.width,
           height: startRect.height,
           maxHeight: "none",
@@ -1300,6 +1326,7 @@ export function MorphSurface({
       gsap.set(frame, {
         x: currentRect.left,
         y: currentRect.top,
+        yPercent: 0,
         width: currentRect.width,
         height: currentRect.height,
         maxHeight: "none",
@@ -1808,7 +1835,6 @@ export function MorphSurface({
         ref={frameRef}
         role="dialog"
         tabIndex={open ? -1 : undefined}
-        aria-hidden={!open || undefined}
         data-state={open ? "open" : "closed"}
         aria-modal={(hasBackdrop && !toolbar) || undefined}
         aria-label={ariaLabel}

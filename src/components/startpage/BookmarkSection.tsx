@@ -1708,6 +1708,7 @@ export function BookmarkSection({
             onOpenChange={setManageOpen}
             anchorEl={manageAnchorEl}
             placement="anchor-end"
+            popoverSide="top"
             offsetY={44}
             maxWidth={316}
             targetRadius={18}
@@ -1719,7 +1720,7 @@ export function BookmarkSection({
             }
             collapsedClassName="justify-center"
             ariaLabel="分组排序与管理"
-            contentClassName="flex flex-col gap-3 p-3.5"
+            contentClassName="flex max-h-[inherit] flex-col gap-3 p-3.5"
           >
             <span
               aria-hidden="true"
@@ -1732,7 +1733,7 @@ export function BookmarkSection({
 
             <div
               data-morph-stagger
-              className="flex items-center justify-between gap-2 px-0.5"
+              className="flex shrink-0 items-center justify-between gap-2 px-0.5"
             >
               <div className="flex min-w-0 items-center gap-2">
                 <h2 className="truncate text-[15px] leading-5 font-semibold text-foreground">分组管理</h2>
@@ -1760,7 +1761,7 @@ export function BookmarkSection({
             <OverlayScrollbarsComponent
               defer
               options={MANAGE_SCROLLBAR_OPTIONS}
-              className="group/manage-list max-h-[min(42vh,296px)]"
+              className="group/manage-list min-h-0 max-h-[min(42vh,296px)]"
             >
               <div className="relative flex flex-col gap-1.5 p-0.5 group-has-[>.os-scrollbar-vertical.os-scrollbar-visible:not(.os-scrollbar-unusable)]/manage-list:pe-4">
                 <DndContext

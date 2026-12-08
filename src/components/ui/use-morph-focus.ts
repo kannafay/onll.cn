@@ -212,6 +212,10 @@ export function useMorphFocus(
     const frame = frameRef.current
     if (!rendered || !frame) return
     if (!open) {
+      // Hide the returning dialog only after it has released focus.
+      const active = document.activeElement
+      if (active instanceof HTMLElement && frame.contains(active)) active.blur()
+      frame.setAttribute("aria-hidden", "true")
       const layer = layers.get(frame)
       if (layer) {
         layer.closing = true
@@ -224,6 +228,7 @@ export function useMorphFocus(
       }
       return
     }
+    frame.removeAttribute("aria-hidden")
     const active = document.activeElement
     const layer = activate(frame, anchor, modal, toolbar, close)
     if (
