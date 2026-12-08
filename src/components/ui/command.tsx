@@ -1,17 +1,7 @@
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
-import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
 import { cn } from "cn"
 import { SearchIcon, CheckIcon } from "lucide-react"
-
-const COMMAND_SCROLLBAR_OPTIONS = {
-  overflow: { x: "hidden" as const, y: "scroll" as const },
-  scrollbars: {
-    theme: "os-theme-onll",
-    autoHide: "leave" as const,
-    autoHideDelay: 400,
-  },
-}
 import {
   Dialog,
   DialogContent,
@@ -96,23 +86,17 @@ function CommandInput({
 
 function CommandList({
   className,
-  children,
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.List>) {
   return (
-    <OverlayScrollbarsComponent
-      defer
-      options={COMMAND_SCROLLBAR_OPTIONS}
-      className={cn("max-h-72", className)}
-    >
-      <CommandPrimitive.List
-        data-slot="command-list"
-        className="scroll-py-2 overflow-visible p-2 outline-none"
-        {...props}
-      >
-        {children}
-      </CommandPrimitive.List>
-    </OverlayScrollbarsComponent>
+    <CommandPrimitive.List
+      data-slot="command-list"
+      className={cn(
+        "os-theme-onll max-h-72 overflow-x-hidden overflow-y-auto overscroll-y-contain scroll-py-2 p-2 outline-none [scrollbar-color:var(--os-handle-bg)_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin]",
+        className
+      )}
+      {...props}
+    />
   )
 }
 
@@ -171,6 +155,7 @@ function CommandItem({
       data-slot="command-item"
       className={cn(
         "group/command-item relative flex cursor-default items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13.5px] transition-colors outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-foreground/[0.08] data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
+        "[contain-intrinsic-block-size:auto_1.25rem] [content-visibility:auto]",
         className
       )}
       {...props}

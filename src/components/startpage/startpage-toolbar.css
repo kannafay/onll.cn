@@ -9,6 +9,28 @@
   z-index: 51;
 }
 
+#startpage-toolbar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  background: rgb(0 0 0 / 38%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+
+.dark #startpage-toolbar-backdrop {
+  background: rgb(0 0 0 / 58%);
+}
+
+#startpage-toolbar-backdrop[data-visible] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #startpage-toolbar-backdrop { transition: none; }
+}
+
 .startpage-toolbar,
 .startpage-toolbar-spacer {
   --toolbar-top-space: calc(env(safe-area-inset-top, 0px) + 1rem);

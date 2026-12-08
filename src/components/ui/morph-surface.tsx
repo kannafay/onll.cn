@@ -1,6 +1,7 @@
 import { GlassCloseButton } from "@/components/ui/glass-action-button"
 import { TooltipScope } from "@/components/ui/tooltip"
 import {
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -49,6 +50,8 @@ export interface MorphSurfaceProps {
   backdrop?: boolean | "dim"
   /** Keep the toolbar available when opening this surface from another page control. */
   allowToolbarSwitch?: boolean
+  /** Prepare fresh content in a detached portal while the browser is idle. */
+  prepareWhileIdle?: boolean
   /** Vertical offset in px from anchor top for anchor-start / anchor-end placements (default 44). */
   offsetY?: number
   /** Target width in px (clamped to viewport). */
@@ -324,6 +327,7 @@ export function MorphSurface({
   transition = "morph",
   backdrop,
   allowToolbarSwitch = false,
+  prepareWhileIdle = false,
   offsetY = 44,
   maxWidth = 420,
   fixedHeight,
@@ -363,9 +367,32 @@ export function MorphSurface({
           : "center center"
 
   const [rendered, setRendered] = useState(open)
+  const [prepared, setPrepared] = useState(false)
+  const [portalHost] = useState(() =>
+    prepareWhileIdle && typeof document !== "undefined"
+      ? document.createElement("div")
+      : null
+  )
   if (open && !rendered) {
     setRendered(true)
   }
+
+  useEffect(() => {
+    if (!portalHost || rendered || prepared) return
+    const prepare = () => startTransition(() => setPrepared(true))
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(prepare)
+      return () => window.cancelIdleCallback(id)
+    }
+    const id = window.setTimeout(prepare, 150)
+    return () => window.clearTimeout(id)
+  }, [portalHost, prepared, rendered])
+
+  useLayoutEffect(() => {
+    if (!portalHost || !rendered) return
+    document.body.appendChild(portalHost)
+    return () => portalHost.remove()
+  }, [portalHost, rendered])
 
   const rootRef = useRef<HTMLDivElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
@@ -401,6 +428,13 @@ export function MorphSurface({
   const suppressAnchorClickCleanupRef = useRef<(() => void) | null>(null)
   const onClosedRef = useRef(onClosed)
   const resolveCollapsedRectRef = useRef(resolveCollapsedRect)
+
+  const finishClose = useCallback(() => {
+    isClosingRef.current = false
+    setRendered(false)
+    setPrepared(false)
+    onClosedRef.current?.()
+  }, [])
 
   useEffect(() => {
     onClosedRef.current = onClosed
@@ -545,6 +579,7 @@ export function MorphSurface({
           left: Math.round(originX + vw - w - 12),
           top: Math.round(top),
           width: Math.round(w),
+          contentWidth: Math.round(w),
           height: Math.round(h),
           maxHeight: Math.round(h),
         }
@@ -566,6 +601,7 @@ export function MorphSurface({
               contentEl.scrollHeight ||
               320
           ) + 2
+      const contentWidth = fixedHeight ? w : contentEl.offsetWidth || w
       contentEl.style.width = prevContentWidth
       contentEl.style.transform = prevContentTransform
       if (frameEl) frameEl.style.width = prevFrameWidth
@@ -595,6 +631,7 @@ export function MorphSurface({
           left,
           top,
           width: w,
+          contentWidth,
           height: Math.round(h),
           maxHeight: Math.round(maxH),
         }
@@ -610,6 +647,7 @@ export function MorphSurface({
           left: Math.round(originX + (vw - w) / 2),
           top,
           width: w,
+          contentWidth,
           height: Math.round(h),
           maxHeight: Math.round(maxH),
         }
@@ -621,6 +659,7 @@ export function MorphSurface({
         left: Math.round(originX + (vw - w) / 2),
         top: Math.round(originY + Math.max(16, (vh - h) / 2)),
         width: w,
+        contentWidth,
         height: Math.round(h),
         maxHeight: Math.round(maxH),
       }
@@ -988,7 +1027,7 @@ export function MorphSurface({
         }
 
         gsap.set(content, {
-          width: target.width,
+          width: target.contentWidth,
           transformOrigin: contentTransformOrigin,
         })
         if (!useInterruptedRect) {
@@ -1193,7 +1232,7 @@ export function MorphSurface({
           opacity: 0,
           scale: 0.96,
           y: 10,
-          width: target.width,
+          width: target.contentWidth,
         })
 
         if (backdropEl) {
@@ -1231,11 +1270,7 @@ export function MorphSurface({
       if (transition === "reveal" && !reduceMotion) {
         const tl = gsap.timeline({
           defaults: { duration: 0.12, ease: "power2.in" },
-          onComplete: () => {
-            isClosingRef.current = false
-            setRendered(false)
-            onClosedRef.current?.()
-          },
+          onComplete: finishClose,
         })
         tlRef.current = tl
         tl.to(frame, { y: "-=4" }, 0)
@@ -1252,13 +1287,7 @@ export function MorphSurface({
       if (reduceMotion) {
         floatingBadgeHostRef.current?.replaceChildren()
         restoreAnchor(true)
-        tlRef.current = gsap.timeline({
-          onComplete: () => {
-            isClosingRef.current = false
-            setRendered(false)
-            onClosedRef.current?.()
-          },
-        })
+        tlRef.current = gsap.timeline({ onComplete: finishClose })
         tlRef.current.to({}, { duration: 0.001 })
         return
       }
@@ -1286,14 +1315,12 @@ export function MorphSurface({
       })
 
       const finishReturn = () => {
-        isClosingRef.current = false
         floatingBadgeHostRef.current?.replaceChildren()
         restoreAnchor(true)
         if (retargeted && anchor) {
           gsap.set(anchor, { clearProps: "transform" })
         }
-        setRendered(false)
-        onClosedRef.current?.()
+        finishClose()
       }
       const tl = gsap.timeline({
         onComplete: () => {
@@ -1679,11 +1706,12 @@ export function MorphSurface({
     contentTransformOrigin,
     resolvedRadius,
     themeMode,
+    finishClose,
     hideAnchor,
     restoreAnchor,
   ])
 
-  if (!rendered || typeof document === "undefined") return null
+  if ((!rendered && !prepared) || typeof document === "undefined") return null
 
   const cancelReturnPress = (event: ReactPointerEvent) => {
     const press = returnPress.current
@@ -1761,7 +1789,7 @@ export function MorphSurface({
       />
       {hasBackdrop && (
         <div
-          ref={backdropRef}
+          ref={!toolbar || backdrop !== "dim" ? backdropRef : undefined}
           data-slot="morph-surface-backdrop"
           onPointerDown={(e) => {
             if (e.target === e.currentTarget && isTopMorph(frameRef.current)) {
@@ -1770,7 +1798,8 @@ export function MorphSurface({
             }
           }}
           className={cn(
-            "fixed inset-0 bg-black/38 dark:bg-black/58",
+            "fixed inset-0",
+            !toolbar && "bg-black/38 dark:bg-black/58",
             backdrop !== "dim" && "glass-scrim"
           )}
         />
@@ -1874,6 +1903,6 @@ export function MorphSurface({
         />
       </div>
     </div>,
-    document.body
+    portalHost ?? document.body
   )
 }

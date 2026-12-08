@@ -37,6 +37,12 @@ function syncLayers() {
     )
   }
   const modal = branch.some((layer) => layer.modal)
+  const dimmed = branch.some(
+    (layer) => layer.toolbar && layer.modal && !layer.closing
+  )
+  document
+    .getElementById("startpage-toolbar-backdrop")
+    ?.toggleAttribute("data-visible", dimmed)
   const toolbar = document.getElementById("startpage-toolbar")
   if (toolbar) {
     const switching = Boolean(top?.toolbar)
@@ -229,7 +235,10 @@ export function useMorphFocus(
         ? frame.querySelector<HTMLElement>("[data-morph-autofocus]")
         : null
       const initial = input ?? frame
-      initial.focus({ preventScroll: true })
+      // Position the surface before focus can force its first layout.
+      queueMicrotask(() => {
+        if (isTopMorph(frame)) initial.focus({ preventScroll: true })
+      })
     }
 
     // A non-modal child of a modal still owns the modal's keyboard boundary.

@@ -99,7 +99,8 @@ export function CommandPalette({
   useImperativeHandle(ref, () => ({
     isOpen: open,
     open(anchor) {
-      if (anchor !== anchorEl || !contentRef.current?.closest(returningFrame)) {
+      const frame = contentRef.current?.closest(returningFrame)
+      if (anchor !== anchorEl || !frame?.isConnected) {
         setSearch("")
       }
       setAnchorEl(anchor)
@@ -112,7 +113,7 @@ export function CommandPalette({
       // During its return the dialog still owns focus. Reverse the same
       // surface, retaining its original button, input and search results.
       const frame = contentRef.current?.closest(returningFrame)
-      if (!frame || frame.closest("[inert]")) return false
+      if (!frame?.isConnected || frame.closest("[inert]")) return false
       setOpen(true)
       return true
     },
@@ -176,9 +177,11 @@ export function CommandPalette({
       open={open}
       anchorEl={anchorEl}
       onOpenChange={setOpen}
+      onClosed={() => setSearch("")}
       placement="top-center"
       backdrop="dim"
       allowToolbarSwitch
+      prepareWhileIdle
       maxWidth={528}
       topVh={14}
       targetRadius={20}

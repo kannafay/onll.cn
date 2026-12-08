@@ -9,6 +9,38 @@ async function rect(target: Locator) {
 
 test.use({ viewport: { width: 1160, height: 800 } })
 
+test("keeps backdrop dimming steady when switching from notes to commands", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  const dimmer = page.locator("#startpage-toolbar-backdrop")
+  await page.getByRole("button", { name: "打开便签待办" }).click()
+  await expect(dimmer).toHaveCSS("opacity", "1")
+
+  await page.getByRole("button", { name: "打开命令面板" }).click()
+  const command = page.getByRole("dialog", { name: "全局命令面板" })
+  await expect(command).toBeVisible()
+  const opacities = await dimmer.evaluate((element) => new Promise<number[]>((resolve) => {
+    const start = performance.now()
+    const values: number[] = []
+    function sample() {
+      values.push(Number(getComputedStyle(element).opacity))
+      if (performance.now() - start < 340) requestAnimationFrame(sample)
+      else resolve(values)
+    }
+    requestAnimationFrame(sample)
+  }))
+  expect(opacities.length).toBeGreaterThan(1)
+  expect(opacities.every((opacity) => opacity === 1)).toBe(true)
+  const hitAreas = page.locator('[data-slot="morph-surface-backdrop"]')
+  for (const hitArea of await hitAreas.all()) {
+    await expect(hitArea).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+  }
+
+  await page.mouse.click(24, 340)
+  await expect(command).toHaveCount(0)
+  await expect(dimmer).toHaveCSS("opacity", "0")
+})
+
 for (const via of ["toolbar", "search", "shortcut"] as const) {
   test(`command palette morphs from its ${via} trigger and keeps the return interactive`, async ({
     page,
@@ -93,6 +125,13 @@ for (const via of ["toolbar", "search", "shortcut"] as const) {
       await page.clock.runFor(230)
       await expect(shell).toHaveCount(0)
       await expect(via === "shortcut" ? search : trigger).toBeFocused()
+      if (via === "toolbar") {
+        await page.clock.runFor(200)
+        await expect(shell).toHaveCount(0)
+        await clickDock()
+        await expect(input).toBeFocused()
+        await expect(input).toHaveValue("")
+      }
     } finally {
       await page.clock.resume()
     }
