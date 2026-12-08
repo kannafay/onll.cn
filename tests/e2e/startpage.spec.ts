@@ -194,6 +194,53 @@ test("空白搜索提交打开当前引擎首页，关键词和网址分别提�
   await expect(page.getByRole("dialog", { name: "全局命令面板" })).toHaveCount(0)
 })
 
+test("可点击控件使用手形光标", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  const search = page.getByRole("search", { name: "站外搜索" })
+  const input = search.getByRole("textbox")
+  const command = page.getByRole("button", { name: "打开命令面板" })
+  for (const target of [
+    search.getByRole("button", { name: /切换搜索引擎/ }),
+    search.getByRole("button", { name: "打开 Google 首页" }),
+    page.getByRole("tab", { name: /^常用/ }),
+    page.getByRole("link", { name: /^GitHub/ }),
+    command,
+  ]) {
+    await expect(target).toHaveCSS("cursor", "pointer")
+  }
+  await expect(input).toHaveCSS("cursor", /^(auto|text)$/)
+  await input.fill("测试")
+  await expect(search.getByRole("button", { name: "清空搜索词" })).toHaveCSS(
+    "cursor",
+    "pointer"
+  )
+
+  await command.click()
+  const palette = page.getByRole("dialog", { name: "全局命令面板" })
+  await expect(palette.getByRole("option", { name: /^GitHub/ })).toHaveCSS(
+    "cursor",
+    "pointer"
+  )
+  await page.keyboard.press("Escape")
+  await expect(palette).toHaveCount(0)
+
+  await page.getByRole("button", { name: "打开便签待办" }).click()
+  const notes = page.getByRole("dialog", { name: "待办与便签" })
+  const add = notes.getByRole("button", { name: "添加待办", exact: true })
+  await expect(add).toBeDisabled()
+  await expect(add).not.toHaveCSS("cursor", "pointer")
+  await notes.getByRole("textbox", { name: "添加待办事项" }).fill("测试待办")
+  await expect(add).toHaveCSS("cursor", "pointer")
+  await page.keyboard.press("Escape")
+  await expect(notes).toHaveCount(0)
+
+  await page.getByRole("button", { name: "标签管理", exact: true }).click()
+  await expect(page.getByRole("button", { name: "调整 GitHub 的顺序" })).toHaveCSS(
+    "cursor",
+    "grab"
+  )
+})
+
 test("首次、带旧标记的刷新和同一浏览器的新标签都完整播放一次入场", async ({
   context,
   page,

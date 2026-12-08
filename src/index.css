@@ -191,6 +191,25 @@
   * {
     @apply border-border outline-ring/50;
   }
+  :where(
+    a[href],
+    button,
+    select,
+    summary,
+    input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"]),
+    [role="button"],
+    [role="checkbox"],
+    [role="link"],
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"],
+    [role="option"],
+    [role="radio"],
+    [role="switch"],
+    [role="tab"]
+  ):where(:not(:disabled, [aria-disabled="true"], [data-disabled]:not([data-disabled="false"]))) {
+    cursor: pointer;
+  }
   html {
     @apply h-full overflow-hidden bg-background font-sans antialiased;
     color-scheme: light;
