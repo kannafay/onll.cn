@@ -130,6 +130,15 @@ test("desktop tabs support arrow keys and direct actions restore focus", async (
   const toolbar = page.locator("[data-bookmark-toolbar]")
   const groups = toolbar.getByRole("tablist")
   await expect(toolbar.getByRole("button")).toHaveCount(3)
+  await expect
+    .poll(() =>
+      groups.evaluate((rail) => {
+        const railWidth = rail.getBoundingClientRect().width
+        const contentWidth = rail.firstElementChild!.getBoundingClientRect().width
+        return Math.abs(railWidth - contentWidth)
+      })
+    )
+    .toBeLessThan(1)
   await groups.getByRole("tab", { name: /全部/ }).focus()
   await page.keyboard.press("ArrowRight")
   const daily = groups.getByRole("tab", { name: /常用/ })

@@ -1590,11 +1590,11 @@ export function BookmarkSection({
       <div
         data-bookmark-toolbar
         className={cn(
-          "flex items-center gap-1.5 lg:gap-3",
+          "flex items-center gap-1.5 lg:justify-between lg:gap-3",
           cardEditMode && "sticky top-[max(0.5rem,env(safe-area-inset-top))] z-20"
         )}
       >
-        <div className="flex min-w-0 flex-1 items-center">
+        <div className="flex min-w-0 flex-1 items-center lg:flex-initial">
           <LayoutGroup id="bookmark-group-tabs">
             <SpotlightCard
               material="glass"
