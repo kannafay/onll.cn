@@ -25,12 +25,14 @@ export function BookmarkToolbarButton({
         type="button"
         aria-label={label}
         className={cn(
-          "glass-pill inline-flex size-10 shrink-0 items-center justify-center rounded-full text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring motion-safe:active:scale-[0.96] [&>svg]:size-4",
+          "glass-pill group/bookmark-action inline-flex size-10 shrink-0 items-center justify-center rounded-full text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
           className
         )}
       >
         <ToolbarSpotlight theme={themeMode} color={spotlightColor} />
-        {children}
+        <span className="inline-flex items-center justify-center transition-transform duration-150 group-active/bookmark-action:scale-90 [&>svg]:size-4">
+          {children}
+        </span>
       </button>
     </SimpleTooltip>
   )

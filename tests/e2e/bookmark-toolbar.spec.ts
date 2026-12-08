@@ -178,6 +178,29 @@ test("desktop tabs support arrow keys and direct actions restore focus", async (
   await expect(page.getByRole("tooltip", { name: "新增标签", exact: true })).toBeVisible()
 })
 
+test("desktop bookmark actions press their icons like the header", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 930 })
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  const header = page.getByRole("button", { name: "背景主题与备份设置", exact: true })
+  const actions = page.locator("[data-bookmark-toolbar]").getByRole("button")
+  await expect(actions).toHaveCount(3)
+  for (const button of [header, ...await actions.all()]) {
+    const icon = button.locator("svg").first()
+    const restingWidth = (await icon.boundingBox())!.width
+    const { x, y, width, height } = (await button.boundingBox())!
+    await page.mouse.move(x + width / 2, y + height / 2)
+    await page.mouse.down()
+    try {
+      await expect.poll(async () => (await icon.boundingBox())!.width / restingWidth).toBeCloseTo(0.9, 2)
+      expect((await button.boundingBox())!.width).toBeCloseTo(width, 2)
+    } finally {
+      await page.mouse.move(1, 1)
+      await page.mouse.up()
+    }
+  }
+})
+
 test("group scroll masks fade in and out on both edges", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 })
   await page.addInitScript(

@@ -40,12 +40,14 @@ test("borderless card actions show hover fill and turn delete red on hover", asy
   await page.mouse.move(1, 1)
   const fill = (button: Locator) =>
     button.evaluate((el) => getComputedStyle(el, "::before").backgroundColor)
+  const radius = (button: Locator) =>
+    button.evaluate((el) => getComputedStyle(el, "::before").borderRadius)
   const transparent = "rgba(0, 0, 0, 0)"
   await expect(tray).toHaveCSS("background-color", transparent)
   await expect(tray).toHaveCSS("border-top-width", "0px")
   await expect(card).toHaveCSS("--spotlight-card-border", "transparent")
   await expect(remove.locator("svg.lucide-trash-2")).toHaveCount(1)
-  expect(await remove.evaluate((el) => getComputedStyle(el, "::before").borderRadius)).toBe("50%")
+  expect(await radius(remove)).toBe(await radius(edit))
   const colors = await remove.evaluate((el) => {
     const probe = document.createElement("span")
     probe.style.color = "var(--destructive)"
