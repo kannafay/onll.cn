@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, type RefObject } from "react"
+import { useEffect, useState, type RefObject } from "react"
+import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
+import type { OverlayScrollbars } from "overlayscrollbars"
 import {
   CheckIcon,
   EllipsisIcon,
@@ -7,13 +9,30 @@ import {
   PlusIcon,
   SlidersHorizontalIcon,
 } from "lucide-react"
-import SpotlightCard from "@/components/SpotlightCard"
+import { cn } from "cn"
 import { GroupIconGraphic } from "@/components/startpage/IconGraphic"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { SimpleTooltip } from "@/components/ui/tooltip"
+import { GlassCloseButton } from "@/components/ui/glass-action-button"
+import { MorphSurface } from "@/components/ui/morph-surface"
 import type { BookmarkGroup, ThemeMode } from "@/types/startpage"
 import { BookmarkToolbarButton } from "./BookmarkToolbarButton"
-import { ToolbarSpotlight } from "./ThemeControlSpotlight"
+
+const PICKER_SCROLL_OPTIONS = {
+  overflow: { x: "hidden", y: "scroll" },
+  scrollbars: { theme: "os-theme-onll" },
+} as const
+
+const PICKER_SCROLL_EVENTS = {
+  initialized(instance: OverlayScrollbars) {
+    const viewport = instance.elements().scrollOffsetElement
+    const selected = viewport.querySelector<HTMLElement>('button[aria-pressed="true"]')
+    if (selected) {
+      viewport.scrollTop = Math.max(0, selected.offsetTop + selected.offsetHeight - viewport.clientHeight)
+    }
+  },
+}
+
+const actionClassName =
+  "flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl px-1 py-2 text-[11px] leading-none font-medium text-foreground/75 transition-colors hover:bg-foreground/8 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring motion-safe:active:scale-[0.97] [&>svg]:size-4"
 
 export interface BookmarkGroupTab {
   id: string
@@ -63,143 +82,124 @@ export function BookmarkGroupPicker({
   onManage: (anchor: HTMLButtonElement) => void
   onAdd: (anchor: HTMLButtonElement) => void
 }) {
-  const skipFocusReturn = useRef(false)
-  const selectedRef = useRef<HTMLButtonElement>(null)
-  const bindGroupScroll = useCallback((viewport: HTMLDivElement | null) => {
-    if (!viewport) return
-    const updateEdges = () => {
-      const end = viewport.scrollHeight - viewport.clientHeight
-      viewport.toggleAttribute("data-scroll-overflow", end > 2)
-      viewport.toggleAttribute("data-fade-top", viewport.scrollTop > 2)
-      viewport.toggleAttribute("data-fade-bottom", viewport.scrollTop < end - 2)
-    }
-    const observer = new ResizeObserver(updateEdges)
-    observer.observe(viewport)
-    if (viewport.firstElementChild) observer.observe(viewport.firstElementChild)
-    viewport.addEventListener("scroll", updateEdges, { passive: true })
-    updateEdges()
-    return () => {
-      observer.disconnect()
-      viewport.removeEventListener("scroll", updateEdges)
-    }
-  }, [])
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
 
   useEffect(() => {
-    const trigger = triggerRef.current
-    if (!open || !trigger) return
-    const dismiss = () => {
-      skipFocusReturn.current = true
-      onOpenChange(false)
-    }
-    const width = window.innerWidth
-    const closeOnWidthChange = () => {
-      if (window.innerWidth !== width) dismiss()
+    if (!open || !anchor) return
+    const app = anchor.closest<HTMLElement>("#root")
+    let inView = true
+    const dismissOutOfView = () => {
+      // A child dialog can temporarily move the compact toolbar out of view.
+      if (!inView && !app?.inert) onOpenChange(false)
     }
     const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) dismiss()
+      inView = entry.isIntersecting
+      dismissOutOfView()
     })
-    observer.observe(trigger)
-    window.addEventListener("resize", closeOnWidthChange)
+    const modalChanges = new MutationObserver(dismissOutOfView)
+    observer.observe(anchor)
+    if (app) modalChanges.observe(app, { attributeFilter: ["inert"] })
     return () => {
       observer.disconnect()
-      window.removeEventListener("resize", closeOnWidthChange)
+      modalChanges.disconnect()
     }
-  }, [open, onOpenChange, triggerRef])
-
-  const openSurface = (show: (anchor: HTMLButtonElement) => void) => {
-    const anchor = triggerRef.current
-    if (!anchor) return
-    skipFocusReturn.current = true
-    onOpenChange(false)
-    anchor.focus({ preventScroll: true })
-    show(anchor)
-  }
+  }, [anchor, open, onOpenChange])
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (next) skipFocusReturn.current = false
-        onOpenChange(next)
-      }}
-    >
-      <SimpleTooltip content="更多" disabled={open}>
-        <PopoverTrigger
-          ref={triggerRef}
-          aria-label="全部分组与书签操作"
-          data-morph-anchor="bookmark-group-picker"
-          data-morph-trigger
-          data-morph-transparent="true"
-          className="relative isolate flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/85 transition-colors hover:bg-foreground/8 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-ring data-popup-open:bg-foreground/8 data-popup-open:text-foreground lg:hidden"
-        >
-          <ToolbarSpotlight theme={themeMode} color={spotlightColor} />
-          <EllipsisIcon aria-hidden="true" className="size-4.5" />
-        </PopoverTrigger>
-      </SimpleTooltip>
-      <PopoverContent
-        align="end"
-        sideOffset={6}
-        aria-label="全部分组与书签操作"
-        initialFocus={selectedRef}
-        finalFocus={() => skipFocusReturn.current ? false : triggerRef.current}
-        render={
-          <SpotlightCard
-            material="panel"
-            theme={themeMode}
-            spotlightColor={spotlightColor}
-            intensity={themeMode === "dark" ? 0.13 : 0.36}
-            borderGlow={themeMode === "dark" ? 0.52 : 0.65}
-            spotlightSize={200}
-            softness={0.85}
-            proximity={44}
-          />
-        }
-        className="max-h-[min(var(--available-height),24rem)] w-[min(19.5rem,calc(100vw-2rem))] gap-0 overflow-hidden rounded-2xl p-1.5 ring-0 motion-reduce:transition-none lg:hidden"
+    <>
+      <BookmarkToolbarButton
+        ref={triggerRef}
+        label="全部分组与书签操作"
+        tooltip="更多"
+        tooltipDisabled={open}
+        themeMode={themeMode}
+        spotlightColor={spotlightColor}
+        data-intro="bm-toolbar"
+        data-morph-anchor="bookmark-group-picker"
+        data-morph-trigger
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={(event) => {
+          const button = event.currentTarget
+          button.focus({ preventScroll: true })
+          setAnchor(button)
+          onOpenChange(true)
+        }}
+        className="size-9 lg:hidden"
       >
-        <div
-          ref={bindGroupScroll}
+        <EllipsisIcon aria-hidden="true" />
+      </BookmarkToolbarButton>
+
+      <MorphSurface
+        open={open}
+        onOpenChange={onOpenChange}
+        anchorEl={anchor}
+        placement="anchor-end"
+        offsetY={44}
+        maxWidth={288}
+        targetRadius={18}
+        backdrop={false}
+        showCloseButton={false}
+        themeMode={themeMode}
+        collapsedContent={<EllipsisIcon aria-hidden="true" className="size-4 text-foreground/85" />}
+        collapsedClassName="justify-center"
+        ariaLabel="全部分组与书签操作"
+        contentClassName="flex max-h-[inherit] flex-col gap-2 p-2.5"
+      >
+        <div data-morph-stagger className="flex shrink-0 items-center justify-between gap-2 ps-1">
+          <h2 className="text-sm font-semibold text-foreground">书签分组</h2>
+          <GlassCloseButton aria-label="收起书签操作" onClick={() => onOpenChange(false)} />
+        </div>
+        <OverlayScrollbarsComponent
           data-bookmark-picker-scroll
-          className="no-scrollbar min-h-0 max-h-56 scroll-py-4 overflow-y-auto overscroll-contain"
+          data-morph-stagger
+          options={PICKER_SCROLL_OPTIONS}
+          events={PICKER_SCROLL_EVENTS}
+          className="group/picker-list min-h-0 max-h-[16.5rem]"
         >
-          <div role="group" aria-label="书签分组" className="grid grid-cols-2 gap-0.5 pb-1">
+          <div role="group" aria-label="书签分组" className="relative grid gap-0.5 group-has-[>.os-scrollbar-vertical.os-scrollbar-visible:not(.os-scrollbar-unusable)]/picker-list:pe-2.5">
             {tabs.map((tab) => {
               const selected = tab.id === activeId
               return (
                 <button
                   key={tab.id}
-                  ref={selected ? selectedRef : undefined}
                   type="button"
+                  data-morph-autofocus={selected || undefined}
                   aria-pressed={selected}
                   onClick={() => {
                     onOpenChange(false)
                     onSelect(tab.id)
                   }}
-                  className="flex min-h-11 min-w-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-foreground/75 transition-colors hover:bg-foreground/8 hover:text-foreground aria-pressed:bg-foreground/10 aria-pressed:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                  className="grid min-h-9 w-full grid-cols-[1.5rem_minmax(0,1fr)_auto_0.875rem] items-center gap-2 rounded-xl px-2 py-1.5 text-left text-xs font-medium text-foreground/80 transition-colors hover:bg-foreground/6 hover:text-foreground aria-pressed:bg-foreground/9 aria-pressed:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
                 >
-                  <BookmarkGroupIcon group={tab.group} className="size-3.5 shrink-0 opacity-70" />
-                  <span className="min-w-0 flex-1 wrap-anywhere">{tab.name}</span>
-                  <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{tab.count}</span>
+                  <span className={cn(
+                    "grid size-6 place-items-center rounded-md bg-foreground/5 text-muted-foreground",
+                    selected && "bg-ring/15 text-foreground"
+                  )}>
+                    <BookmarkGroupIcon group={tab.group} className="size-3.5" />
+                  </span>
+                  <span className="min-w-0 wrap-anywhere">{tab.name}</span>
+                  <span className="min-w-4 text-right text-[11px] tabular-nums text-muted-foreground">{tab.count}</span>
+                  {selected && <CheckIcon aria-hidden="true" className="size-3.5 text-ring" />}
                 </button>
               )
             })}
           </div>
-        </div>
-        <div role="group" aria-label="书签操作" className="grid shrink-0 grid-cols-3 justify-items-center gap-1 border-t border-foreground/10 pt-1.5">
-          <BookmarkToolbarButton
-            label="分组管理"
-            themeMode={themeMode}
-            spotlightColor={spotlightColor}
-            className="size-11 [--glass-filter:none]"
+        </OverlayScrollbarsComponent>
+        <div role="group" aria-label="书签操作" data-morph-stagger className="grid shrink-0 grid-cols-3 gap-1 border-t border-foreground/10 pt-2">
+          <button
+            type="button"
+            className={actionClassName}
             aria-haspopup="dialog"
-            onClick={() => openSurface(onManage)}
+            onClick={(event) => onManage(event.currentTarget)}
           >
             <SlidersHorizontalIcon aria-hidden="true" />
-          </BookmarkToolbarButton>
-          <BookmarkToolbarButton
-            label={editing ? "完成卡片编辑" : "标签管理"}
-            themeMode={themeMode}
-            spotlightColor={spotlightColor}
-            className="size-11 [--glass-filter:none]"
+            <span>分组管理</span>
+          </button>
+          <button
+            type="button"
+            aria-label={editing ? "完成卡片编辑" : undefined}
+            className={actionClassName}
             aria-pressed={editing}
             onClick={() => {
               onOpenChange(false)
@@ -207,19 +207,19 @@ export function BookmarkGroupPicker({
             }}
           >
             {editing ? <CheckIcon aria-hidden="true" /> : <PencilIcon aria-hidden="true" />}
-          </BookmarkToolbarButton>
-          <BookmarkToolbarButton
-            label="新增标签"
-            themeMode={themeMode}
-            spotlightColor={spotlightColor}
-            className="size-11 [--glass-filter:none]"
+            <span>{editing ? "完成编辑" : "标签管理"}</span>
+          </button>
+          <button
+            type="button"
+            className={cn(actionClassName, "bg-foreground/8 text-foreground hover:bg-foreground/13")}
             aria-haspopup="dialog"
-            onClick={() => openSurface(onAdd)}
+            onClick={(event) => onAdd(event.currentTarget)}
           >
             <PlusIcon aria-hidden="true" />
-          </BookmarkToolbarButton>
+            <span>新增标签</span>
+          </button>
         </div>
-      </PopoverContent>
-    </Popover>
+      </MorphSurface>
+    </>
   )
 }

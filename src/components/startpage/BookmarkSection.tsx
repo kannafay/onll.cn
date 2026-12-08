@@ -43,7 +43,6 @@ import {
   ArrowUpRightIcon,
   CheckIcon,
   ChevronDownIcon,
-  EllipsisIcon,
   GripVerticalIcon,
   PencilIcon,
   PlusIcon,
@@ -1588,7 +1587,7 @@ export function BookmarkSection({
           cardEditMode && "sticky top-[max(0.5rem,env(safe-area-inset-top))] z-20"
         )}
       >
-        <div className="flex min-w-0 flex-1 items-center lg:flex-initial lg:gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 lg:flex-initial lg:gap-3">
           <LayoutGroup id="bookmark-group-tabs">
             <SpotlightCard
               material="glass"
@@ -1670,23 +1669,23 @@ export function BookmarkSection({
                   })}
                 </div>
               </motion.div>
-              <span aria-hidden="true" className="h-4 w-px shrink-0 bg-foreground/15 lg:hidden" />
-              <BookmarkGroupPicker
-                tabs={tabs}
-                activeId={activeGroupId}
-                editing={cardEditMode}
-                themeMode={themeMode}
-                spotlightColor={spotlightColor}
-                open={groupPickerOpen}
-                triggerRef={groupPickerTriggerRef}
-                onOpenChange={setGroupPickerOpen}
-                onSelect={handleTabSelect}
-                onToggleEditing={toggleCardEditMode}
-                onManage={openGroupManager}
-                onAdd={(anchor) => onCreateBookmark(activeGroupId === "all" ? undefined : activeGroupId, anchor)}
-              />
             </SpotlightCard>
           </LayoutGroup>
+
+          <BookmarkGroupPicker
+            tabs={tabs}
+            activeId={activeGroupId}
+            editing={cardEditMode}
+            themeMode={themeMode}
+            spotlightColor={spotlightColor}
+            open={groupPickerOpen}
+            triggerRef={groupPickerTriggerRef}
+            onOpenChange={setGroupPickerOpen}
+            onSelect={handleTabSelect}
+            onToggleEditing={toggleCardEditMode}
+            onManage={openGroupManager}
+            onAdd={(anchor) => onCreateBookmark(activeGroupId === "all" ? undefined : activeGroupId, anchor)}
+          />
 
           <BookmarkToolbarButton
             label="分组管理"
@@ -1715,11 +1714,9 @@ export function BookmarkSection({
             backdrop={false}
             showCloseButton={false}
             themeMode={themeMode}
-            collapsedContent={manageAnchorEl?.dataset.morphAnchor === "bookmark-group-picker" ? (
-              <EllipsisIcon aria-hidden="true" className="size-4 text-foreground/85" />
-            ) : (
+            collapsedContent={
               <SlidersHorizontalIcon aria-hidden="true" className="size-4 text-foreground/85" />
-            )}
+            }
             collapsedClassName="justify-center"
             ariaLabel="分组排序与管理"
             contentClassName="flex flex-col gap-3 p-3.5"

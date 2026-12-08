@@ -6,6 +6,7 @@ import { ToolbarSpotlight } from "./ThemeControlSpotlight"
 
 export function BookmarkToolbarButton({
   label,
+  tooltip = label,
   themeMode,
   spotlightColor,
   tooltipDisabled = false,
@@ -14,12 +15,13 @@ export function BookmarkToolbarButton({
   ...props
 }: ComponentPropsWithRef<"button"> & {
   label: string
+  tooltip?: string
   themeMode: ThemeMode
   spotlightColor: string
   tooltipDisabled?: boolean
 }) {
   return (
-    <SimpleTooltip content={label} disabled={tooltipDisabled}>
+    <SimpleTooltip content={tooltip} disabled={tooltipDisabled}>
       <button
         {...props}
         type="button"

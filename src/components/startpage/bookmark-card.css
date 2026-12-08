@@ -177,47 +177,11 @@
   --bookmark-tabs-right-alpha: 0;
 }
 
-@property --bookmark-picker-top-alpha {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 1;
-}
-
-@property --bookmark-picker-bottom-alpha {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 1;
-}
-
-[data-bookmark-picker-scroll][data-scroll-overflow] {
-  mask-image: linear-gradient(
-    to bottom,
-    rgb(0 0 0 / var(--bookmark-picker-top-alpha, 1)) 0%,
-    black 18px,
-    black calc(100% - 18px),
-    rgb(0 0 0 / var(--bookmark-picker-bottom-alpha, 1)) 100%
-  );
-}
-
-[data-bookmark-picker-scroll][data-fade-top] {
-  --bookmark-picker-top-alpha: 0;
-}
-
-[data-bookmark-picker-scroll][data-fade-bottom] {
-  --bookmark-picker-bottom-alpha: 0;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   [data-bookmark-tabs-overflow] {
     transition:
       --bookmark-tabs-left-alpha 180ms ease-out,
       --bookmark-tabs-right-alpha 180ms ease-out;
-  }
-
-  [data-bookmark-picker-scroll][data-scroll-overflow] {
-    transition:
-      --bookmark-picker-top-alpha 180ms ease-out,
-      --bookmark-picker-bottom-alpha 180ms ease-out;
   }
 
   .bookmark-card-logo,

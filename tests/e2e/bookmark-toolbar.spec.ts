@@ -23,10 +23,12 @@ for (const width of [320, 390]) {
       const groups = toolbar.getByRole("tablist")
       const picker = toolbar.getByRole("button", { name: "全部分组与书签操作" })
       await expect(toolbar.getByRole("button")).toHaveCount(1)
-      const barWidth = (await toolbar.boundingBox())!.width
-      expect((await groups.boundingBox())!.width).toBeGreaterThanOrEqual(barWidth - 38)
       await expect(picker).toHaveCSS("width", "36px")
       await expect(picker).toHaveCSS("height", "36px")
+      await expect(picker).toHaveClass(/glass-pill/)
+      const railBox = (await groups.boundingBox())!
+      const pickerBox = (await picker.boundingBox())!
+      expect(pickerBox.x - railBox.x - railBox.width).toBeCloseTo(6)
       await expect(picker.locator(".lucide-ellipsis")).toHaveCount(1)
       await picker.tap()
       const menu = page.getByRole("dialog", { name: "全部分组与书签操作" })
@@ -40,15 +42,17 @@ for (const width of [320, 390]) {
       expect(await groups.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
 
       await picker.tap()
-      await menu.getByRole("button", { name: "分组管理", exact: true }).tap()
+      const manage = menu.getByRole("button", { name: "分组管理", exact: true })
+      await manage.tap()
       const manager = page.getByRole("dialog", { name: "分组排序与管理" })
       await expect(manager).toBeVisible()
-      await expect(menu).toHaveCount(0)
+      const parent = page.locator('[data-slot="morph-surface-shell"][aria-label="全部分组与书签操作"]')
+      await expect(parent).toHaveAttribute("data-state", "open")
+      await expect(parent.locator("..")).toHaveJSProperty("inert", true)
       await page.keyboard.press("Escape")
       await expect(manager).toHaveCount(0)
-      await expect(picker).toBeFocused()
+      await expect(manage).toBeFocused()
 
-      await picker.tap()
       await menu.getByRole("button", { name: "标签管理", exact: true }).tap()
       const done = toolbar.getByRole("button", { name: "完成卡片编辑" })
       await expect(done).toHaveCSS("height", "36px")
@@ -58,7 +62,61 @@ for (const width of [320, 390]) {
   })
 }
 
-test("the compact menu caps its list, fades both scrolling edges and keeps the icon actions in place", async ({ page }) => {
+test("more expands from its own button and can reopen during return", async ({ page }) => {
+  await page.setViewportSize({ width: 520, height: 900 })
+  await page.clock.install()
+  await page.addInitScript(
+    ({ key, theme }) => localStorage.setItem(key, JSON.stringify(theme)),
+    {
+      key: STORAGE_KEYS.theme,
+      theme: { ...DEFAULT_THEME, backgroundType: "dot-grid", auroraPaused: true },
+    }
+  )
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  const trigger = page.getByRole("button", { name: "全部分组与书签操作" })
+  await trigger.scrollIntoViewIfNeeded()
+  const dock = (await trigger.boundingBox())!
+  const clickDock = () => page.mouse.click(dock.x + dock.width / 2, dock.y + dock.height / 2)
+  const shell = page.locator('[data-slot="morph-surface-shell"][aria-label="全部分组与书签操作"]')
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  try {
+    await clickDock()
+    await expect(shell).toHaveAttribute("data-state", "open")
+    const first = (await shell.boundingBox())!
+    expect(first.x).toBeCloseTo(dock.x, 0)
+    expect(first.y).toBeCloseTo(dock.y, 0)
+    expect(first.width).toBeCloseTo(dock.width, 0)
+    await page.clock.runFor(96)
+    const opening = (await shell.boundingBox())!
+    await page.clock.runFor(640)
+    const open = (await shell.boundingBox())!
+    expect(opening.width).toBeGreaterThan(dock.width)
+    expect(opening.width).toBeLessThan(open.width)
+
+    await page.keyboard.press("Escape")
+    await page.clock.runFor(112)
+    await expect(shell).toHaveAttribute("data-state", "closed")
+    const returning = (await shell.boundingBox())!
+    expect(returning.width).toBeGreaterThan(dock.width)
+    expect(returning.width).toBeLessThan(open.width)
+
+    const original = await shell.elementHandle()
+    await clickDock()
+    await expect(shell).toHaveAttribute("data-state", "open")
+    expect(await shell.evaluate((element, node) => element === node, original)).toBe(true)
+    expect((await shell.boundingBox())!.width).toBeCloseTo(returning.width, 0)
+    await page.clock.runFor(720)
+    await page.keyboard.press("Escape")
+    await page.clock.runFor(720)
+    await expect(shell).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+  } finally {
+    await page.clock.resume()
+  }
+})
+
+test("the more panel scrolls a single list and keeps its labeled actions in view", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 670 })
   await page.addInitScript(({ keys, version }) => {
     localStorage.setItem(keys.presetVersion, version)
@@ -71,32 +129,39 @@ test("the compact menu caps its list, fades both scrolling edges and keeps the i
   await trigger.click()
   const panel = page.getByRole("dialog", { name: "全部分组与书签操作" })
   const list = panel.locator("[data-bookmark-picker-scroll]")
+  const viewport = list.locator("[data-overlayscrollbars-viewport]")
   const footer = panel.getByRole("group", { name: "书签操作" })
-  await expect(panel).toHaveClass(/glass-material-panel/)
-  await expect(list.getByRole("button")).toHaveCount(19)
-  await expect(list).toHaveAttribute("data-fade-bottom", "")
-  await expect(list).not.toHaveAttribute("data-fade-top", "")
-  await expect(list).toHaveCSS("mask-image", /linear-gradient/)
-  expect(await list.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(224)
+  await expect(panel.getByRole("heading", { name: "书签分组" })).toBeVisible()
+  const choices = list.getByRole("button")
+  await expect(choices).toHaveCount(19)
+  const first = (await choices.first().boundingBox())!
+  const second = (await choices.nth(1).boundingBox())!
+  expect(second.x).toBeCloseTo(first.x)
+  expect(second.y).toBeGreaterThan(first.y + first.height - 1)
+  await expect(list.locator(".os-scrollbar-vertical.os-scrollbar-visible")).toHaveCSS("opacity", "1")
+  expect(await viewport.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(264)
   const initialFooter = await footer.boundingBox()
-  await list.evaluate((el) => { el.scrollTop = (el.scrollHeight - el.clientHeight) / 2 })
-  await expect(list).toHaveAttribute("data-fade-top", "")
-  await expect(list).toHaveAttribute("data-fade-bottom", "")
-  await list.evaluate((el) => { el.scrollTop = el.scrollHeight })
-  await expect(list).not.toHaveAttribute("data-fade-bottom", "")
+  await choices.last().scrollIntoViewIfNeeded()
+  expect(await viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
   expect(await footer.boundingBox()).toEqual(initialFooter)
 
-  const add = footer.getByRole("button", { name: "新增标签", exact: true })
-  await expect(add).toHaveClass(/glass-pill/)
-  await add.hover()
-  await expect(page.getByRole("tooltip", { name: "新增标签", exact: true })).toBeVisible()
-  await page.setViewportSize({ width: 844, height: 390 })
+  expect(await footer.getByRole("button").allTextContents()).toEqual(["分组管理", "标签管理", "新增标签"])
+  await choices.last().click()
   await expect(panel).toHaveCount(0)
+  await trigger.click()
+  await expect(choices.last()).toHaveAttribute("aria-pressed", "true")
+  await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  await panel.getByRole("button", { name: "收起书签操作" }).click()
+  await expect(panel).toHaveCount(0)
+  await page.setViewportSize({ width: 844, height: 390 })
   await trigger.click()
   await expect.poll(async () => {
     const footerBox = await footer.boundingBox()
     return !!footerBox && footerBox.y >= 0 && footerBox.y + footerBox.height <= 390
   }).toBe(true)
+  await page.setViewportSize({ width: 1366, height: 850 })
+  await expect(trigger).toBeHidden()
+  await expect(panel).toHaveCount(0)
 })
 
 for (const hasTouch of [false, true]) {

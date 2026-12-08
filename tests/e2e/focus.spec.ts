@@ -84,6 +84,8 @@ test.describe("touch screen", () => {
     await expect(dialog).toBeFocused()
     await expect(dialog.getByRole("combobox")).toHaveText("选择分组")
     await page.keyboard.press("Escape")
+    await expect(menu.getByRole("button", { name: "新增标签", exact: true })).toBeFocused()
+    await page.keyboard.press("Escape")
     await expect(picker).toBeFocused()
   })
 })
