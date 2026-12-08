@@ -66,8 +66,12 @@
 /* Mask the filters themselves. A faded or masked parent would isolate the
    filters from the actual page moving behind the toolbar. */
 .startpage-toolbar-glass {
-  position: absolute;
-  inset: 0;
+  /* Keep the glass behind returning panels when the toolbar controls rise. */
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--toolbar-height);
+  z-index: 29;
+  pointer-events: none;
   --toolbar-scroll: 0;
 }
 

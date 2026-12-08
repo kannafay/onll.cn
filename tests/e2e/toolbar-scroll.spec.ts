@@ -139,6 +139,63 @@ for (const width of [360, 1160]) {
   })
 }
 
+test("滚动后面板在顶栏模糊层上方收回，期间可切换按钮", async ({ page }) => {
+  await page.setViewportSize({ width: 1160, height: 640 })
+  await page.clock.install()
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await scrollTo(page, 110)
+  await expect(glass(page)).toBeVisible()
+
+  const toolbar = page.getByRole("navigation", { name: "顶部工具栏" })
+  const click = async (name: string) => {
+    const dock = (await toolbar.getByRole("button", { name }).boundingBox())!
+    await page.mouse.click(dock.x + dock.width / 2, dock.y + dock.height / 2)
+  }
+  const settings = page.locator('[data-slot="morph-surface-shell"][aria-label="背景与主题"]')
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  try {
+    await click("背景主题与备份设置")
+    await expect(settings).toHaveAttribute("data-state", "open")
+    await page.clock.runFor(720)
+    await page.keyboard.press("Escape")
+    await expect(settings).toHaveAttribute("data-state", "closed")
+    await page.clock.runFor(176)
+
+    const order = await settings.evaluate((frame) => {
+      const mask = document.querySelector<HTMLElement>(".startpage-toolbar-glass")!
+      const box = frame.getBoundingClientRect()
+      const maskBox = mask.getBoundingClientRect()
+      const top = Math.max(box.top, maskBox.top)
+      const bottom = Math.min(box.bottom, maskBox.bottom)
+      if (top >= bottom) return null
+      // Include the decorative mask and the exiting frame in the paint-order probe.
+      const frameEvents = frame.style.pointerEvents
+      const maskEvents = mask.style.pointerEvents
+      frame.style.pointerEvents = "auto"
+      mask.style.pointerEvents = "auto"
+      try {
+        const hits = document.elementsFromPoint(box.x + box.width / 2, (top + bottom) / 2)
+        return { frame: hits.indexOf(frame), mask: hits.indexOf(mask) }
+      } finally {
+        frame.style.pointerEvents = frameEvents
+        mask.style.pointerEvents = maskEvents
+      }
+    })
+    expect(order).not.toBeNull()
+    expect(order!.frame).toBeGreaterThanOrEqual(0)
+    expect(order!.mask).toBeGreaterThan(order!.frame)
+
+    await click("切换外观模式")
+    await expect(page.getByRole("dialog", { name: "外观模式" })).toBeVisible()
+    await expect(settings).toHaveAttribute("data-state", "closed")
+    await page.clock.runFor(720)
+    await expect(settings).toHaveCount(0)
+  } finally {
+    await page.clock.resume()
+  }
+})
+
 async function contrast(page: Page, style?: string) {
   const bytes = await page.screenshot({
     clip: { x: 350, y: 0, width: 90, height: 108 },

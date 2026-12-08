@@ -64,17 +64,20 @@ export function StartpageScrollLayout({
   return (
     <>
       {createPortal(
+        <div
+          ref={glass}
+          className="startpage-toolbar-glass"
+          aria-hidden="true"
+          hidden
+        >
+          <i />
+          <i />
+          <i />
+        </div>,
+        document.getElementById("startpage")!
+      )}
+      {createPortal(
         <header className="startpage-toolbar">
-          <div
-            ref={glass}
-            className="startpage-toolbar-glass"
-            aria-hidden="true"
-            hidden
-          >
-            <i />
-            <i />
-            <i />
-          </div>
           <nav
             aria-label="顶部工具栏"
             className="relative mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-5 sm:px-6"
