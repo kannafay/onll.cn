@@ -1,33 +1,61 @@
 import { expect, test } from "@playwright/test"
-import { DEFAULT_THEME, DEFAULT_WEATHER_CITY, STORAGE_KEYS } from "../../src/data/presets"
+import { DEFAULT_THEME, STORAGE_KEYS } from "../../src/data/presets"
 
 for (const [width, height, mode] of [
   [320, 568, "light"],
   [667, 375, "light"],
   [1366, 768, "dark"],
 ] as const) {
-  test(`天气来源与许可可访问，城市和风速在 ${width}px 下完整显示`, async ({ page }) => {
+  test(`五天天气预报、城市、风速和来源在 ${width}px 下完整显示`, async ({ page }) => {
     await page.setViewportSize({ width, height })
-    await page.route("https://api.open-meteo.com/**", (route) => route.abort())
-    await page.addInitScript(({ keys, theme, city }) => {
+    const weather = Promise.withResolvers<void>()
+    let requestedDays: string | null = null
+    await page.route("https://api.open-meteo.com/**", async (route) => {
+      requestedDays = new URL(route.request().url()).searchParams.get("forecast_days")
+      await weather.promise
+      await route.fulfill({ json: {
+        current: {
+          temperature_2m: 11, apparent_temperature: 9, relative_humidity_2m: 93,
+          wind_speed_10m: 118, weather_code: 51, is_day: 0,
+        },
+        daily: {
+          time: ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16"],
+          weather_code: [51, 51, 51, 95, 0],
+          temperature_2m_min: [10, 6, 5, 2, 7],
+          temperature_2m_max: [13, 10, 5, 8, 16],
+        },
+      } })
+    })
+    await page.addInitScript(({ keys, theme }) => {
       localStorage.setItem(keys.theme, JSON.stringify(theme))
-      localStorage.setItem(keys.weatherCache, JSON.stringify({
-        city, temperature: 11, apparentTemperature: 9, humidity: 93,
-        windSpeed: 118, weatherCode: 51, isDay: false, fetchedAt: Date.now(),
-        daily: [[10, 13], [6, 10], [5, 5]].map(([tempMin, tempMax], index) => ({
-          date: `2026-12-${12 + index}`, weatherCode: 51, tempMax, tempMin,
-        })),
-      }))
     }, {
       keys: STORAGE_KEYS,
       theme: { ...DEFAULT_THEME, mode, modePreference: mode, backgroundType: "dot-grid" },
-      city: DEFAULT_WEATHER_CITY,
     })
     await page.goto("/", { waitUntil: "domcontentloaded" })
+    await expect(page).toHaveTitle("极光起始页")
     const trigger = page.getByRole("button", { name: "查看 上海 天气详情" })
     const source = page.getByRole("link", { name: /Open-Meteo/ })
     await expect(source).toHaveAttribute("href", "https://open-meteo.com/")
     await expect(source).toBeInViewport({ ratio: 1 })
+    const repo = page.getByRole("link", { name: "ONLL 的 GitHub 仓库" })
+    await expect(repo).toBeInViewport({ ratio: 1 })
+    await expect(repo).toHaveText("")
+    await expect(repo).toHaveCSS("width", "36px")
+    await expect(repo.locator("svg")).toBeVisible()
+    const beforeWeather = await source.boundingBox()
+    weather.resolve()
+    await expect(trigger).toContainText("11°C")
+    expect(requestedDays).toBe("5")
+    expect(await source.boundingBox()).toEqual(beforeWeather)
+    const settings = page.getByRole("button", { name: "背景主题与备份设置" })
+    const settingsBox = (await settings.boundingBox())!
+    const repoBox = (await repo.boundingBox())!
+    const gap = repoBox.x - settingsBox.x - settingsBox.width
+    expect(gap).toBeGreaterThan(0)
+    expect(gap).toBeLessThanOrEqual(8)
+    expect(repoBox.y).toBeCloseTo(settingsBox.y, 0)
+    await repo.click({ trial: true })
     const city = trigger.getByText("上海", { exact: true })
     expect(await city.evaluate((el) => el.clientWidth >= el.scrollWidth)).toBe(true)
     await trigger.click()
@@ -39,7 +67,10 @@ for (const [width, height, mode] of [
     await expect(panel.getByText("118 km/h")).toHaveCSS("white-space", "nowrap")
     const forecast = panel.getByRole("list", { name: "天气预报" })
     const rows = forecast.getByRole("listitem")
-    await expect(rows).toHaveCount(3)
+    await expect(rows).toHaveCount(5)
+    await expect(rows.nth(3)).toContainText(/周二.*雷阵雨.*2°.*8°/)
+    await expect(rows.nth(4)).toContainText(/周三.*晴朗.*7°.*16°/)
+    await expect(forecast).toBeInViewport({ ratio: 1 })
     await expect(rows.first().locator("svg")).toHaveCSS("height", "16px")
     const ranges = await rows.evaluateAll((items) => items.map((item) => {
       const bar = item.querySelector('span[aria-hidden="true"] > span')!.getBoundingClientRect()
@@ -49,6 +80,8 @@ for (const [width, height, mode] of [
     expect(ranges[0].end).toBeGreaterThan(ranges[1].end)
     expect(ranges[2].width).toBeGreaterThan(0)
     expect(ranges[2].width).toBeLessThan(ranges[1].width)
+    expect(ranges[3].start).toBeLessThan(ranges[2].start)
+    expect(ranges[4].end).toBeGreaterThan(ranges[0].end)
     const provider = panel.getByRole("link", { name: /Open-Meteo/ })
     const license = panel.getByRole("link", { name: /CC BY 4.0/ })
     await expect(provider).toHaveAttribute("href", "https://open-meteo.com/")
@@ -164,7 +197,12 @@ test("窄屏可直接浏览所有热门城市和地区，切换后显示所属�
   const popular = dialog.getByRole("group", { name: "热门城市" })
   await expect(popular.getByRole("button")).toHaveCount(12)
   await expect(popular).toBeInViewport({ ratio: 1 })
-  await expect(popular.getByRole("button", { name: "上海" })).toHaveAttribute("aria-pressed", "true")
+  const shanghai = popular.getByRole("button", { name: "上海" })
+  await expect(shanghai).toHaveAttribute("aria-pressed", "true")
+  await shanghai.press("ArrowDown")
+  const below = popular.getByRole("button", { name: "杭州" })
+  await expect(below).toBeFocused()
+  expect((await below.boundingBox())!.x).toBeCloseTo((await shanghai.boundingBox())!.x, 0)
   await dialog.getByRole("button", { name: "展开全部地区" }).click()
   const regions = dialog.getByRole("group", { name: "选择地区" })
   await expect(regions.getByRole("button")).toHaveCount(21)

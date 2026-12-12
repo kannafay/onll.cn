@@ -1,4 +1,21 @@
-import { OverlayScrollbars } from "overlayscrollbars"
+import { OverlayScrollbars, type InstancePlugin } from "overlayscrollbars"
+
+const touch = window.matchMedia("(pointer: coarse)")
+
+// Keep the existing scroll node and scrollTop when the primary pointer changes.
+// Native indicators are used only when the system overlays them on the content.
+OverlayScrollbars.plugin({
+  nativeTouchScrollbars: {
+    instance(scrollbars, on) {
+      const sync = () => {
+        scrollbars.options({ showNativeOverlaidScrollbars: touch.matches })
+      }
+      on("initialized", sync)
+      touch.addEventListener("change", sync)
+      on("destroyed", () => touch.removeEventListener("change", sync))
+    },
+  },
+} satisfies InstancePlugin<"nativeTouchScrollbars">)
 
 export const panelScrollOptions = {
   overflow: { x: "hidden", y: "scroll" },

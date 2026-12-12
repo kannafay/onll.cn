@@ -23,6 +23,7 @@ import {
 import { BookmarkSection, type BookmarkSectionHandle } from "@/components/startpage/BookmarkSection"
 import { ClockHero } from "@/components/startpage/ClockHero"
 import { CommandPalette, type CommandPaletteHandle } from "@/components/startpage/CommandPalette"
+import { EngineIcon } from "@/components/startpage/EngineIcon"
 import { NotesTodoSheet } from "@/components/startpage/NotesTodoSheet"
 import { SearchBar } from "@/components/startpage/SearchBar"
 import { ThemeModePopover } from "@/components/startpage/ThemeModePopover"
@@ -30,7 +31,7 @@ import { ThemeSettingsPopover } from "@/components/startpage/ThemeSettingsPopove
 import { WeatherPill } from "@/components/startpage/WeatherPill"
 import { MorphBody, MorphSurface } from "@/components/ui/morph-surface"
 import { Toaster } from "@/components/ui/sonner"
-import { TooltipProvider } from "@/components/ui/tooltip"
+import { SimpleTooltip, TooltipProvider } from "@/components/ui/tooltip"
 import {
   BACKGROUND_COLOR_PRESETS,
   BACKGROUND_STYLES,
@@ -1419,7 +1420,7 @@ export function App() {
                   onUpdateSnapshot={setWeatherCache}
                 />
 
-                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                <div className="flex shrink-0 items-center gap-1.5 max-[360px]:gap-1 sm:gap-2">
                   <button
                     ref={commandBtnRef}
                     data-intro="nav"
@@ -1516,6 +1517,24 @@ export function App() {
                       setConfirmOpen(true)
                     }}
                   />
+
+                  <SimpleTooltip content="在 GitHub 查看源码" side="bottom">
+                    <a
+                      data-intro="nav"
+                      href="https://github.com/kannafay/onll.cn"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      tabIndex={0}
+                      aria-label="ONLL 的 GitHub 仓库"
+                      className="glass-pill group pointer-events-auto inline-flex size-9 shrink-0 items-center justify-center rounded-full text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <ToolbarSpotlight theme={theme.mode} color={activePreset.spotlight} />
+                      <EngineIcon
+                        engineId="github"
+                        className="motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-active:scale-90"
+                      />
+                    </a>
+                  </SimpleTooltip>
                 </div>
               </>
             }

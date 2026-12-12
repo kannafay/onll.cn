@@ -29,7 +29,7 @@ for (const touch of [false, true]) {
       hasTouch: touch,
       isMobile: touch,
     })
-    test("group rows stay centered with both actions and a floating scrollbar", async ({
+    test("group rows stay centered with both actions and the device-appropriate scrollbar", async ({
       page,
     }) => {
       await page.addInitScript(
@@ -112,8 +112,14 @@ for (const touch of [false, true]) {
       const rail = panel.locator(
         ".os-scrollbar-vertical.os-scrollbar-visible:not(.os-scrollbar-unusable)"
       )
-      await expect(rail).toHaveCount(1)
-      await expect(rail).toHaveCSS("opacity", "1")
+      const viewport = panel.locator("[data-overlayscrollbars-viewport]")
+      if (touch) {
+        await expect(rail).toBeHidden()
+        await expect(viewport).toHaveCSS("scrollbar-width", "auto")
+      } else {
+        await expect(rail).toBeVisible()
+        await expect(rail).toHaveCSS("opacity", "1")
+      }
       const row = panel.locator('[data-group-chip="long-name"]')
       await row.scrollIntoViewIfNeeded()
       const drag = row.getByRole("button", { name: /调整分组/ })
@@ -122,13 +128,14 @@ for (const touch of [false, true]) {
       const name = row.getByText(lastName, { exact: true })
       const frame = (await panel.boundingBox())!
       const bounds = (await row.boundingBox())!
-      const thumb = (await rail.locator(".os-scrollbar-handle").boundingBox())!
       const left = bounds.x - frame.x
       const right = frame.x + frame.width - bounds.x - bounds.width
       expect(right).toBeCloseTo(left, 0)
-      expect(thumb.x - bounds.x - bounds.width).toBeGreaterThanOrEqual(5)
-      expect(frame.x + frame.width - thumb.x - thumb.width).toBeCloseTo(5, 0)
-      const viewport = panel.locator("[data-overlayscrollbars-viewport]")
+      if (!touch) {
+        const thumb = (await rail.locator(".os-scrollbar-handle").boundingBox())!
+        expect(thumb.x - bounds.x - bounds.width).toBeGreaterThanOrEqual(5)
+        expect(frame.x + frame.width - thumb.x - thumb.width).toBeCloseTo(5, 0)
+      }
       expect(await viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
       expect(
         await viewport.evaluate((el) => el.scrollWidth - el.clientWidth)

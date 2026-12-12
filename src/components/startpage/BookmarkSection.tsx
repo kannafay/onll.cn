@@ -1286,7 +1286,7 @@ function BookmarkTabs({ tabs, activeId, onSelect }: {
       data-bookmark-tabs-fade-left={tabScrollEdges.left || undefined}
       data-bookmark-tabs-fade-right={tabScrollEdges.right || undefined}
       className={cn(
-        "no-scrollbar relative flex h-full min-w-0 flex-1 items-center overflow-x-auto [overscroll-behavior-x:contain] select-none",
+        "pointer-fine:no-scrollbar relative flex h-full min-w-0 flex-1 items-center overflow-x-auto [overscroll-behavior-x:contain] select-none",
         isDraggingTabs && "cursor-grabbing"
       )}
       role="tablist"

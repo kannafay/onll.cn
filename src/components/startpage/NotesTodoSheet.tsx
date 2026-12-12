@@ -779,7 +779,7 @@ export function NotesTodoSheet({
             </SpotlightCard>
           </div>
 
-          <div className="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-(--notes-inset)">
+          <div className="pointer-fine:no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-(--notes-inset)">
             <AnimatePresence initial={false}>
               {hasUnsaved && (
                 <SheetNotice key="storage">
@@ -1403,7 +1403,7 @@ export function NotesTodoSheet({
                           : undefined
                       }
                       className={cn(
-                        "no-scrollbar relative flex min-w-0 flex-1 items-center overflow-x-auto select-none",
+                        "pointer-fine:no-scrollbar relative flex min-w-0 flex-1 items-center overflow-x-auto select-none",
                         isDraggingNoteChips && "cursor-grabbing"
                       )}
                     >

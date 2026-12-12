@@ -523,14 +523,6 @@
   background-size: 180px 180px;
 }
 
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
 /* These options and notices mount inside an already-open surface. */
 @keyframes panel-item-in {
   from { opacity: 0; translate: 0 var(--item-offset, -5px); }

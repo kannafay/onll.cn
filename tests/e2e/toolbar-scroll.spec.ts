@@ -78,8 +78,9 @@ for (const width of [360, 1160]) {
     await page.setViewportSize({ width, height: 640 })
     await page.goto("/", { waitUntil: "domcontentloaded" })
     const toolbar = page.getByRole("navigation", { name: "顶部工具栏" })
-    const buttons = toolbar.getByRole("button")
-    await expect(buttons).toHaveCount(5)
+    const repo = toolbar.getByRole("link", { name: "ONLL 的 GitHub 仓库" })
+    const controls = toolbar.getByRole("button").or(repo)
+    await expect(controls).toHaveCount(6)
     const [header, nav, spacer] = await Promise.all([
       page.getByRole("banner").boundingBox(),
       toolbar.boundingBox(),
@@ -91,7 +92,7 @@ for (const width of [360, 1160]) {
       1
     )
     const positions = () =>
-      buttons.evaluateAll((els) =>
+      controls.evaluateAll((els) =>
         els.map((el) => [
           el.getBoundingClientRect().left,
           el.getBoundingClientRect().top,

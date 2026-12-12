@@ -223,8 +223,9 @@ test("待办编辑可续写，支持键盘切换标签与逐次撤销删除和�
   await expect(undo).toHaveCount(0)
 })
 
-test("天气缓存仅在到期后自动更新", async ({ page }) => {
+test("三天天气缓存立即升级，五天预报仅在到期后自动更新", async ({ page }) => {
   let temperature = 20
+  let days = 3
   await page.clock.install()
   await page.route("https://api.open-meteo.com/**", (route) =>
     route.fulfill({
@@ -238,10 +239,10 @@ test("天气缓存仅在到期后自动更新", async ({ page }) => {
           is_day: 1,
         },
         daily: {
-          time: ["2026-12-12"],
-          weather_code: [2],
-          temperature_2m_max: [24],
-          temperature_2m_min: [15],
+          time: Array.from({ length: days }, (_, index) => `2026-12-${12 + index}`),
+          weather_code: Array(days).fill(2),
+          temperature_2m_max: Array(days).fill(24),
+          temperature_2m_min: Array(days).fill(15),
         },
       },
     })
@@ -249,9 +250,13 @@ test("天气缓存仅在到期后自动更新", async ({ page }) => {
   await page.goto("/")
   const pill = page.getByRole("button", { name: /^查看 .* 天气详情$/ })
   await expect(pill).toContainText("20°C")
+  days = 5
+  temperature = 21
+  await page.reload()
+  await expect(pill).toContainText("21°C")
   temperature = 22
   await page.clock.fastForward("19:00")
-  await expect(pill).toContainText("20°C")
+  await expect(pill).toContainText("21°C")
   await page.clock.fastForward("02:00")
   await expect(pill).toContainText("22°C")
 })

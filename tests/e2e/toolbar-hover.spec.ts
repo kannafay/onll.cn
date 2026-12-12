@@ -27,13 +27,14 @@ async function open(page: Page, mode: "dark" | "light") {
 }
 
 for (const mode of ["dark", "light"] as const) {
-  test(`${mode} 顶栏五个按钮共享跟随光斑，文字有中间色`, async ({ page }) => {
+  test(`${mode} 顶栏按钮和 GitHub 链接共享跟随光斑与颜色过渡`, async ({ page }) => {
     await open(page, mode)
     await page.emulateMedia({ reducedMotion: "no-preference" })
     const nav = page.getByRole("navigation", { name: "顶部工具栏" })
-    const buttons = nav.getByRole("button")
-    await expect(buttons).toHaveCount(5)
-    for (const button of await buttons.all()) {
+    const repo = nav.getByRole("link", { name: "ONLL 的 GitHub 仓库" })
+    const controls = nav.getByRole("button").or(repo)
+    await expect(controls).toHaveCount(6)
+    for (const button of await controls.all()) {
       await page.mouse.move(500, 220)
       const colors = await button.evaluateHandle((el) => {
         // Pause the actual CSS color transition and measure its real interpolated
@@ -122,13 +123,30 @@ for (const mode of ["dark", "light"] as const) {
   })
 }
 
+test("顶栏 GitHub 链接可通过键盘在新标签页打开项目仓库", async ({ page, context }) => {
+  const url = "https://github.com/kannafay/onll.cn"
+  await context.route(url, (route) => route.fulfill({ contentType: "text/html", body: "ONLL" }))
+  await open(page, "dark")
+  const nav = page.getByRole("navigation", { name: "顶部工具栏" })
+  const repo = nav.getByRole("link", { name: "ONLL 的 GitHub 仓库" })
+  await nav.getByRole("button", { name: "背景主题与备份设置" }).focus()
+  await page.keyboard.press("Tab")
+  await expect(repo).toBeFocused()
+  await expect(page.getByRole("tooltip", { name: "在 GitHub 查看源码" })).toBeVisible()
+  const popup = page.waitForEvent("popup")
+  await page.keyboard.press("Enter")
+  const tab = await popup
+  await expect(tab).toHaveURL(url)
+  expect(await tab.evaluate(() => window.opener === null)).toBe(true)
+  await tab.close()
+})
+
 test("键盘聚焦时光斑居中，打开和收回沿用同一个按钮", async ({ page }) => {
   await open(page, "dark")
   const nav = page.getByRole("navigation", { name: "顶部工具栏" })
   const command = nav.getByRole("button", { name: "打开命令面板" })
-  const first = nav.getByRole("button").first()
-  await first.focus()
-  await page.keyboard.press("Tab")
+  await nav.getByRole("button", { name: "打开便签待办" }).focus()
+  await page.keyboard.press("Shift+Tab")
   await expect(command).toBeFocused()
   const origin = await command.elementHandle()
   const bounds = (await command.boundingBox())!

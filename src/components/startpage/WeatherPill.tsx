@@ -41,8 +41,9 @@ interface WeatherPillProps {
 }
 
 const CACHE_TTL_MS = 20 * 60 * 1000
+const FORECAST_DAYS = 5
 const EXPANDED_WIDTH = 336
-const EXPANDED_HEIGHT = 274
+const EXPANDED_HEIGHT = 342
 const EXPANDED_OFFSET_Y = 44
 const WEATHER_SOURCE = "https://open-meteo.com/"
 const WEATHER_LICENSE = "https://creativecommons.org/licenses/by/4.0/"
@@ -484,7 +485,7 @@ function CurrentWeather({
   themeMode: ThemeMode
 }) {
   return (
-    <div data-morph-stagger className="flex h-[74px] items-center justify-between gap-1 whitespace-nowrap">
+    <div data-morph-stagger className="flex min-h-[54px] grow items-center justify-between gap-1 whitespace-nowrap">
       <div className="-ml-1 flex items-center gap-2 max-[359px]:gap-1">
         <div className="flex items-center max-[359px]:-ml-1">
           <WeatherHeroArt kind={visual.kind} themeMode={themeMode} />
@@ -527,14 +528,14 @@ function WeatherForecast({ days }: { days: WeatherSnapshot["daily"] }) {
   const position = (value: number) => high === low ? 0.5 : (value - low) / (high - low)
 
   return (
-    <ul aria-label="天气预报" data-morph-fade className="border-y border-foreground/10 py-1.5">
+    <ul aria-label="天气预报" data-morph-fade className="grid grow-[2.5] auto-rows-fr border-y border-foreground/10 py-1.5">
       {days.map((day, index) => {
         const { Icon, iconColor, label } = getWeatherVisual(day.weatherCode)
         return (
           <li
             key={day.date}
             data-morph-stagger
-            className="grid h-[34px] grid-cols-[2rem_1rem_3.25rem_2rem_1fr_2rem] items-center gap-2 text-[13px] whitespace-nowrap tabular-nums max-[359px]:gap-1.5"
+            className="grid min-h-6 grid-cols-[2rem_1rem_3.25rem_2rem_1fr_2rem] items-center gap-2 text-[13px] whitespace-nowrap tabular-nums max-[359px]:gap-1.5"
           >
             <span>{formatDayLabel(day.date, index)}</span>
             <Icon className={cn("size-4", iconColor)} aria-hidden="true" />
@@ -583,7 +584,7 @@ async function requestWeather(
     "daily",
     "weather_code,temperature_2m_max,temperature_2m_min"
   )
-  url.searchParams.set("forecast_days", "3")
+  url.searchParams.set("forecast_days", String(FORECAST_DAYS))
   url.searchParams.set("timezone", "auto")
 
   const response = await fetch(url.toString(), { signal })
@@ -625,7 +626,12 @@ export function WeatherPill({
     city: WeatherCity
     snapshot: WeatherSnapshot | null
     status: "refresh" | "failed"
-  } | null>(null)
+  } | null>(() =>
+    // Refresh shorter forecasts once on startup, keeping the cached weather offline.
+    cached && cached.daily.length < FORECAST_DAYS
+      ? { city, snapshot: cached, status: "refresh" }
+      : null
+  )
   const [error, setError] = useState<string | null>(null)
   const [locating, setLocating] = useState(false)
   const picker = useRef<WeatherCityPickerHandle>(null)
@@ -760,8 +766,15 @@ export function WeatherPill({
   const iconKey = snapshot ? `code-${snapshot.weatherCode}` : failed ? "offline" : "loading"
 
   const pillLabel = (
-    <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap max-[359px]:gap-1 sm:gap-2">
-      <span className="relative flex size-3.5 shrink-0 items-center justify-center">
+    <span className="flex min-w-0 items-center gap-1 whitespace-nowrap min-[390px]:gap-1.5 sm:gap-2">
+      <span
+        className={cn(
+          "relative flex size-3.5 shrink-0 items-center justify-center",
+          snapshot
+            ? "max-[344px]:hidden"
+            : "max-[344px]:order-last max-[344px]:w-[2.875em]"
+        )}
+      >
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.span
             key={iconKey}
@@ -799,28 +812,42 @@ export function WeatherPill({
 
       <span className="min-w-0 max-w-20 truncate">{city.name}</span>
 
-      <AnimatePresence key={`${city.name}:${city.latitude}:${city.longitude}`} initial={false}>
-        {snapshot && (
-          <motion.span
-            key="weather-meta"
-            initial={{ opacity: 0, x: -6, filter: "blur(4px)" }}
-            animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
-            exit={{ opacity: 0, x: -6, filter: "blur(4px)" }}
-            transition={{
-              duration: 0.28,
-              ease: [0.22, 1, 0.36, 1],
-            }}
-            className="inline-flex shrink-0 items-center gap-2"
-          >
-            <span className="font-semibold tabular-nums">
-              {snapshot.temperature}°C
-            </span>
-            <span className="toolbar-secondary-label hidden text-muted-foreground sm:inline">
-              {weatherMeta.label}
-            </span>
-          </motion.span>
+      {/* Reserve room for a signed temperature and, on wider screens, the forecast.
+          Keep the source link in place while weather loads. */}
+      <span
+        className={cn(
+          "relative inline-flex w-[2.875em] shrink-0 items-center justify-center sm:w-[6.5em]",
+          !snapshot && "max-[344px]:hidden"
         )}
-      </AnimatePresence>
+      >
+        <AnimatePresence mode="popLayout" initial={false}>
+          {snapshot ? (
+            <motion.span
+              key="weather-meta"
+              initial={{ opacity: 0, x: -6, filter: "blur(4px)" }}
+              animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              className="inline-flex items-center gap-2"
+            >
+              <span className="font-semibold tabular-nums">
+                {snapshot.temperature}°C
+              </span>
+              <span className="toolbar-secondary-label hidden text-muted-foreground sm:inline">
+                {weatherMeta.label}
+              </span>
+            </motion.span>
+          ) : (
+            <motion.span
+              key="weather-status"
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="text-muted-foreground"
+            >
+              {failed ? "暂缺" : "…"}
+            </motion.span>
+          )}
+        </AnimatePresence>
+      </span>
     </span>
   )
 
@@ -838,7 +865,7 @@ export function WeatherPill({
           aria-expanded={expanded}
           aria-label={`查看 ${city.name} 天气详情`}
           aria-description={failed ? "天气获取失败" : undefined}
-          className="glass-pill inline-flex h-9 min-w-0 items-center rounded-full px-2.5 text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring max-[359px]:px-1.5 sm:px-3.5"
+          className="glass-pill inline-flex h-9 min-w-0 items-center rounded-full px-1.5 text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring min-[390px]:px-2.5 sm:px-3.5"
         >
           <ToolbarSpotlight theme={themeMode} color={spotlightColor} />
           {pillLabel}
@@ -849,10 +876,10 @@ export function WeatherPill({
             target="_blank"
             rel="noopener noreferrer"
             aria-label="天气数据来自 Open-Meteo"
-            inert={!snapshot || !!anchorEl}
+            inert={!!anchorEl}
             className={cn(
               "pointer-events-auto inline-flex h-9 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-[color,opacity] hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-              (!snapshot || anchorEl) && "pointer-events-none opacity-0"
+              anchorEl && "pointer-events-none opacity-0"
             )}
           >
             <InfoIcon className="size-3.5" aria-hidden="true" />
@@ -876,7 +903,7 @@ export function WeatherPill({
         collapsedContent={pillLabel}
         collapsedClassName="px-2.5 text-xs font-medium text-foreground sm:px-3.5"
         ariaLabel={`${city.name} 天气详情`}
-        contentClassName="h-[272px] pt-3 pb-1"
+        contentClassName="h-[340px] pt-3 pb-1"
       >
         <div className="relative h-full w-full">
           <AnimatePresence
@@ -954,7 +981,7 @@ export function WeatherPill({
                     </p>
                   )}
                   {snapshot ? (
-                    <div className={cn("transition-opacity duration-300", isUpdatingCity && "opacity-65")}>
+                    <div className={cn("flex grow flex-col transition-opacity duration-300", isUpdatingCity && "opacity-65")}>
                       <CurrentWeather snapshot={snapshot} visual={weatherMeta} themeMode={themeMode} />
                       <WeatherForecast days={snapshot.daily} />
                     </div>

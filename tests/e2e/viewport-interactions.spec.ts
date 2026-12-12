@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 import { DEFAULT_THEME, STORAGE_KEYS } from "../../src/data/presets"
 
 test.beforeEach(async ({ context }) => {
@@ -73,6 +73,40 @@ for (const [width, height] of [
 
 test.describe("短屏与触控", () => {
   test.use({ isMobile: true, hasTouch: true })
+
+  test("触屏使用系统滚动条，首页和弹层可独立滚动", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 568 })
+    await start(page)
+
+    async function checkScroller(viewport: Locator) {
+      await expect(viewport).toHaveCSS("scrollbar-width", "auto")
+      await expect(viewport).toHaveCSS("overflow-y", /scroll|auto/)
+      await expect(viewport.locator("..").locator(":scope > .os-scrollbar-vertical")).toBeHidden()
+      await viewport.evaluate((el) => { el.scrollTop = 96 })
+      await expect(viewport).toHaveJSProperty("scrollTop", 96)
+    }
+
+    const home = page.locator(".startpage-scroll-viewport")
+    const repo = page.getByRole("link", { name: "ONLL 的 GitHub 仓库" })
+    await expect(repo).toHaveCSS("width", "36px")
+    await expect(repo.locator("svg")).toBeVisible()
+    await expect(repo.getByText("GitHub", { exact: true })).toBeHidden()
+    await checkScroller(home)
+    await expect(page.locator(".startpage-toolbar-glass")).toBeVisible()
+    await expect(page.getByRole("tablist", { name: "书签分组" })).toHaveCSS("scrollbar-width", "auto")
+
+    await page.getByRole("button", { name: "背景主题与备份设置" }).tap()
+    const settings = page.getByRole("dialog", { name: "背景与主题" })
+    await checkScroller(settings.locator('[data-slot="morph-surface-body"] > [data-overlayscrollbars-viewport]'))
+    await settings.getByRole("button", { name: "收起主题面板" }).tap()
+    await expect(settings).toHaveCount(0)
+    await expect(home).toHaveJSProperty("scrollTop", 96)
+
+    await page.setViewportSize({ width: 844, height: 390 })
+    await expect(repo).toHaveCSS("width", "36px")
+    await page.getByRole("button", { name: "打开命令面板" }).tap()
+    await checkScroller(page.locator('[data-slot="command-list"]'))
+  })
 
   async function showKeyboard(page: Page, height: number) {
     await page.evaluate((height) => {

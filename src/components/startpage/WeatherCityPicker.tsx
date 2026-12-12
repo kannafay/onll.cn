@@ -95,7 +95,7 @@ export function WeatherCityPicker({
     ? searchCities(query)
     : (regions.find((item) => item.region === region)?.cities ?? [])
   const popular = !query && region === "热门"
-  const columns = choosingRegion ? 3 : popular ? 4 : 2
+  const columns = choosingRegion || popular ? 3 : 2
   const heading = choosingRegion
     ? "选择地区"
     : query
@@ -328,11 +328,8 @@ export function WeatherCityPicker({
           data-option-flow={!query || choosingRegion ? "grid" : undefined}
           className={cn(
             "relative grid gap-x-1 gap-y-0.5 px-4",
-            choosingRegion
-              ? "grid-cols-3"
-              : popular
-                ? "grid-cols-4"
-                : "grid-cols-2"
+            columns === 3 ? "grid-cols-3" : "grid-cols-2",
+            popular && !choosingRegion && "min-h-full auto-rows-fr"
           )}
         >
           {choosingRegion ? (
@@ -370,8 +367,8 @@ export function WeatherCityPicker({
                   aria-pressed={selected}
                   onClick={() => onSelect(item)}
                   className={cn(
-                    "relative flex h-10 min-w-0 items-center rounded-lg text-[13px] transition-colors hover:bg-foreground/[0.06] aria-pressed:bg-foreground/[0.08] aria-pressed:font-semibold",
-                    popular ? "justify-center gap-0.5" : "gap-1.5 px-2"
+                    "relative flex min-w-0 items-center rounded-lg text-[13px] transition-colors hover:bg-foreground/[0.06] aria-pressed:bg-foreground/[0.08] aria-pressed:font-semibold",
+                    popular ? "min-h-7 justify-center gap-0.5" : "h-10 gap-1.5 px-2"
                   )}
                 >
                   <span className="shrink-0">{item.name}</span>
