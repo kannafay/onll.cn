@@ -21,6 +21,7 @@
 .bookmark-card-face {
   position: relative;
   height: 100%;
+  border-radius: inherit;
   --card-logo-x: 0px;
   --card-logo-size: 1;
   --card-copy-x: 0px;
@@ -28,12 +29,13 @@
   --card-title-end: 0px;
 }
 
-.bookmark-card-link[data-revealed]:focus {
-  outline: 2px solid var(--ring);
-  outline-offset: -2px;
-  border-radius: var(--radius-lg);
+.bookmark-card-link:is(:focus-visible, [data-revealed]:focus) {
+  position: relative;
+  outline: none;
 }
 
+/* The glass surface wraps the link in the first rows and sits inside it in expanded rows. */
+.bookmark-card-link:is(:focus-visible, [data-revealed]:focus)::after,
 .bookmark-card-drag-preview::after {
   content: "";
   position: absolute;

@@ -571,7 +571,7 @@ function useBookmarkWiggle(id: string, editing: boolean, overlay: boolean) {
   return art
 }
 
-const LINK_LAYOUT = "flex h-full items-center gap-2 px-2.5 py-3 text-left select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:gap-3.5 sm:px-3.5 sm:py-3.5"
+const LINK_LAYOUT = "flex h-full items-center gap-2 rounded-[inherit] px-2.5 py-3 text-left select-none [-webkit-touch-callout:none] sm:gap-3.5 sm:px-3.5 sm:py-3.5"
 
 function BookmarkLinkContent({
   item,
@@ -743,7 +743,7 @@ const BookmarkBatch = memo(function BookmarkBatch({
           target="_blank"
           rel="noopener noreferrer"
           draggable={false}
-          className="bookmark-card-link group/card block h-14 rounded-2xl text-left transition-transform duration-200 ease-out select-none [-webkit-touch-callout:none] hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring active:scale-[0.988] sm:h-16 sm:rounded-xl"
+          className="bookmark-card-link group/card block h-14 rounded-2xl text-left transition-transform duration-200 ease-out select-none [-webkit-touch-callout:none] hover:-translate-y-0.5 active:scale-[0.988] sm:h-16 sm:rounded-xl"
         >
           {nearby && (
             <SpotlightCard
@@ -755,7 +755,7 @@ const BookmarkBatch = memo(function BookmarkBatch({
               spotlightSize={220}
               softness={0.85}
               proximity={56}
-              className={cn(LINK_LAYOUT, "rounded-2xl sm:rounded-xl")}
+              className={LINK_LAYOUT}
               style={BOOKMARK_GLASS_STYLE}
             >
               <BookmarkLinkContent item={item} themeMode={themeMode} groupLabel={groupLabel} />

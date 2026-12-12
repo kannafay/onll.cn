@@ -473,6 +473,35 @@ test("folding keeps the first twelve cards painted and never flashes the hidden 
   }
 })
 
+test("Tab keeps the focus ring aligned with both original and expanded cards", async ({ page }) => {
+  await start(page)
+  const links = page.locator(gridSelector).getByRole("link")
+  const boundary = await links.count()
+  await disclosure(page).click()
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await links.nth(boundary - 2).focus()
+    for (const index of [boundary - 1, boundary]) {
+      await page.keyboard.press("Tab")
+      const link = links.nth(index)
+      await expect(link).toBeFocused()
+      const { radius, cardRadius, border } = await link.evaluate((el) => {
+        const card = el.closest(".glass-material") ?? el.querySelector(".glass-material")!
+        const ring = getComputedStyle(el, "::after")
+        return {
+          radius: ring.borderRadius,
+          cardRadius: getComputedStyle(card).borderRadius,
+          border: ring.borderTop,
+        }
+      })
+      expect(cardRadius).not.toBe("0px")
+      expect(radius).toBe(cardRadius)
+      expect(border).toMatch(/^2px solid /)
+    }
+  }
+})
+
 test("new bookmark rows can receive keyboard focus as soon as they appear", async ({
   page,
 }) => {
