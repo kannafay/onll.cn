@@ -60,6 +60,28 @@
   color: var(--muted-foreground);
 }
 
+@media (pointer: coarse) {
+  .todo-card-actions {
+    inset: 0 2px auto auto;
+    gap: 0;
+  }
+
+  .todo-card-actions .card-action-button {
+    --card-action-hit-size: 44px;
+    margin: 0;
+  }
+
+  .todo-card {
+    padding-right: 5.75rem;
+  }
+
+  .todo-card [role="checkbox"]::before {
+    content: "";
+    position: absolute;
+    inset: -13px;
+  }
+}
+
 @media (hover: hover) {
   .card-action-button:hover:not(:disabled)::before {
     background-color: color-mix(in srgb, currentColor 16%, transparent);

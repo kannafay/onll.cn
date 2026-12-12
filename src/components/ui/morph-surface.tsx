@@ -1,5 +1,6 @@
 import { GlassCloseButton } from "@/components/ui/glass-action-button"
 import { TooltipScope } from "@/components/ui/tooltip"
+import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
 import {
   startTransition,
   useCallback,
@@ -14,12 +15,14 @@ import {
 import { createPortal } from "react-dom"
 import { cn } from "cn"
 import { releaseOpeningIntroAnchor } from "@/lib/openingIntro"
+import { panelScrollOptions } from "@/lib/scrollbars"
 import {
   EASE_AURORA_EXPO,
   EASE_AURORA_INERTIA,
   EASE_DOCK_LATCH,
   EASE_FLUID_OPEN,
   EASE_ISLAND_SUCTION,
+  EASE_POPOVER_GROW,
   gsap,
 } from "@/lib/gsap"
 import type { ThemeMode } from "@/types/startpage"
@@ -39,15 +42,25 @@ export interface MorphRect {
   height: number
 }
 
+interface SurfaceTarget extends MorphRect {
+  bottom?: number
+  centerY?: number
+  maxHeight: number
+  contentWidth: number
+}
+
 export interface MorphSurfaceProps {
   open: boolean
-  onOpenChange: (open: boolean) => void
+  /** Return false to decline a request, including a press during the return. */
+  onOpenChange: (open: boolean) => void | boolean
+  /** Let a nested view handle Escape without changing outside-click dismissal. */
+  onEscape?: () => void
   anchorEl?: HTMLElement | null
   placement?: MorphSurfacePlacement
   /** Reveal at the final size instead of expanding from the trigger. */
   transition?: "morph" | "reveal"
-  /** Defaults to a blurred backdrop for modals and no backdrop for popovers. Use `dim` for tint only. */
-  backdrop?: boolean | "dim"
+  /** Modals dim the page. Popovers leave the page clear by default. */
+  backdrop?: boolean
   /** Keep the toolbar available when opening this surface from another page control. */
   allowToolbarSwitch?: boolean
   /** Prepare fresh content in a detached portal while the browser is idle. */
@@ -82,6 +95,58 @@ export interface MorphSurfaceProps {
   children: ReactNode
 }
 
+const openScaleDelta = 0.018
+const openSizeDuration = 0.4
+const openSpringDuration = 0.56
+
+// Measure travel at the anchored edge. Growing left or up should not add
+// the whole width or height of a menu to its spring displacement.
+function surfacePath(
+  start: MorphRect,
+  target: MorphRect,
+  placement: MorphSurfacePlacement,
+  above: boolean
+) {
+  const growthX = placement === "anchor-end" ? start.width - target.width : 0
+  const startY = above ? start.top + start.height : start.top
+  const dx = target.left - start.left - growthX
+  const dy = target.top + (above ? target.height : 0) - startY
+  const dist = Math.hypot(dx, dy)
+  return { growthX, startY, dx, dy, dist }
+}
+
+function openingPath(
+  start: MorphRect,
+  target: SurfaceTarget,
+  placement: MorphSurfacePlacement
+) {
+  const path = surfacePath(start, target, placement, target.bottom !== undefined)
+  const { dx, dy, dist } = path
+  if (dist <= 1) return { ...path, overshoot: 0 }
+  const travel = placement === "right-sheet"
+    ? 13
+    : Math.min(18, Math.max(11, dist * 0.045))
+  const popover = placement === "anchor-start" || placement === "anchor-end"
+  // Leave space for the scale peak as well as the travel at the screen edges.
+  const insetX = popover ? 8 + (target.width * openScaleDelta) / 2 : 6
+  const insetY = popover ? 8 + (target.height * openScaleDelta) / 2 : 6
+  const roomX = dx < 0 ? target.left : window.innerWidth - target.left - target.width
+  const roomY = dy < 0 ? target.top : window.innerHeight - target.top - target.height
+  const overshoot = Math.min(
+    travel / dist,
+    dx ? Math.max(0, roomX - insetX) / Math.abs(dx) : Infinity,
+    dy ? Math.max(0, roomY - insetY) / Math.abs(dy) : Infinity
+  )
+  return { ...path, overshoot }
+}
+
+function prefersReducedMotion() {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  )
+}
+
 function getPanelShadow(isDark: boolean, isPopover: boolean) {
   if (isPopover) {
     return isDark
@@ -99,16 +164,53 @@ function isUsableAnchor(el: HTMLElement | null | undefined): el is HTMLElement {
   return rect.width > 0 && rect.height > 0
 }
 
-function settledFrameY(target: { top: number; bottom?: number }) {
+function settledFrameY(target: SurfaceTarget) {
+  // Form errors and icon panels can grow after the entrance. Keep both
+  // margins inside the visual viewport without measuring each height change.
+  if (target.centerY !== undefined) return { y: target.centerY, yPercent: -50 }
   if (target.bottom === undefined) return { y: Math.round(target.top), yPercent: 0 }
   // Keep the lower edge at the anchor even as the content changes height.
   return { y: target.bottom, yPercent: -100 }
+}
+
+function setContentLimit(shell: HTMLElement, maxHeight: number) {
+  shell.style.maxHeight = `${maxHeight}px`
+  // A constrained list and its footer share the space *inside* the two rims.
+  shell.style.setProperty("--morph-content-limit", `${Math.max(0, maxHeight - 2)}px`)
+}
+
+function settleFrame(frame: HTMLElement, target: SurfaceTarget, fixedHeight: boolean) {
+  gsap.set(frame, {
+    x: Math.round(target.left),
+    ...settledFrameY(target),
+    width: target.width,
+    height: fixedHeight ? target.height : "auto",
+    maxHeight: `${target.maxHeight}px`,
+    scale: 1,
+    force3D: true,
+  })
 }
 
 function samplesBackdrop(el: HTMLElement) {
   const css = getComputedStyle(el)
   const filter = css.backdropFilter || css.getPropertyValue("-webkit-backdrop-filter")
   return Boolean(filter && filter !== "none")
+}
+
+// The pressed pill's light is separate from its tint. Carry just that light,
+// not a second copy of the icon or the backdrop filter.
+function copyAnchorLights(anchor: HTMLElement, material: HTMLElement) {
+  const lights: HTMLElement[] = []
+  const sources = anchor.querySelectorAll<HTMLElement>(":scope > [data-spotlight-layer]")
+  for (const source of sources) {
+    if (!Number(source.style.opacity)) continue
+    const light = source.cloneNode(false) as HTMLElement
+    light.style.zIndex = "0"
+    light.style.inset = getComputedStyle(source).inset
+    lights.push(light)
+  }
+  material.append(...lights)
+  return lights
 }
 
 function createAnchorSnapshot(
@@ -275,7 +377,8 @@ function applyCollapsedGeometry(
   collapsedEl: HTMLElement,
   anchor: HTMLElement,
   rect: MorphRect,
-  placement: MorphSurfacePlacement
+  placement: MorphSurfacePlacement,
+  above = false
 ) {
   const cs = window.getComputedStyle(anchor)
   const bTop = parseFloat(cs.borderTopWidth) || 0
@@ -285,25 +388,13 @@ function applyCollapsedGeometry(
   const width = Math.max(1, rect.width - bLeft - bRight)
   const height = Math.max(1, rect.height - bTop - bBottom)
 
-  if (placement === "anchor-end") {
+  if (placement === "anchor-end" || placement === "anchor-start") {
     gsap.set(collapsedEl, {
-      top: bTop - 1,
-      right: bRight - 1,
-      left: "auto",
-      bottom: "auto",
-      marginTop: 0,
-      marginRight: 0,
-      marginBottom: 0,
-      marginLeft: 0,
-      width,
-      height,
-    })
-  } else if (placement === "anchor-start") {
-    gsap.set(collapsedEl, {
-      top: bTop - 1,
-      left: bLeft - 1,
-      right: "auto",
-      bottom: "auto",
+      top: above ? "auto" : bTop - 1,
+      bottom: above ? bBottom - 1 : "auto",
+      left: placement === "anchor-start" ? bLeft - 1 : "auto",
+      right: placement === "anchor-end" ? bRight - 1 : "auto",
+      autoRound: false,
       marginTop: 0,
       marginRight: 0,
       marginBottom: 0,
@@ -327,9 +418,93 @@ function applyCollapsedGeometry(
   }
 }
 
+// Read the list's own scrollport, not the still-collapsed outer frame.
+// In particular, a long command list must not create a tween for every hit.
+function contentSteps(content: HTMLElement, previous: HTMLElement[]) {
+  const steps: HTMLElement[] = []
+  const sections = content.querySelectorAll<HTMLElement>("[data-morph-stagger], [data-morph-rows]")
+  for (const section of sections) {
+    const selector = section.dataset.morphRows
+    if (!selector) {
+      steps.push(section)
+      continue
+    }
+    const rows = section.querySelectorAll<HTMLElement>(selector)
+    if (!rows.length) continue
+    // OverlayScrollbars may mount its viewport after this layout effect.
+    // The marked host already has its final height on the very first frame.
+    const viewport = rows[0].closest("[data-overlayscrollbars-viewport]") ?? section
+    const bounds = viewport.getBoundingClientRect()
+    for (const row of rows) {
+      const rect = row.getBoundingClientRect()
+      if (rect.top > bounds.bottom + 32) break
+      if (!rect.height || rect.bottom < bounds.top - 32) continue
+      steps.push(row)
+    }
+  }
+  // Scrolling, typing or changing tabs during a reversal may replace the
+  // visible rows. Release the old ones so they can't stay half-transparent.
+  const skipped = previous.filter((el) => content.contains(el) && !steps.includes(el))
+  if (skipped.length) gsap.set(skipped, { clearProps: "opacity,transform" })
+  return steps
+}
+
+// The absolutely positioned close button is last in tab order but travels
+// with the heading in both directions.
+function stepDelay(steps: HTMLElement[], exiting = false) {
+  const last = Math.max(0, steps.length - (steps.at(-1)?.dataset.morphStagger === "header" ? 2 : 1))
+  const delay = Math.min(exiting ? 0.012 : 0.026, (exiting ? 0.09 : 0.15) / Math.max(1, last))
+  return (index: number, el: HTMLElement) => {
+    const position = el.dataset.morphStagger === "header" ? 0 : index
+    return (exiting ? last - position : position) * delay
+  }
+}
+
+function enterContent(
+  tl: gsap.core.Timeline,
+  steps: HTMLElement[],
+  offset: number,
+  resume: boolean,
+  compact = false
+) {
+  if (!steps.length) return
+  if (!resume) gsap.set(steps, { opacity: 0, y: offset })
+  tl.to(steps, {
+    opacity: 1,
+    y: 0,
+    duration: compact ? 0.32 : 0.46,
+    stagger: stepDelay(steps),
+    ease: "back.out(1.45)",
+    clearProps: "opacity,transform",
+  }, resume ? 0 : 0.025)
+}
+
+// The shell clips the changing silhouette. Only the body scrolls, at its
+// settled height, so closing the shell cannot reset the visible content.
+export function MorphBody({
+  className,
+  children,
+}: {
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <OverlayScrollbarsComponent
+      data-slot="morph-surface-body"
+      options={panelScrollOptions}
+      className="-my-1 min-h-0 grow [&>[data-overlayscrollbars-viewport]]:overscroll-y-contain"
+    >
+      <div className={cn("relative flex flex-col overflow-clip py-1", className)}>
+        {children}
+      </div>
+    </OverlayScrollbarsComponent>
+  )
+}
+
 export function MorphSurface({
   open,
   onOpenChange,
+  onEscape,
   anchorEl = null,
   placement = "center",
   transition = "morph",
@@ -357,7 +532,8 @@ export function MorphSurface({
   const isPopover = placement === "anchor-start" || placement === "anchor-end"
   const isTransparentAnchor =
     transparentAnchor || anchorEl?.dataset.morphTransparent === "true"
-  const hasBackdrop = (backdrop ?? !isPopover) !== false
+  const hasBackdrop = backdrop ?? !isPopover
+  const hasFixedHeight = placement === "right-sheet" || Boolean(fixedHeight)
   const toolbar =
     anchorEl?.closest<HTMLElement>("#startpage-toolbar") ??
     (allowToolbarSwitch && typeof document !== "undefined"
@@ -377,6 +553,7 @@ export function MorphSurface({
 
   const [rendered, setRendered] = useState(open)
   const [prepared, setPrepared] = useState(false)
+  const [popoverPhase, setPopoverPhase] = useState<"closed" | "opening" | "ready">("closed")
   const [portalHost] = useState(() =>
     prepareWhileIdle && typeof document !== "undefined"
       ? document.createElement("div")
@@ -384,6 +561,11 @@ export function MorphSurface({
   )
   if (open && !rendered) {
     setRendered(true)
+  }
+  if (isPopover && open && popoverPhase === "closed") {
+    setPopoverPhase(transition === "reveal" || prefersReducedMotion() ? "ready" : "opening")
+  } else if (!open && popoverPhase !== "closed") {
+    setPopoverPhase("closed")
   }
 
   useEffect(() => {
@@ -425,6 +607,10 @@ export function MorphSurface({
   const floatingBadgeHostRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const tlRef = useRef<gsap.core.Timeline | null>(null)
+  const stepTargets = useRef<HTMLElement[]>([])
+  const retargetPopover = useRef<
+    ((target: SurfaceTarget, anchor: DOMRect) => void) | null
+  >(null)
   const prevOpenRef = useRef(false)
   const isClosingRef = useRef(false)
   const onOpenChangeRef = useRef(onOpenChange)
@@ -440,6 +626,7 @@ export function MorphSurface({
 
   const finishClose = useCallback(() => {
     isClosingRef.current = false
+    stepTargets.current = []
     setRendered(false)
     setPrepared(false)
     onClosedRef.current?.()
@@ -563,7 +750,12 @@ export function MorphSurface({
   }, [restoreAnchor])
 
   const computeTargetRect = useCallback(
-    (contentEl: HTMLElement, anchor: HTMLElement | null) => {
+    (
+      shell: HTMLElement,
+      contentEl: HTMLElement,
+      anchor: HTMLElement | null,
+      following = false
+    ): SurfaceTarget => {
       const viewport = window.visualViewport
       const atPageScale = viewport && Math.abs(viewport.scale - 1) < 0.01
       const bounds = rootRef.current && window.getComputedStyle(rootRef.current)
@@ -583,14 +775,17 @@ export function MorphSurface({
       if (placement === "right-sheet") {
         const w = Math.min(maxWidth, Math.max(1, vw - 24))
         const top = Math.max(originY + 12, toolbarClearance)
-        const h = Math.max(1, originY + vh - top - 12)
+        const h = Math.max(1, Math.round(originY + vh - top - 12))
+        setContentLimit(shell, h)
         return {
           left: Math.round(originX + vw - w - 12),
           top: Math.round(top),
           width: Math.round(w),
-          contentWidth: Math.round(w),
-          height: Math.round(h),
-          maxHeight: Math.round(h),
+          // Lay out the sheet inside both borders at its final size while
+          // the shell is still expanding, so the scroll range stays stable.
+          contentWidth: Math.max(1, Math.round(w) - 2),
+          height: h,
+          maxHeight: h,
         }
       }
 
@@ -599,26 +794,27 @@ export function MorphSurface({
       const frameEl = frameRef.current
       const prevFrameWidth = frameEl?.style.width ?? ""
       const prevContentWidth = contentEl.style.width
-      const prevContentTransform = contentEl.style.transform
-      const prevContentMaxHeight = contentEl.style.maxHeight
-      const measureWithoutHeightLimit = isPopover && popoverSide === "top"
-      if (frameEl) frameEl.style.width = `${w}px`
-      contentEl.style.transform = "none"
-      contentEl.style.width = "100%"
-      // The previous viewport's height limit must not affect upward placement.
-      if (measureWithoutHeightLimit) contentEl.style.maxHeight = "none"
-      const measuredH = fixedHeight
-        ? fixedHeight
-        : Math.ceil(
-            contentEl.offsetHeight ||
-              contentEl.scrollHeight ||
-              320
-          ) + 2
-      const contentWidth = fixedHeight ? w : contentEl.offsetWidth || w
-      if (measureWithoutHeightLimit) contentEl.style.maxHeight = prevContentMaxHeight
-      contentEl.style.width = prevContentWidth
-      contentEl.style.transform = prevContentTransform
-      if (frameEl) frameEl.style.width = prevFrameWidth
+      // On scroll the content already has its target width. Avoid writing and
+      // undoing measurement styles on every frame of a fling.
+      if (!following) {
+        if (frameEl) frameEl.style.width = `${w}px`
+        contentEl.style.width = "100%"
+      }
+      const readHeight = () =>
+        fixedHeight ?? (contentEl.offsetHeight || contentEl.scrollHeight || 320) + 2
+      // Apply the new constraint before measuring. Even one layout with no
+      // height limit would clear scrollTop during resize or a reversed close.
+      const fit = (available: number) => {
+        const maxHeight = Math.max(1, Math.round(available))
+        setContentLimit(shell, maxHeight)
+        const height = Math.min(maxHeight, readHeight())
+        const contentWidth = contentEl.offsetWidth || Math.max(1, w - 2)
+        if (!following) {
+          contentEl.style.width = prevContentWidth
+          if (frameEl) frameEl.style.width = prevFrameWidth
+        }
+        return { width: w, contentWidth, height, maxHeight }
+      }
 
       if (isPopover && anchor) {
         const rect = anchor.getBoundingClientRect()
@@ -628,63 +824,47 @@ export function MorphSurface({
           Math.max(originX + 16, Math.min(originX + vw - w - 16, rawLeft))
         )
         const topLimit = Math.max(originY + 16, toolbarClearance)
-        const minHeight = Math.min(200, measuredH)
-        if (popoverSide === "top") {
-          const bottom = Math.floor(rect.top - 8)
-          const maxHeight = bottom - Math.ceil(topLimit)
-          if (maxHeight >= minHeight) {
-            const height = Math.min(maxHeight, measuredH)
-            return { left, top: bottom - height, bottom, width: w, contentWidth, height, maxHeight }
-          }
+        const bottomLimit = originY + vh - 16
+        const bottom = Math.floor(rect.top - 8)
+        const above = bottom - Math.ceil(topLimit)
+        // Only a menu near an edge needs a preliminary read to determine
+        // whether it fits naturally in less than 200px.
+        const tight =
+          (popoverSide === "top" && above < 200) ||
+          bottomLimit - (rect.top + offsetY) < 200
+        const minHeight = tight ? Math.min(200, readHeight()) : 200
+        if (popoverSide === "top" && above >= minHeight) {
+          const size = fit(above)
+          return { left, top: bottom - size.height, bottom, ...size }
         }
         // Allow short landscape viewports (and the on-screen keyboard) to
         // take space from the panel instead of hiding its bottom actions.
         const top = Math.round(
           Math.max(
             topLimit,
-            Math.min(
-              rect.top + offsetY,
-              originY + vh - minHeight - 16
-            )
+            Math.min(rect.top + offsetY, bottomLimit - minHeight)
           )
         )
-        const maxH = Math.max(1, originY + vh - top - 16)
-        const h = Math.min(maxH, measuredH)
-        return {
-          left,
-          top,
-          width: w,
-          contentWidth,
-          height: Math.round(h),
-          maxHeight: Math.round(maxH),
-        }
+        return { left, top, ...fit(bottomLimit - top) }
       }
 
       if (placement === "top-center") {
         const top = Math.round(
           Math.max(toolbarClearance, originY + Math.max(24, (vh * topVh) / 100))
         )
-        const maxH = Math.max(1, originY + vh - top - 24)
-        const h = Math.min(maxH, measuredH)
         return {
           left: Math.round(originX + (vw - w) / 2),
           top,
-          width: w,
-          contentWidth,
-          height: Math.round(h),
-          maxHeight: Math.round(maxH),
+          ...fit(originY + vh - top - 24),
         }
       }
 
-      const maxH = Math.max(1, vh - 32)
-      const h = Math.min(maxH, measuredH)
+      const size = fit(vh - 32)
       return {
         left: Math.round(originX + (vw - w) / 2),
-        top: Math.round(originY + Math.max(16, (vh - h) / 2)),
-        width: w,
-        contentWidth,
-        height: Math.round(h),
-        maxHeight: Math.round(maxH),
+        top: Math.round(originY + Math.max(16, (vh - size.height) / 2)),
+        centerY: originY + vh / 2,
+        ...size,
       }
     },
     [fixedHeight, isPopover, maxWidth, offsetY, placement, popoverSide, toolbar, topVh]
@@ -699,8 +879,9 @@ export function MorphSurface({
     if (Array.from(menus).some((popup) => ownsPopupTarget(frame, popup))) return
     event.preventDefault()
     event.stopPropagation()
-    onOpenChangeRef.current(false)
-  }, [open])
+    if (onEscape) onEscape()
+    else onOpenChangeRef.current(false)
+  }, [open, onEscape])
 
   useEffect(() => {
     // A non-modal popover can also be dismissed from its trigger.
@@ -738,11 +919,15 @@ export function MorphSurface({
 
   useEffect(() => {
     if (!open || !rendered) return
+    const followAnchor = isPopover && anchorEl && !toolbar
+    const parent = followAnchor && anchorEl.closest('[data-slot="morph-surface-shell"]')
+    const parentMoving = () => parent && parent.hasAttribute("data-morph-opening")
     let pendingFrame = 0
+    let resized = false
     const updateGeometry = () => {
       pendingFrame = 0
       // iOS may finish resizing its visual viewport before the opening tween ends.
-      if (tlRef.current?.isActive()) {
+      if (!retargetPopover.current && tlRef.current?.isActive()) {
         pendingFrame = window.requestAnimationFrame(updateGeometry)
         return
       }
@@ -755,32 +940,81 @@ export function MorphSurface({
         : isUsableAnchor(anchorEl)
           ? anchorEl
           : null
-      const target = computeTargetRect(content, anchor)
-      gsap.set(frame, {
-        x: Math.round(target.left),
-        ...settledFrameY(target),
-        width: target.width,
-        height: placement === "right-sheet" || fixedHeight ? target.height : "auto",
-        maxHeight: `${target.maxHeight}px`,
-        scale: 1,
-        force3D: true,
-      })
-      gsap.set(shell, { maxHeight: `${target.maxHeight}px` })
+      const viewportChanged = resized
+      const target = computeTargetRect(shell, content, anchor, !viewportChanged)
+      resized = false
+      // A second tap can open a child before its parent's transform settles.
+      // Transforms don't fire resize/scroll events; follow only while moving.
+      if (parentMoving()) schedule()
+      if (retargetPopover.current && anchor) {
+        retargetPopover.current(target, anchor.getBoundingClientRect())
+        return
+      }
+      settleFrame(frame, target, hasFixedHeight)
+      // A virtual keyboard can shrink an already focused field's scrollport.
+      // The browser only scrolled to it on focus, before this new layout.
+      const field = document.activeElement
+      if (viewportChanged && field instanceof HTMLElement && frame.contains(field)) {
+        const visibleTarget = field.isContentEditable
+          ? field.closest("[data-overlayscrollbars-viewport]")
+          : field.matches("input, textarea") ? field : null
+        visibleTarget?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" })
+      }
     }
-    const onResize = () => {
+    const schedule = () => {
       if (!pendingFrame) pendingFrame = window.requestAnimationFrame(updateGeometry)
     }
+    const onResize = () => {
+      resized = true
+      schedule()
+    }
+    const onScroll = (event: Event) => {
+      const scroller = event.target
+      // A nested popover lives in a portal, not under the page scroller.
+      if (
+        scroller instanceof Element &&
+        (scroller.contains(anchorEl) ||
+          (parent && scroller.classList.contains("startpage-scroll-viewport")))
+      ) {
+        schedule()
+      }
+    }
+    if (parentMoving()) schedule()
+    if (followAnchor) document.addEventListener("scroll", onScroll, true)
     const viewport = window.visualViewport
     window.addEventListener("resize", onResize)
     viewport?.addEventListener("resize", onResize)
     viewport?.addEventListener("scroll", onResize)
     return () => {
+      if (followAnchor) document.removeEventListener("scroll", onScroll, true)
       window.removeEventListener("resize", onResize)
       viewport?.removeEventListener("resize", onResize)
       viewport?.removeEventListener("scroll", onResize)
       if (pendingFrame) window.cancelAnimationFrame(pendingFrame)
     }
-  }, [open, rendered, anchorEl, computeTargetRect, placement, fixedHeight])
+  }, [open, rendered, anchorEl, computeTargetRect, hasFixedHeight, isPopover, toolbar])
+
+  useEffect(() => {
+    if (!open || !isPopover || !anchorEl) return
+    const app = anchorEl.closest<HTMLElement>("#root")
+    if (!app) return
+    let inView = true
+    const dismissOutOfView = () => {
+      // A child dialog can temporarily move the page trigger out of view.
+      if (!inView && !app.inert) onOpenChangeRef.current(false)
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting
+      dismissOutOfView()
+    })
+    const modalChanges = new MutationObserver(dismissOutOfView)
+    observer.observe(anchorEl)
+    modalChanges.observe(app, { attributeFilter: ["inert"] })
+    return () => {
+      observer.disconnect()
+      modalChanges.disconnect()
+    }
+  }, [anchorEl, open, isPopover])
 
   useLayoutEffect(() => {
     if (!rendered) return
@@ -801,8 +1035,7 @@ export function MorphSurface({
     if (open === wasOpen) return
     prevOpenRef.current = open
 
-    const reduceMotion =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
+    const reduceMotion = prefersReducedMotion()
     tlRef.current?.kill()
 
     if (open) {
@@ -822,11 +1055,9 @@ export function MorphSurface({
       frame.style.pointerEvents = ""
       restoreAnchor(true)
       const anchor = transition === "morph" && isUsableAnchor(anchorEl) ? anchorEl : null
-      const target = computeTargetRect(content, anchor)
-      const finalY = settledFrameY(target)
-      const staggerItems = Array.from(
-        content.querySelectorAll<HTMLElement>("[data-morph-stagger]")
-      )
+      let target = computeTargetRect(shell, content, anchor)
+      const staggerItems = contentSteps(content, stepTargets.current)
+      stepTargets.current = staggerItems
       const fadeItems = Array.from(
         content.querySelectorAll<HTMLElement>("[data-morph-fade]")
       )
@@ -835,6 +1066,7 @@ export function MorphSurface({
       }
 
       if (reduceMotion || transition === "reveal") {
+        const finalY = settledFrameY(target)
         triggerFace.replaceChildren()
         gsap.set(triggerFace, { opacity: 0 })
         floatingBadgeHostRef.current?.replaceChildren()
@@ -848,24 +1080,18 @@ export function MorphSurface({
         }
         gsap.set(frame, {
           x: Math.round(target.left),
-          y: animate ? (liveRect?.top ?? target.top - 6) : finalY.y,
-          yPercent: animate ? 0 : finalY.yPercent,
+          y: finalY.y + (animate ? (liveRect ? liveRect.top - target.top : -6) : 0),
+          yPercent: finalY.yPercent,
           width: target.width,
-          height:
-            placement === "right-sheet" || fixedHeight ? target.height : "auto",
+          height: hasFixedHeight ? target.height : "auto",
           maxHeight: `${target.maxHeight}px`,
           borderRadius: resolvedRadius,
           scale: 1,
           force3D: true,
         })
-        gsap.set(shell, {
-          maxHeight: `${target.maxHeight}px`,
-          overflowX: "clip",
-          overflowY: placement === "right-sheet" ? "clip" : "auto",
-        })
         gsap.set(content, { opacity: 1, scale: 1, y: 0, width: "100%" })
-        if (staggerItems.length > 0) {
-          gsap.set(staggerItems, { opacity: 1, y: 0 })
+        if (!animate && staggerItems.length > 0) {
+          gsap.set(staggerItems, { clearProps: "opacity,transform" })
         }
         if (fadeItems.length > 0) {
           gsap.set(fadeItems, { clearProps: "opacity" })
@@ -873,7 +1099,8 @@ export function MorphSurface({
         if (animate) {
           const tl = gsap.timeline({ defaults: { duration: 0.17, ease: "power3.out" } })
           tlRef.current = tl
-          tl.to(frame, { y: target.top }, 0)
+          enterContent(tl, staggerItems, -10, wasInterrupted, true)
+          tl.to(frame, { y: finalY.y }, 0)
             .to(layers, { opacity: 1 }, 0)
             .to(glass, { "--morph-optics": 1 }, 0)
           if (backdropEl) tl.to(backdropEl, { opacity: 1 }, 0)
@@ -881,45 +1108,30 @@ export function MorphSurface({
         return
       }
 
+      let contentResize: ResizeObserver | undefined
+      let lights: HTMLElement[] = []
+      const stopOpening = () => {
+        retargetPopover.current = null
+        contentResize?.disconnect()
+        for (const light of lights) light.remove()
+      }
       const tl = gsap.timeline({
+        onInterrupt: stopOpening,
         onComplete: () => {
-          if (placement === "right-sheet" || fixedHeight) {
-            gsap.set(frame, {
-              x: Math.round(target.left),
-              ...finalY,
-              height: target.height,
-              scale: 1,
-              force3D: true,
-            })
-            gsap.set(shell, {
-              overflowX: "clip",
-              overflowY: placement === "right-sheet" ? "clip" : "auto",
-            })
-          } else {
-            gsap.set(frame, {
-              x: Math.round(target.left),
-              ...finalY,
-              height: "auto",
-              maxHeight: `${target.maxHeight}px`,
-              scale: 1,
-              force3D: true,
-            })
-            gsap.set(shell, {
-              maxHeight: `${target.maxHeight}px`,
-              overflowX: "clip",
-              overflowY: "auto",
-            })
-          }
+          stopOpening()
+          settleFrame(frame, target, hasFixedHeight)
           gsap.set(content, { width: "100%" })
           floatingBadgeHostRef.current?.replaceChildren()
           triggerFace.replaceChildren()
+          if (isPopover) setPopoverPhase("ready")
         },
       })
       tlRef.current = tl
 
       const materialIn = { duration: 0.26, ease: EASE_AURORA_EXPO }
-      if (wasInterrupted && triggerFace.firstChild) {
-        tl.to(triggerFace, { opacity: 0, ...materialIn }, 0)
+      if (wasInterrupted) {
+        // The fallback return fades the shell even when the trigger disappeared.
+        if (triggerFace.firstChild) tl.to(triggerFace, { opacity: 0, ...materialIn }, 0)
         tl.to(shell, { opacity: 1, duration: 0.13 }, 0)
       }
 
@@ -946,6 +1158,7 @@ export function MorphSurface({
               Math.min(startRect.width, startRect.height) / 2
             )
         const dy = target.top - startRect.top
+        const above = target.bottom !== undefined
         // Ride the exact travel direction: downward open (and right-sheet) -> unfurl downward (-14 -> 0), upward open -> unfurl upward (+14 -> 0)
         const flowOffsetY =
           placement === "right-sheet" || dy >= 0 ? -14 : 14
@@ -974,19 +1187,25 @@ export function MorphSurface({
             "--morph-anchor-tint": sourceCss.backgroundColor,
             "--morph-anchor-mix": "100%",
           })
+          if (isPopover) {
+            lights = copyAnchorLights(anchor, material)
+            if (lights.length) {
+              tl.to(lights, { opacity: 0, duration: 0.14, ease: "power2.out" }, 0)
+            }
+          }
         }
         gsap.set(frame, {
           x: startRect.left,
-          y: startRect.top,
-          yPercent: 0,
+          y: above ? startRect.top + startRect.height : startRect.top,
+          yPercent: above ? -100 : 0,
           width: startRect.width,
           height: startRect.height,
           maxHeight: "none",
           borderRadius: startRadius,
           scale: 1,
+          autoRound: false,
           force3D: true,
         })
-        gsap.set(shell, { maxHeight: "none", overflow: "clip" })
         if (collapsedEl) {
           if (useInterruptedRect) {
             tl.to(
@@ -995,7 +1214,7 @@ export function MorphSurface({
               0
             )
           } else {
-            applyCollapsedGeometry(collapsedEl, anchor, startRect, placement)
+            applyCollapsedGeometry(collapsedEl, anchor, startRect, placement, above)
             gsap.set(collapsedEl, {
               opacity: 1,
               scale: 1,
@@ -1007,9 +1226,9 @@ export function MorphSurface({
               {
                 opacity: 0,
                 scale: 0.93,
-                y: dy >= 0 ? -4 : 4,
-                duration: 0.13,
-                ease: "power2.out",
+                y: above || dy >= 0 ? -4 : 4,
+                duration: isPopover ? 0.105 : 0.13,
+                ease: isPopover ? "sine.inOut" : "power2.out",
                 force3D: true,
               },
               0
@@ -1060,13 +1279,11 @@ export function MorphSurface({
         if (!useInterruptedRect) {
           gsap.set(content, {
             opacity: staggerItems.length > 0 ? 1 : 0,
-            scale: isPopover ? 0.88 : 0.91,
-            y: placement === "right-sheet" || dy >= 0 ? -10 : 10,
+            scale: isPopover ? Math.min(1, startRect.width / target.width) : 0.91,
+            y: isPopover ? 0 : placement === "right-sheet" || dy >= 0 ? -10 : 10,
           })
-          if (staggerItems.length > 0) {
-            gsap.set(staggerItems, { opacity: 0, y: flowOffsetY })
-          }
         }
+        enterContent(tl, staggerItems, flowOffsetY, useInterruptedRect)
 
         tl.to(glass, { "--morph-optics": 1, duration: 0.1, ease: EASE_AURORA_EXPO }, 0)
         if (backdropEl) {
@@ -1094,86 +1311,86 @@ export function MorphSurface({
           0
         )
 
-        tl.to(
-          frame,
-          {
+        // Both surfaces follow the same spring. Retarget a moving popover
+        // without restarting its flight or measuring the frame on every tick.
+        const start = {
+          left: startRect.left,
+          top: startRect.top,
+          width: startRect.width,
+          height: startRect.height,
+        }
+        const growth = {
+          duration: openSizeDuration,
+          ease: isPopover ? EASE_POPOVER_GROW : EASE_AURORA_EXPO,
+        }
+        let path = openingPath(start, target, placement)
+        const flight = { size: 0, progress: 0 }
+        const setFrame = gsap.quickSetter(frame, "css")
+        const draw = () => {
+          const { size, progress } = flight
+          const base = EASE_AURORA_EXPO(Math.min(1, progress / 0.65))
+          const bounce = (EASE_FLUID_OPEN(progress) - base) / 0.15
+          const travel = base + path.overshoot * bounce
+          setFrame({
+            x: start.left + path.growthX * size + path.dx * travel,
+            y: path.startY + path.dy * travel,
+            yPercent: target.bottom === undefined ? 0 : -100,
+            scale: placement === "right-sheet" ? 1 : 1 + openScaleDelta * bounce,
+            ...(isPopover && {
+              width: start.width + (target.width - start.width) * size,
+              borderRadius: startRadius + (resolvedRadius - startRadius) * size,
+            }),
+            autoRound: false,
+          })
+          if (isPopover) {
+            frame.style.height = size === 1 && !fixedHeight
+              ? "auto"
+              : `${start.height + (target.height - start.height) * size}px`
+          }
+        }
+        if (isPopover) {
+          const dock = useInterruptedRect ? anchor.getBoundingClientRect() : startRect
+          tl.to(flight, {
+            size: 1,
+            ...growth,
+            onComplete: () => contentResize?.disconnect(),
+          }, 0)
+          retargetPopover.current = (next, rect) => {
+            start.left = startRect.left + rect.left - dock.left
+            start.top = startRect.top + rect.top - dock.top
+            if (next.contentWidth !== target.contentWidth) {
+              content.style.width = `${next.contentWidth}px`
+            }
+            target = next
+            path = openingPath(start, target, placement)
+            draw()
+          }
+          if (!fixedHeight) {
+            contentResize = new ResizeObserver(([entry]) => {
+              const natural = entry.borderBoxSize?.[0]?.blockSize ?? content.offsetHeight
+              const height = Math.min(target.maxHeight, natural + 2)
+              if (!natural || height === target.height) return
+              target.height = height
+              if (target.bottom !== undefined) target.top = target.bottom - height
+              path = openingPath(start, target, placement)
+              draw()
+            })
+            contentResize.observe(content, { box: "border-box" })
+          }
+        } else {
+          tl.to(frame, {
             width: target.width,
             height: target.height,
             borderRadius: resolvedRadius,
-            duration: isPopover ? 0.42 : 0.4,
-            ease: EASE_AURORA_EXPO,
-          },
-          0
-        )
-
-        if (isPopover) {
-          tl.to(
-            frame,
-            {
-              x: target.left,
-              duration: 0.42,
-              ease: EASE_AURORA_EXPO,
-              force3D: true,
-            },
-            0
-          ).to(
-            frame,
-            {
-              y: target.top,
-              duration: 0.56,
-              ease: EASE_FLUID_OPEN,
-              force3D: true,
-            },
-            0
-          )
-        } else {
-          const dx = target.left - startRect.left
-          const dist = Math.hypot(dx, dy)
-          const rawOvershootPx =
-            placement === "right-sheet"
-              ? 13
-              : Math.min(18, Math.max(11, dist * 0.045))
-          const ux = dist > 1 ? dx / dist : 0
-          const uy = dist > 1 ? dy / dist : 1
-          const vw = window.innerWidth
-          const vh = window.innerHeight
-          const maxSafeX =
-            ux < -0.01
-              ? Math.max(6, target.left - 6)
-              : ux > 0.01
-                ? Math.max(6, vw - target.left - target.width - 6)
-                : rawOvershootPx
-          const maxSafeY =
-            uy < -0.01
-              ? Math.max(6, target.top - 6)
-              : uy > 0.01
-                ? Math.max(6, vh - target.top - target.height - 6)
-                : rawOvershootPx
-          const overshootPx = Math.min(
-            rawOvershootPx,
-            Math.abs(ux) > 0.01 ? maxSafeX / Math.abs(ux) : rawOvershootPx,
-            Math.abs(uy) > 0.01 ? maxSafeY / Math.abs(uy) : rawOvershootPx
-          )
-          const base = (progress: number) =>
-            EASE_AURORA_EXPO(Math.min(1, progress / 0.65))
-          const bounce = (progress: number) =>
-            (EASE_FLUID_OPEN(progress) - base(progress)) / 0.15
-          const overshoot = dist > 1 ? overshootPx / dist : 0
-          tl.to(
-            frame,
-            {
-              x: target.left,
-              y: target.top,
-              duration: 0.56,
-              ease: (progress: number) => base(progress) + overshoot * bounce(progress),
-              force3D: true,
-            },
-            0
-          )
-          if (placement !== "right-sheet") {
-            tl.to(frame, { scale: 1.018, duration: 0.56, ease: bounce, force3D: true }, 0)
-          }
+            ...growth,
+          }, 0)
         }
+        tl.to(flight, {
+          progress: 1,
+          duration: openSpringDuration,
+          ease: "none",
+          onUpdate: draw,
+        }, 0)
 
         if (fadeItems.length > 0) {
           // Each decorative layer has its own resting opacity in CSS.
@@ -1193,29 +1410,19 @@ export function MorphSurface({
           )
         }
 
+        const contentGrowth = isPopover
+          ? growth
+          : { duration: staggerItems.length ? 0.46 : 0.42, ease: EASE_AURORA_EXPO }
+        tl.to(
+          content,
+          { scale: 1, y: 0, ...contentGrowth, force3D: true },
+          useInterruptedRect || isPopover ? 0 : 0.015
+        )
         if (staggerItems.length > 0) {
           tl.to(
             content,
-            {
-              opacity: 1,
-              scale: 1,
-              y: 0,
-              duration: 0.46,
-              ease: EASE_AURORA_EXPO,
-              force3D: true,
-            },
+            { opacity: 1, duration: 0.46, ease: EASE_AURORA_EXPO },
             useInterruptedRect ? 0 : 0.015
-          ).to(
-            staggerItems,
-            {
-              opacity: 1,
-              y: 0,
-              duration: 0.46,
-              stagger: 0.026,
-              ease: "back.out(1.45)",
-              force3D: true,
-            },
-            useInterruptedRect ? 0 : 0.025
           )
         } else {
           tl.to(
@@ -1226,39 +1433,30 @@ export function MorphSurface({
               ease: "power2.out",
             },
             0.025
-          ).to(
-            content,
-            {
-              scale: 1,
-              y: 0,
-              duration: 0.42,
-              ease: EASE_AURORA_EXPO,
-              force3D: true,
-            },
-            0.015
           )
         }
       } else {
         floatingBadgeHostRef.current?.replaceChildren()
-        if (backdropEl) gsap.set(backdropEl, { opacity: 0 })
-        if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 0 })
-        gsap.set(material, { opacity: 0 })
-        gsap.set(glass, { "--morph-optics": 0 })
+        enterContent(tl, staggerItems, 14, wasInterrupted)
+        if (!wasInterrupted) {
+          if (backdropEl) gsap.set(backdropEl, { opacity: 0 })
+          if (shadowExpanded) gsap.set(shadowExpanded, { opacity: 0 })
+          gsap.set(material, { opacity: 0 })
+          gsap.set(glass, { "--morph-optics": 0 })
+        }
         gsap.set(frame, {
           x: Math.round(target.left),
           y: Math.round(target.top),
+          yPercent: 0,
           width: target.width,
           height: target.height,
           maxHeight: "none",
           borderRadius: resolvedRadius,
-          scale: 0.94,
+          ...(!wasInterrupted && { scale: 0.94 }),
           force3D: true,
         })
-        gsap.set(shell, { overflow: "clip" })
         gsap.set(content, {
-          opacity: 0,
-          scale: 0.96,
-          y: 10,
+          ...(!wasInterrupted && { opacity: 0, scale: 0.96, y: 10 }),
           width: target.contentWidth,
         })
 
@@ -1292,6 +1490,26 @@ export function MorphSurface({
           0.04
         )
       }
+
+      // Search results can change before the panel lands. Retarget only the
+      // height on this surface's timeline; keep the original travel and tint.
+      if (placement === "top-center" && !fixedHeight) {
+        let height = target.height
+        contentResize = new ResizeObserver(([entry]) => {
+          const natural = entry.borderBoxSize?.[0]?.blockSize ?? content.offsetHeight
+          const next = Math.min(target.maxHeight, Math.round(natural) + 2)
+          if (next === height || !natural) return
+          height = next
+          for (const tween of tl.getTweensOf(frame)) tween.kill(frame, "height")
+          tl.to(frame, {
+            height,
+            autoRound: false,
+            duration: 0.24,
+            ease: "power1.inOut",
+          }, tl.time())
+        })
+        contentResize.observe(content, { box: "border-box" })
+      }
     } else {
       isClosingRef.current = true
       if (transition === "reveal" && !reduceMotion) {
@@ -1320,21 +1538,21 @@ export function MorphSurface({
       }
 
       const currentRect = frame.getBoundingClientRect()
-      const currentContentWidth = content.getBoundingClientRect().width
-      const staggerItems = Array.from(
-        content.querySelectorAll<HTMLElement>("[data-morph-stagger]")
-      )
+      const above = isPopover && !retargeted && gsap.getProperty(frame, "yPercent") === -100
+      const currentContentWidth = content.offsetWidth
+      const staggerItems = contentSteps(content, stepTargets.current)
+      stepTargets.current = staggerItems
       gsap.set(frame, {
         x: currentRect.left,
-        y: currentRect.top,
-        yPercent: 0,
+        y: above ? currentRect.bottom : currentRect.top,
+        yPercent: above ? -100 : 0,
         width: currentRect.width,
         height: currentRect.height,
         maxHeight: "none",
         scale: 1,
+        autoRound: false,
         force3D: true,
       })
-      gsap.set(shell, { maxHeight: "none", overflow: "clip" })
       gsap.set(content, {
         width:
           currentContentWidth > 1
@@ -1396,7 +1614,7 @@ export function MorphSurface({
               opacity: 0,
               y: tuckOffsetY,
               duration: 0.13,
-              stagger: { each: 0.012, from: "end" },
+              stagger: stepDelay(staggerItems, true),
               ease: "power2.in",
               force3D: true,
             },
@@ -1405,7 +1623,7 @@ export function MorphSurface({
             content,
             {
               opacity: 0,
-              scale: isPopover ? 0.88 : 0.91,
+              ...(!isPopover && { scale: 0.91 }),
               y: dy <= 0 ? -6 : 6,
               transformOrigin: contentTransformOrigin,
               duration: 0.17,
@@ -1419,7 +1637,7 @@ export function MorphSurface({
             content,
             {
               opacity: 0,
-              scale: isPopover ? 0.88 : 0.91,
+              ...(!isPopover && { scale: 0.91 }),
               y: tuckOffsetY,
               transformOrigin: contentTransformOrigin,
               duration: 0.15,
@@ -1474,7 +1692,7 @@ export function MorphSurface({
           } else {
             // Position relative to the moving frame, using the same alignment
             // as the collapsed face without expanding to the outgoing panel.
-            applyCollapsedGeometry(moving, anchor, endRect, placement)
+            applyCollapsedGeometry(moving, anchor, endRect, placement, above)
             if (control !== anchor) {
               const outer = anchor.getBoundingClientRect()
               moving.style.width = `${rect.width}px`
@@ -1509,70 +1727,7 @@ export function MorphSurface({
           )
         }
 
-        if (isPopover && !retargeted) {
-          if (!hasCustomCollapsed && cloneHostRef.current) {
-            cloneHostRef.current.replaceChildren(createAnchorSnapshot(anchor))
-          }
-          const badgeHost = floatingBadgeHostRef.current
-          const floatingBadges = badgeHost
-            ? mountFloatingBadges(anchor, badgeHost, endRect)
-            : []
-          tl.to(
-            frame,
-            {
-              x: endRect.left,
-              width: endRect.width,
-              height: endRect.height,
-              borderRadius: endRadius,
-              duration: 0.38,
-              ease: EASE_ISLAND_SUCTION,
-              force3D: true,
-            },
-            0.02
-          ).to(
-            frame,
-            {
-              y: endRect.top,
-              duration: 0.52,
-              ease: EASE_DOCK_LATCH,
-              force3D: true,
-            },
-            0.02
-          )
-
-          if (collapsedEl) {
-            applyCollapsedGeometry(collapsedEl, anchor, endRect, placement)
-            tl.fromTo(
-              collapsedEl,
-              { opacity: 0, scale: 0.93, y: 6 },
-              {
-                opacity: 1,
-                scale: 1,
-                y: 0,
-                duration: 0.34,
-                ease: "back.out(1.55)",
-                force3D: true,
-              },
-              0.12
-            )
-          }
-
-          if (floatingBadges.length > 0) {
-            tl.fromTo(
-              floatingBadges,
-              { opacity: 0, scale: 0.35, y: 4 },
-              {
-                opacity: 1,
-                scale: 1,
-                y: 0,
-                duration: 0.3,
-                ease: "back.out(2.0)",
-                force3D: true,
-              },
-              0.24
-            )
-          }
-        } else if (retargeted) {
+        if (retargeted) {
           floatingBadgeHostRef.current?.replaceChildren()
           if (cloneHostRef.current) {
             cloneHostRef.current.replaceChildren()
@@ -1616,21 +1771,28 @@ export function MorphSurface({
           const floatingBadges = badgeHost
             ? mountFloatingBadges(anchor, badgeHost, endRect)
             : []
-          const dx = endRect.left - currentRect.left
-          const dist = Math.hypot(dx, dy)
+          const path = surfacePath(currentRect, endRect, placement, above)
+          const { dx, dy, dist } = path
           const overshootPx = Math.min(11, Math.max(8, dist * 0.03))
           const ux = dist > 1 ? dx / dist : 0
-          const uy = dist > 1 ? dy / dist : -1
-          const flight = { p: 0 }
-
+          const uy = dist > 1 ? dy / dist : 0
+          const flight = { p: 0, offsetX: 0 }
+          const shrink = { duration: 0.36, ease: EASE_ISLAND_SUCTION }
+          if (isPopover) {
+            const scale = Math.min(1, endRect.width / (currentContentWidth + 2))
+            tl.to(content, { scale, ...shrink, force3D: true }, 0.02)
+          }
+          if (path.growthX) {
+            tl.to(flight, { offsetX: path.growthX, ...shrink }, 0.02)
+          }
           tl.to(
             frame,
             {
               width: endRect.width,
               height: endRect.height,
               borderRadius: endRadius,
-              duration: 0.36,
-              ease: EASE_ISLAND_SUCTION,
+              autoRound: false,
+              ...shrink,
             },
             0.02
           ).to(
@@ -1643,8 +1805,8 @@ export function MorphSurface({
                 const base = EASE_ISLAND_SUCTION(Math.min(1, flight.p / 0.72))
                 const bounce = (EASE_DOCK_LATCH(flight.p) - base) / 0.15
                 gsap.set(frame, {
-                  x: currentRect.left + dx * base + ux * overshootPx * bounce,
-                  y: currentRect.top + dy * base + uy * overshootPx * bounce,
+                  x: currentRect.left + flight.offsetX + dx * base + ux * overshootPx * bounce,
+                  y: path.startY + dy * base + uy * overshootPx * bounce,
                   force3D: true,
                 })
               },
@@ -1653,10 +1815,11 @@ export function MorphSurface({
           )
 
           if (collapsedEl) {
-            applyCollapsedGeometry(collapsedEl, anchor, endRect, placement)
-            tl.fromTo(
+            applyCollapsedGeometry(collapsedEl, anchor, endRect, placement, above)
+            const stillVisible = Number(gsap.getProperty(collapsedEl, "opacity")) > 0
+            if (!stillVisible) gsap.set(collapsedEl, { scale: 0.93, x: -ux * 6, y: -uy * 6 })
+            tl.to(
               collapsedEl,
-              { opacity: 0, scale: 0.93, x: -ux * 6, y: -uy * 6 },
               {
                 opacity: 1,
                 scale: 1,
@@ -1666,7 +1829,7 @@ export function MorphSurface({
                 ease: "back.out(1.55)",
                 force3D: true,
               },
-              0.12
+              stillVisible ? 0 : 0.12
             )
           }
 
@@ -1728,6 +1891,7 @@ export function MorphSurface({
     computeTargetRect,
     placement,
     fixedHeight,
+    hasFixedHeight,
     isPopover,
     hasCustomCollapsed,
     isTransparentAnchor,
@@ -1785,8 +1949,8 @@ export function MorphSurface({
         // that tab and let the form's exit finish normally.
         destination.click()
         press.finish?.()
-      } else {
-        onOpenChange(true)
+      } else if (onOpenChange(true) === false) {
+        press.finish?.()
       }
     },
     onLostPointerCapture: cancelReturnPress,
@@ -1798,7 +1962,7 @@ export function MorphSurface({
       ? themeMode === "dark"
       : document.documentElement.classList.contains("dark")
 
-  return createPortal(
+  const surface = (
     <div
       ref={rootRef}
       data-slot="morph-surface-root"
@@ -1818,7 +1982,8 @@ export function MorphSurface({
       />
       {hasBackdrop && (
         <div
-          ref={!toolbar || backdrop !== "dim" ? backdropRef : undefined}
+          // Toolbar panels share one dimmer so switching does not double the tint.
+          ref={toolbar ? undefined : backdropRef}
           data-slot="morph-surface-backdrop"
           onPointerDown={(e) => {
             if (e.target === e.currentTarget && isTopMorph(frameRef.current)) {
@@ -1826,11 +1991,7 @@ export function MorphSurface({
               onOpenChange(false)
             }
           }}
-          className={cn(
-            "fixed inset-0",
-            !toolbar && "bg-black/38 dark:bg-black/58",
-            backdrop !== "dim" && "glass-scrim"
-          )}
+          className={cn("fixed inset-0", !toolbar && "bg-(--scrim)")}
         />
       )}
       <div
@@ -1838,6 +1999,7 @@ export function MorphSurface({
         role="dialog"
         tabIndex={open ? -1 : undefined}
         data-state={open ? "open" : "closed"}
+        data-morph-opening={popoverPhase === "opening" ? "" : undefined}
         aria-modal={(hasBackdrop && !toolbar) || undefined}
         aria-label={ariaLabel}
         data-slot="morph-surface-shell"
@@ -1884,17 +2046,26 @@ export function MorphSurface({
           ref={shellRef}
           inert={!open}
           className={cn(
-            "no-scrollbar relative size-full overflow-clip overscroll-contain rounded-[inherit] border border-transparent text-popover-foreground",
+            "relative size-full overflow-clip rounded-[inherit] border border-transparent text-popover-foreground",
+            placement === "anchor-end" && "flex items-start justify-end",
             shellClassName
           )}
         >
           <div
             ref={contentRef}
-            className={cn("relative w-full", contentClassName)}
+            data-slot="morph-surface-content"
+            className={cn(
+              "relative w-full max-h-(--morph-content-limit)",
+              placement === "anchor-end" && "shrink-0",
+              contentClassName
+            )}
           >
-            <TooltipScope visible={open}>{children}</TooltipScope>
+            <TooltipScope visible={open && popoverPhase !== "opening"}>
+              {children}
+            </TooltipScope>
             {resolvedShowClose && (
               <GlassCloseButton
+                data-morph-stagger="header"
                 onClick={() => onOpenChange(false)}
                 aria-label="关闭弹窗"
                 className="absolute top-4 right-4 z-20"
@@ -1935,7 +2106,8 @@ export function MorphSurface({
           className="pointer-events-auto absolute z-40 cursor-pointer touch-manipulation"
         />
       </div>
-    </div>,
-    portalHost ?? document.body
+    </div>
   )
+
+  return createPortal(surface, portalHost ?? document.body)
 }

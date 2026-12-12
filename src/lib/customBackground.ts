@@ -194,31 +194,6 @@ export function loadCustomBackgroundImage(): string | null {
   }
 }
 
-export function saveCustomBackgroundImage(
-  dataUrl: string | null
-): { ok: true } | { ok: false; error: string } {
-  if (typeof window === "undefined") return { ok: true }
-  try {
-    if (!dataUrl) {
-      window.localStorage.removeItem(CUSTOM_BG_STORAGE_KEY)
-      return { ok: true }
-    }
-    if (dataUrl.length > MAX_CUSTOM_BG_DATA_URL_BYTES) {
-      return {
-        ok: false,
-        error: `图片编码后超出本地存储上限（${formatBytes(MAX_CUSTOM_BG_DATA_URL_BYTES)}），请换用更小的图片`,
-      }
-    }
-    window.localStorage.setItem(CUSTOM_BG_STORAGE_KEY, dataUrl)
-    return { ok: true }
-  } catch {
-    return {
-      ok: false,
-      error: "浏览器本地存储空间不足，请尝试上传体积更小的图片",
-    }
-  }
-}
-
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -235,6 +210,21 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error("无法解析该图片格式"))
     img.src = src
   })
+}
+
+export async function readBackgroundImage(dataUrl: string) {
+  if (
+    dataUrl.length > MAX_CUSTOM_BG_DATA_URL_BYTES ||
+    !/^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/]+={0,2}$/i.test(dataUrl)
+  ) {
+    throw new Error("壁纸格式或大小不正确")
+  }
+  const image = await loadImageElement(dataUrl)
+  return {
+    naturalWidth: image.naturalWidth,
+    naturalHeight: image.naturalHeight,
+    sizeBytes: dataUrl.length,
+  }
 }
 
 export interface ProcessedCustomBackground {

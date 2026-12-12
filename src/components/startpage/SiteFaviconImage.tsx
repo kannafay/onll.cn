@@ -137,7 +137,7 @@ export function SiteFaviconImage({
         <span
           aria-hidden="true"
           className={cn(
-            "relative flex size-full items-center justify-center overflow-hidden rounded-[8px] border border-foreground/[0.08] bg-foreground/[0.06] font-semibold select-none transition-[opacity,transform,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+            "relative flex size-full items-center justify-center overflow-hidden rounded-[8px] border border-foreground/[0.08] bg-foreground/[0.06] font-semibold select-none motion-safe:transition-[opacity,scale,color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
             isLoaded
               ? "pointer-events-none scale-[0.86] opacity-0"
               : isFailed
@@ -181,7 +181,7 @@ export function SiteFaviconImage({
           className={cn(
             "m-auto rounded-[8px] object-contain",
             !isLocalAsset &&
-              "absolute inset-0 transition-[opacity,transform,filter] duration-380 ease-[cubic-bezier(0.22,1,0.36,1)]",
+              "absolute inset-0 motion-safe:transition-[opacity,scale,filter] duration-380 ease-[cubic-bezier(0.22,1,0.36,1)]",
             invertInDark && "dark:invert dark:brightness-110",
             imgClassName,
             isLoaded

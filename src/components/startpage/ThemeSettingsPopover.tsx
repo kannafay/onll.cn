@@ -19,6 +19,7 @@ import {
   SunDimIcon,
   SunIcon,
   SunMediumIcon,
+  Undo2Icon,
   UploadIcon,
   ZapIcon,
 } from "lucide-react"
@@ -29,7 +30,7 @@ import { ThemeSelectionRing, ThemeSelectionCheck } from "./ThemeSelectionRing"
 import { PILL_SPRING } from "./theme-control-motion"
 import { ThemeControlSpotlight, ToolbarSpotlight } from "@/components/startpage/ThemeControlSpotlight"
 import { BackgroundStylePicker } from "@/components/startpage/BackgroundStylePicker"
-import { MorphSurface } from "@/components/ui/morph-surface"
+import { MorphBody, MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import {
   BACKGROUND_COLOR_PRESETS,
@@ -217,8 +218,11 @@ interface ThemeSettingsPopoverProps {
   onUploadCustomBg: (file: File) => void
   onRemoveCustomBg: () => void
   onExport: () => void
-  onImport: (file: File) => void
+  onImport: (file: File, anchor: HTMLElement | null) => void
+  onRestorePrevious?: (anchor: HTMLElement) => void
   onRequestReset: (anchorEl?: HTMLElement | null) => void
+  error: string | null
+  onClearError: () => void
 }
 
 export function ThemeSettingsPopover({
@@ -231,7 +235,10 @@ export function ThemeSettingsPopover({
   onRemoveCustomBg,
   onExport,
   onImport,
+  onRestorePrevious,
   onRequestReset,
+  error,
+  onClearError,
 }: ThemeSettingsPopoverProps) {
   const [open, setOpen] = useState(false)
   const reduceMotion = useSyncExternalStore(
@@ -240,6 +247,12 @@ export function ThemeSettingsPopover({
   )
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const importRef = useRef<HTMLButtonElement>(null)
+  const errorRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: "center" })
+  }, [error])
 
   const backgroundType = getActiveBackgroundType(theme)
   const activePreset = getActiveBackgroundPreset(theme)
@@ -288,6 +301,7 @@ export function ThemeSettingsPopover({
       <MorphSurface
         open={open}
         onOpenChange={setOpen}
+        onClosed={onClearError}
         anchorEl={anchorEl}
         placement="anchor-end"
         offsetY={EXPANDED_OFFSET_Y}
@@ -299,12 +313,12 @@ export function ThemeSettingsPopover({
         collapsedContent={<PaletteIcon className="size-4 text-foreground/85" />}
         collapsedClassName="justify-center"
         ariaLabel="背景与主题"
-        contentClassName="flex flex-col gap-3.5 p-4"
+        contentClassName="flex flex-col gap-3.5 py-4"
       >
         <span
           aria-hidden="true"
           data-morph-fade
-          className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-24 opacity-24 transition-opacity duration-500"
+          className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-24 opacity-24"
           style={{
             background: `radial-gradient(ellipse 84% 100% at 72% 0%, ${spotlightColor}28 0%, transparent 74%)`,
           }}
@@ -313,7 +327,7 @@ export function ThemeSettingsPopover({
         <LayoutGroup id="theme-settings">
           <div
             data-morph-stagger
-            className="flex items-center justify-between gap-2"
+            className="mx-4 flex shrink-0 items-center justify-between gap-2"
           >
             <div className="flex items-center gap-2 text-sm font-medium text-foreground">
               <PaletteIcon className="size-3.5 text-muted-foreground" />
@@ -421,243 +435,191 @@ export function ThemeSettingsPopover({
             </div>
           </div>
 
-          <BackgroundStylePicker
-            reduced={reduceMotion}
-            backgroundType={backgroundType}
-            activePreset={activePreset}
-            themeMode={theme.mode}
-            customBgImage={customBgImage}
-            customBgSettings={customBgSettings}
-            onSelectStyle={(nextStyle) =>
-              onChangeTheme((prev) => ({
-                ...prev,
-                backgroundType: nextStyle,
-              }))
-            }
-          />
+          <MorphBody className="gap-3.5 px-4">
+            <BackgroundStylePicker
+              reduced={reduceMotion}
+              backgroundType={backgroundType}
+              activePreset={activePreset}
+              themeMode={theme.mode}
+              customBgImage={customBgImage}
+              customBgSettings={customBgSettings}
+              onSelectStyle={(nextStyle) =>
+                onChangeTheme((prev) => ({
+                  ...prev,
+                  backgroundType: nextStyle,
+                }))
+              }
+            />
 
-          <div className="flex flex-col gap-2">
-            <div data-morph-stagger className="flex items-center">
-              <span className="text-xs font-medium text-muted-foreground">
-                色彩方案
-              </span>
+            <div className="flex flex-col gap-2">
+              <div data-morph-stagger className="flex items-center">
+                <span className="text-xs font-medium text-muted-foreground">
+                  色彩方案
+                </span>
+              </div>
+
+              <div data-morph-stagger className="grid grid-cols-3 gap-1.5">
+                {BACKGROUND_COLOR_PRESETS.map((preset) => {
+                  const selected = preset.id === activePreset.id
+                  return (
+                    <div key={preset.id} className="relative min-w-0">
+                      {selected && (
+                        <ThemeSelectionRing
+                          kind="color"
+                          layoutId="settings-color-preset-ring"
+                          color={preset.spotlight}
+                          dark={isDark}
+                          reduced={reduceMotion}
+                        />
+                      )}
+                      <SpotlightCard
+                        theme={theme.mode}
+                        spotlightColor={preset.spotlight}
+                        intensity={isDark ? 0.12 : 0.3}
+                        borderGlow={isDark ? 0.42 : 0.52}
+                        spotlightSize={150}
+                        softness={0.85}
+                        proximity={40}
+                        className="rounded-lg p-0 transition-colors duration-250"
+                        style={
+                          {
+                            "--spotlight-card-surface": selected
+                              ? isDark
+                                ? `color-mix(in srgb, ${preset.spotlight} 15%, rgba(255, 255, 255, 0.04))`
+                                : `color-mix(in srgb, ${preset.spotlight} 11%, rgba(255, 255, 255, 0.9))`
+                              : isDark
+                                ? "rgba(255, 255, 255, 0.035)"
+                                : "rgba(255, 255, 255, 0.55)",
+                            "--spotlight-card-border": selected
+                              ? "transparent"
+                              : "var(--glass-card-border)",
+                            "--spotlight-card-shadow": "none",
+                          } as React.CSSProperties
+                        }
+                      >
+                        <motion.button
+                          type="button"
+                          aria-pressed={selected}
+                          whileTap={{ scale: 0.96 }}
+                          transition={PILL_SPRING}
+                          onClick={() =>
+                            onChangeTheme((prev) =>
+                              patchBackgroundPreset(prev, preset.id)
+                            )
+                          }
+                          className={cn(
+                            "relative z-10 flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors duration-200",
+                            selected
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          <motion.span
+                            animate={{ scale: selected ? 1.06 : 1 }}
+                            transition={PILL_SPRING}
+                            className="flex size-4 shrink-0 items-center justify-center rounded-full shadow-xs"
+                            style={{ background: preset.swatch }}
+                          >
+                            <ThemeSelectionCheck
+                              selected={selected}
+                              reduced={reduceMotion}
+                              className="flex size-3 items-center justify-center rounded-full bg-slate-950/60"
+                            >
+                              <CheckIcon className="size-2.5 stroke-[2.8] text-white" />
+                            </ThemeSelectionCheck>
+                          </motion.span>
+                          <span className="truncate">{preset.name}</span>
+                        </motion.button>
+                      </SpotlightCard>
+                    </div>
+                  )
+                })}
+              </div>
             </div>
 
-            <div data-morph-stagger className="grid grid-cols-3 gap-1.5">
-              {BACKGROUND_COLOR_PRESETS.map((preset) => {
-                const selected = preset.id === activePreset.id
-                return (
-                  <div key={preset.id} className="relative min-w-0">
-                    {selected && (
-                      <ThemeSelectionRing
-                        kind="color"
-                        layoutId="settings-color-preset-ring"
-                        color={preset.spotlight}
-                        dark={isDark}
-                        reduced={reduceMotion}
-                      />
-                    )}
-                    <SpotlightCard
-                      theme={theme.mode}
-                      spotlightColor={preset.spotlight}
-                      intensity={isDark ? 0.12 : 0.3}
-                      borderGlow={isDark ? 0.42 : 0.52}
-                      spotlightSize={150}
-                      softness={0.85}
-                      proximity={40}
-                      className="rounded-lg p-0 transition-colors duration-250"
-                      style={
-                        {
-                          "--spotlight-card-surface": selected
-                            ? isDark
-                              ? `color-mix(in srgb, ${preset.spotlight} 15%, rgba(255, 255, 255, 0.04))`
-                              : `color-mix(in srgb, ${preset.spotlight} 11%, rgba(255, 255, 255, 0.9))`
-                            : isDark
-                              ? "rgba(255, 255, 255, 0.035)"
-                              : "rgba(255, 255, 255, 0.55)",
-                          "--spotlight-card-border": selected
-                            ? "transparent"
-                            : "var(--glass-card-border)",
-                          "--spotlight-card-shadow": "none",
-                        } as React.CSSProperties
-                      }
+            <div data-morph-stagger>
+              <AnimatedSectionHeight
+                sectionKey={
+                  isCustomImage
+                    ? customBgImage
+                      ? "custom-filled"
+                      : "custom-empty"
+                    : "shader"
+                }
+              >
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {isCustomImage ? (
+                    <motion.div
+                      key="section-custom-image"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{
+                        opacity: 1,
+                        y: 0,
+                        transition: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                      }}
+                      exit={{
+                        opacity: 0,
+                        y: -4,
+                        pointerEvents: "none",
+                        transition: { duration: 0.12, ease: [0.4, 0, 1, 1] },
+                      }}
+                      className="flex w-full flex-col gap-2"
                     >
-                      <motion.button
-                        type="button"
-                        aria-pressed={selected}
-                        whileTap={{ scale: 0.96 }}
-                        transition={PILL_SPRING}
-                        onClick={() =>
-                          onChangeTheme((prev) =>
-                            patchBackgroundPreset(prev, preset.id)
-                          )
-                        }
+                      <span className="text-xs font-medium text-muted-foreground">
+                        自定义壁纸
+                      </span>
+                      <CustomBackgroundControls
+                        imageDataUrl={customBgImage}
+                        settings={customBgSettings}
+                        themeMode={theme.mode}
+                        accentColor={activePreset.spotlight}
+                        accentSwatch={activePreset.swatch}
+                        uploading={customBgUploading}
+                        onUploadFile={onUploadCustomBg}
+                        onRemoveImage={onRemoveCustomBg}
+                        onChangeSettings={handleUpdateCustomSettings}
+                      />
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key="section-shader-effects"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{
+                        opacity: 1,
+                        y: 0,
+                        transition: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                      }}
+                      exit={{
+                        opacity: 0,
+                        y: -4,
+                        pointerEvents: "none",
+                        transition: { duration: 0.12, ease: [0.4, 0, 1, 1] },
+                      }}
+                      className="flex w-full flex-col gap-2"
+                    >
+                      <span className="text-xs font-medium text-muted-foreground">
+                        光效与交互
+                      </span>
+                      <div
                         className={cn(
-                          "relative z-10 flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors duration-200",
-                          selected
-                            ? "font-medium text-foreground"
-                            : "text-muted-foreground hover:text-foreground"
+                          "flex flex-col gap-2.5 rounded-xl border p-2.5",
+                          isDark
+                            ? "border-white/[0.08] bg-white/[0.025]"
+                            : "border-slate-900/[0.08] bg-white/[0.48]"
                         )}
                       >
-                        <motion.span
-                          animate={{ scale: selected ? 1.06 : 1 }}
-                          transition={PILL_SPRING}
-                          className="flex size-4 shrink-0 items-center justify-center rounded-full shadow-xs"
-                          style={{ background: preset.swatch }}
-                        >
-                          <ThemeSelectionCheck
-                            selected={selected}
-                            reduced={reduceMotion}
-                            className="flex items-center justify-center"
+                        <div className="flex flex-col gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-1 text-[11px] font-medium text-muted-foreground">
+                            <SunMediumIcon className="size-3 opacity-70" />
+                            <span>背景亮度</span>
+                          </span>
+                          <ThemeControlSpotlight
+                            theme={theme.mode}
+                            color={spotlightColor}
+                            className="grid grid-cols-3 gap-0.5 rounded-full p-1"
                           >
-                            <CheckIcon className="size-2.5 stroke-[2.8] text-white" />
-                          </ThemeSelectionCheck>
-                        </motion.span>
-                        <span className="truncate">{preset.name}</span>
-                      </motion.button>
-                    </SpotlightCard>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-
-          <div data-morph-stagger>
-            <AnimatedSectionHeight
-              sectionKey={
-                isCustomImage
-                  ? customBgImage
-                    ? "custom-filled"
-                    : "custom-empty"
-                  : "shader"
-              }
-            >
-              <AnimatePresence mode="popLayout" initial={false}>
-                {isCustomImage ? (
-                  <motion.div
-                    key="section-custom-image"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{
-                      opacity: 1,
-                      y: 0,
-                      transition: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-                    }}
-                    exit={{
-                      opacity: 0,
-                      y: -4,
-                      pointerEvents: "none",
-                      transition: { duration: 0.12, ease: [0.4, 0, 1, 1] },
-                    }}
-                    className="flex w-full flex-col gap-2"
-                  >
-                    <span className="text-xs font-medium text-muted-foreground">
-                      自定义壁纸
-                    </span>
-                    <CustomBackgroundControls
-                      imageDataUrl={customBgImage}
-                      settings={customBgSettings}
-                      themeMode={theme.mode}
-                      accentColor={activePreset.spotlight}
-                      accentSwatch={activePreset.swatch}
-                      uploading={customBgUploading}
-                      onUploadFile={onUploadCustomBg}
-                      onRemoveImage={onRemoveCustomBg}
-                      onChangeSettings={handleUpdateCustomSettings}
-                    />
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key="section-shader-effects"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{
-                      opacity: 1,
-                      y: 0,
-                      transition: { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-                    }}
-                    exit={{
-                      opacity: 0,
-                      y: -4,
-                      pointerEvents: "none",
-                      transition: { duration: 0.12, ease: [0.4, 0, 1, 1] },
-                    }}
-                    className="flex w-full flex-col gap-2"
-                  >
-                    <span className="text-xs font-medium text-muted-foreground">
-                      光效与交互
-                    </span>
-                    <div
-                      className={cn(
-                        "flex flex-col gap-2.5 rounded-xl border p-2.5",
-                        isDark
-                          ? "border-white/[0.08] bg-white/[0.025]"
-                          : "border-slate-900/[0.08] bg-white/[0.48]"
-                      )}
-                    >
-                      <div className="flex flex-col gap-1.5">
-                        <span className="inline-flex items-center gap-1 px-1 text-[11px] font-medium text-muted-foreground/85">
-                          <SunMediumIcon className="size-3 opacity-70" />
-                          <span>背景亮度</span>
-                        </span>
-                        <ThemeControlSpotlight
-                          theme={theme.mode}
-                          color={spotlightColor}
-                          className="grid grid-cols-3 gap-0.5 rounded-full p-1"
-                        >
-                          {INTENSITY_OPTIONS.map(({ value, label, Icon }) => {
-                            const selected = currentIntensity === value
-                            return (
-                              <motion.button
-                                key={value}
-                                type="button"
-                                role="tab"
-                                aria-selected={selected}
-                                whileTap={{ scale: 0.96 }}
-                                onClick={() =>
-                                  onChangeTheme((prev) => ({
-                                    ...prev,
-                                    auroraIntensity: value,
-                                  }))
-                                }
-                                className={cn(
-                                  "relative z-10 flex h-7 items-center justify-center gap-1 rounded-full px-2 text-xs font-medium transition-colors duration-200",
-                                  selected
-                                    ? "text-foreground"
-                                    : "text-muted-foreground hover:text-foreground"
-                                )}
-                              >
-                                {selected && (
-                                  <motion.span
-                                    layoutId="settings-intensity-pill"
-                                    transition={PILL_SPRING}
-                                    className="glass-active-pill absolute inset-0 -z-10 rounded-full"
-                                  />
-                                )}
-                                <Icon
-                                  className={cn(
-                                    "size-3.5 shrink-0 transition-opacity",
-                                    selected ? "opacity-95" : "opacity-65"
-                                  )}
-                                />
-                                <span>{label}</span>
-                              </motion.button>
-                            )
-                          })}
-                        </ThemeControlSpotlight>
-                      </div>
-
-                      <div className="flex flex-col gap-1.5">
-                        <span className="inline-flex items-center gap-1 px-1 text-[11px] font-medium text-muted-foreground/85">
-                          <MousePointerClickIcon className="size-3 opacity-70" />
-                          <span>光标动效</span>
-                        </span>
-                        <ThemeControlSpotlight
-                          theme={theme.mode}
-                          color={spotlightColor}
-                          className="grid grid-cols-4 gap-0.5 rounded-full p-1"
-                        >
-                          {POINTER_STRENGTH_TABS.map(
-                            ({ value, label, Icon }) => {
-                              const selected = currentPointerTab === value
+                            {INTENSITY_OPTIONS.map(({ value, label, Icon }) => {
+                              const selected = currentIntensity === value
                               return (
                                 <motion.button
                                   key={value}
@@ -668,11 +630,11 @@ export function ThemeSettingsPopover({
                                   onClick={() =>
                                     onChangeTheme((prev) => ({
                                       ...prev,
-                                      pointerStrength: value,
+                                      auroraIntensity: value,
                                     }))
                                   }
                                   className={cn(
-                                    "relative z-10 flex h-7 items-center justify-center gap-1 rounded-full px-1.5 text-[11.5px] font-medium transition-colors duration-200",
+                                    "relative z-10 flex h-7 items-center justify-center gap-1 rounded-full px-2 text-xs font-medium transition-colors duration-200",
                                     selected
                                       ? "text-foreground"
                                       : "text-muted-foreground hover:text-foreground"
@@ -680,85 +642,158 @@ export function ThemeSettingsPopover({
                                 >
                                   {selected && (
                                     <motion.span
-                                      layoutId="settings-pointer-pill"
+                                      layoutId="settings-intensity-pill"
                                       transition={PILL_SPRING}
                                       className="glass-active-pill absolute inset-0 -z-10 rounded-full"
                                     />
                                   )}
                                   <Icon
                                     className={cn(
-                                      "size-3 shrink-0 transition-opacity",
+                                      "size-3.5 shrink-0 transition-opacity",
                                       selected ? "opacity-95" : "opacity-65"
                                     )}
                                   />
                                   <span>{label}</span>
                                 </motion.button>
                               )
-                            }
-                          )}
-                        </ThemeControlSpotlight>
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </AnimatedSectionHeight>
-          </div>
+                            })}
+                          </ThemeControlSpotlight>
+                        </div>
 
-          <div
-            data-morph-stagger
-            className="flex items-center justify-between gap-1.5 border-t border-border/45 pt-2.5"
-          >
-            <div className="flex items-center gap-1.5">
-              <SimpleTooltip content="导出书签与设置 JSON 备份" side="top">
-                <GlassActionButton
-                  themeMode={theme.mode}
-                  spotlightColor={spotlightColor}
-                  density="compact"
-                  onClick={onExport}
-                >
-                  <DownloadIcon className="size-3.5" />
-                  <span>导出备份</span>
-                </GlassActionButton>
-              </SimpleTooltip>
-              <SimpleTooltip content="从本地 JSON 备份恢复" side="top">
-                <GlassActionButton
-                  themeMode={theme.mode}
-                  spotlightColor={spotlightColor}
-                  density="compact"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <UploadIcon className="size-3.5" />
-                  <span>导入备份</span>
-                </GlassActionButton>
-              </SimpleTooltip>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/json"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file) onImport(file)
-                  e.target.value = ""
-                }}
-              />
+                        <div className="flex flex-col gap-1.5">
+                          <span className="inline-flex items-center gap-1 px-1 text-[11px] font-medium text-muted-foreground">
+                            <MousePointerClickIcon className="size-3 opacity-70" />
+                            <span>光标动效</span>
+                          </span>
+                          <ThemeControlSpotlight
+                            theme={theme.mode}
+                            color={spotlightColor}
+                            className="grid grid-cols-4 gap-0.5 rounded-full p-1"
+                          >
+                            {POINTER_STRENGTH_TABS.map(
+                              ({ value, label, Icon }) => {
+                                const selected = currentPointerTab === value
+                                return (
+                                  <motion.button
+                                    key={value}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={selected}
+                                    whileTap={{ scale: 0.96 }}
+                                    onClick={() =>
+                                      onChangeTheme((prev) => ({
+                                        ...prev,
+                                        pointerStrength: value,
+                                      }))
+                                    }
+                                    className={cn(
+                                      "relative z-10 flex h-7 items-center justify-center gap-1 rounded-full px-1.5 text-[11.5px] font-medium transition-colors duration-200",
+                                      selected
+                                        ? "text-foreground"
+                                        : "text-muted-foreground hover:text-foreground"
+                                    )}
+                                  >
+                                    {selected && (
+                                      <motion.span
+                                        layoutId="settings-pointer-pill"
+                                        transition={PILL_SPRING}
+                                        className="glass-active-pill absolute inset-0 -z-10 rounded-full"
+                                      />
+                                    )}
+                                    <Icon
+                                      className={cn(
+                                        "size-3 shrink-0 transition-opacity",
+                                        selected ? "opacity-95" : "opacity-65"
+                                      )}
+                                    />
+                                    <span>{label}</span>
+                                  </motion.button>
+                                )
+                              }
+                            )}
+                          </ThemeControlSpotlight>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </AnimatedSectionHeight>
             </div>
 
-            <SimpleTooltip content="恢复默认书签与界面设置" side="top">
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.94 }}
-                transition={PILL_SPRING}
-                onClick={(e) => onRequestReset(e.currentTarget)}
-                aria-label="恢复默认书签与设置"
-                className="inline-flex h-7.5 items-center gap-1 rounded-full px-2.5 text-[11.5px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-              >
-                <RotateCcwIcon className="size-3" />
-                <span>重置</span>
-              </motion.button>
-            </SimpleTooltip>
-          </div>
+            {error && (
+              <div ref={errorRef} role="alert" className="flex items-center justify-between gap-1 rounded-lg bg-destructive/10 py-1 pr-1 pl-2.5 text-xs text-destructive">
+                {error}
+                <GlassCloseButton aria-label="关闭错误提示" className="shrink-0" onClick={onClearError} />
+              </div>
+            )}
+            <div
+              data-morph-stagger
+              className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border/45 pt-2.5"
+            >
+              <div className="flex items-center gap-1.5">
+                <SimpleTooltip content="导出书签与设置 JSON 备份" side="top">
+                  <GlassActionButton
+                    themeMode={theme.mode}
+                    spotlightColor={spotlightColor}
+                    density="compact"
+                    onClick={onExport}
+                  >
+                    <DownloadIcon className="size-3.5 max-[370px]:hidden" />
+                    <span>导出备份</span>
+                  </GlassActionButton>
+                </SimpleTooltip>
+                <SimpleTooltip content="从本地 JSON 备份恢复" side="top">
+                  <GlassActionButton
+                    ref={importRef}
+                    themeMode={theme.mode}
+                    spotlightColor={spotlightColor}
+                    density="compact"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <UploadIcon className="size-3.5 max-[370px]:hidden" />
+                    <span>导入备份</span>
+                  </GlassActionButton>
+                </SimpleTooltip>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file) onImport(file, importRef.current)
+                    e.target.value = ""
+                  }}
+                />
+              </div>
+
+              {onRestorePrevious && (
+                <SimpleTooltip content="恢复导入前的备份" side="top">
+                  <button
+                    type="button"
+                    aria-label="恢复导入前的备份"
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground motion-safe:transition-colors hover:bg-foreground/10 hover:text-foreground"
+                    onClick={(event) => onRestorePrevious(event.currentTarget)}
+                  >
+                    <Undo2Icon className="size-3.5" />
+                  </button>
+                </SimpleTooltip>
+              )}
+              <SimpleTooltip content="恢复默认书签与界面设置" side="top">
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  transition={PILL_SPRING}
+                  onClick={(e) => onRequestReset(e.currentTarget)}
+                  aria-label="恢复默认书签与设置"
+                  className="inline-flex h-7.5 items-center gap-1 rounded-full px-2.5 text-[11.5px] whitespace-nowrap text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive max-[370px]:px-1.5"
+                >
+                  <RotateCcwIcon className="size-3" />
+                  <span>重置</span>
+                </motion.button>
+              </SimpleTooltip>
+            </div>
+          </MorphBody>
         </LayoutGroup>
       </MorphSurface>
     </>

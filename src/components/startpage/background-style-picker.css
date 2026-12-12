@@ -42,7 +42,7 @@
   width: var(--indicator-width);
   height: 0.3125rem;
   border-radius: 999px;
-  background: var(--preview-accent);
+  background: var(--ring);
   pointer-events: none;
   transform: translateX(calc(var(--active-page) * var(--pager-step)));
 }

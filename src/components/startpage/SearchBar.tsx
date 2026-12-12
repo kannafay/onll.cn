@@ -12,7 +12,7 @@ import { cn } from "cn"
 import SpotlightCard from "@/components/SpotlightCard"
 import { SearchHints } from "./SearchHints"
 import { EngineIcon } from "@/components/startpage/EngineIcon"
-import { MorphSurface } from "@/components/ui/morph-surface"
+import { MorphBody, MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import { SEARCH_ENGINES } from "@/data/presets"
 import { isPageShortcutBlocked } from "@/lib/pageShortcuts"
@@ -135,6 +135,39 @@ export function SearchBar({
   const trimmedQuery = query.trim()
   const hasQuery = Boolean(trimmedQuery)
   const isDirectUrl = looksLikeUrl(trimmedQuery)
+
+  useEffect(() => {
+    const viewport = window.visualViewport
+    const input = inputRef.current
+    const scroller = input?.closest<HTMLElement>(".startpage-scroll-viewport")
+    const content = input?.closest<HTMLElement>(".startpage-content")
+    if (!focused || !viewport || !input || !scroller || !content) return
+    let frame = 0
+    const reveal = () => {
+      frame = 0
+      if (viewport.scale !== 1 || document.activeElement !== input) return
+      const bottom = viewport.offsetTop + viewport.height
+      if (bottom >= window.innerHeight - 1) {
+        content.style.removeProperty("padding-bottom")
+        return
+      }
+      const delta = Math.ceil(input.getBoundingClientRect().bottom + 16 - bottom)
+      if (delta <= 0) return
+      // Short bookmark lists may not have enough scroll range above the keyboard.
+      content.style.paddingBottom = `${Math.ceil(window.innerHeight - bottom)}px`
+      scroller.scrollTop += delta
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(reveal)
+    }
+    schedule()
+    viewport.addEventListener("resize", schedule)
+    return () => {
+      viewport.removeEventListener("resize", schedule)
+      cancelAnimationFrame(frame)
+      content.style.removeProperty("padding-bottom")
+    }
+  }, [focused])
 
   useEffect(() => {
     const onGlobalKey = (event: KeyboardEvent) => {
@@ -374,7 +407,7 @@ export function SearchBar({
             </span>
           }
           ariaLabel="切换搜索引擎"
-          contentClassName="flex flex-col gap-0.5 p-1.5"
+          contentClassName="flex flex-col gap-0.5 py-1.5"
         >
           <span
             aria-hidden="true"
@@ -386,64 +419,66 @@ export function SearchBar({
           />
           <div
             data-morph-stagger
-            className="flex items-center justify-between px-2 py-1.5 text-[11px] font-medium text-muted-foreground"
+            className="flex shrink-0 items-center justify-between px-3.5 py-1.5 text-[11px] font-medium text-muted-foreground"
           >
             <span>切换搜索引擎</span>
           </div>
-          {SEARCH_ENGINES.map((engine) => {
-            const selected = engine.id === activeEngine.id
-            return (
-              <div key={engine.id} data-morph-stagger>
-                <SpotlightCard
-                  theme={themeMode}
-                  spotlightColor={spotlightColor}
-                  intensity={themeMode === "dark" ? 0.14 : 0.38}
-                  borderGlow={themeMode === "dark" ? 0.56 : 0.65}
-                  spotlightSize={180}
-                  softness={0.85}
-                  proximity={36}
-                  className="rounded-lg p-0 transition-transform duration-150 active:scale-[0.98]"
-                  style={
-                    {
-                      "--spotlight-card-surface": selected
-                        ? "var(--accent)"
-                        : "transparent",
-                      "--spotlight-card-border": selected
-                        ? "var(--glass-border-outer)"
-                        : "transparent",
-                      "--spotlight-card-shadow": "none",
-                    } as React.CSSProperties
-                  }
-                >
-                  <button
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => {
-                      selectEngineSmooth(engine.id)
-                      setEngineMenuOpen(false)
-                      inputRef.current?.focus()
-                    }}
-                    className={cn(
-                      "relative z-10 flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors",
-                      selected
-                        ? "font-medium text-foreground"
-                        : "text-foreground/85 hover:text-foreground"
-                    )}
+          <MorphBody className="gap-0.5 px-2.5">
+            {SEARCH_ENGINES.map((engine) => {
+              const selected = engine.id === activeEngine.id
+              return (
+                <div key={engine.id} data-morph-stagger>
+                  <SpotlightCard
+                    theme={themeMode}
+                    spotlightColor={spotlightColor}
+                    intensity={themeMode === "dark" ? 0.14 : 0.38}
+                    borderGlow={themeMode === "dark" ? 0.56 : 0.65}
+                    spotlightSize={180}
+                    softness={0.85}
+                    proximity={36}
+                    className="rounded-lg p-0 transition-transform duration-150 active:scale-[0.98]"
+                    style={
+                      {
+                        "--spotlight-card-surface": selected
+                          ? "var(--accent)"
+                          : "transparent",
+                        "--spotlight-card-border": selected
+                          ? "var(--glass-border-outer)"
+                          : "transparent",
+                        "--spotlight-card-shadow": "none",
+                      } as React.CSSProperties
+                    }
                   >
-                    <span className="flex items-center gap-2.5">
-                      <span className="flex size-6 items-center justify-center rounded-md bg-foreground/[0.06] ring-1 ring-foreground/10">
-                        <EngineIcon engineId={engine.id} className="size-4" />
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        selectEngineSmooth(engine.id)
+                        setEngineMenuOpen(false)
+                        inputRef.current?.focus()
+                      }}
+                      className={cn(
+                        "relative z-10 flex w-full items-center justify-between gap-2 rounded-lg px-1 py-1.5 text-left text-xs transition-colors",
+                        selected
+                          ? "font-medium text-foreground"
+                          : "text-foreground/85 hover:text-foreground"
+                      )}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <span className="flex size-6 items-center justify-center rounded-md bg-foreground/[0.06] ring-1 ring-foreground/10">
+                          <EngineIcon engineId={engine.id} className="size-4" />
+                        </span>
+                        <span>{engine.name}</span>
                       </span>
-                      <span>{engine.name}</span>
-                    </span>
-                    {selected && (
-                      <CheckIcon className="size-3.5 shrink-0 text-foreground/85" />
-                    )}
-                  </button>
-                </SpotlightCard>
-              </div>
-            )
-          })}
+                      {selected && (
+                        <CheckIcon className="size-3.5 shrink-0 text-foreground/85" />
+                      )}
+                    </button>
+                  </SpotlightCard>
+                </div>
+              )
+            })}
+          </MorphBody>
         </MorphSurface>
 
         <div className="h-5 w-px shrink-0 bg-border" aria-hidden="true" />
@@ -521,7 +556,7 @@ export function SearchBar({
             !hasQuery ? `打开 ${activeEngine.name} 首页` : isDirectUrl ? "直接访问网址" : "搜索"
           }
           className={cn(
-            "relative flex h-9 shrink-0 items-center justify-center overflow-hidden rounded-lg px-2.5 text-xs font-medium transition-colors duration-200 sm:h-10 sm:px-3",
+            "relative flex h-9 shrink-0 items-center justify-center overflow-hidden rounded-lg px-2.5 text-xs font-medium motion-safe:transition-[background-color,color,box-shadow] duration-200 sm:h-10 sm:px-3",
             hasQuery
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:bg-foreground/8 hover:text-foreground"

@@ -1,3 +1,23 @@
+/* Reserve complete grid rows, including the gap between them, during a tab change. */
+.bookmark-pending-rows {
+  --columns: 2;
+  --card-height: 3.5rem;
+  height: calc(round(up, var(--remaining) / var(--columns), 1) * (var(--card-height) + 0.75rem) - 0.75rem);
+}
+
+@media (min-width: 40rem) {
+  .bookmark-pending-rows {
+    --columns: 3;
+    --card-height: 4rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  .bookmark-pending-rows {
+    --columns: 4;
+  }
+}
+
 .bookmark-card-face {
   position: relative;
   height: 100%;
@@ -6,6 +26,12 @@
   --card-copy-x: 0px;
   --card-copy-end: 0px;
   --card-title-end: 0px;
+}
+
+.bookmark-card-link[data-revealed]:focus {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  border-radius: var(--radius-lg);
 }
 
 .bookmark-card-drag-preview::after {
@@ -67,6 +93,11 @@
 
 .bookmark-card-handle:active {
   cursor: grabbing;
+}
+
+[data-dragging] [data-bm-card-id] {
+  cursor: grabbing;
+  opacity: 0.3;
 }
 
 .bookmark-card-actions {
@@ -147,6 +178,41 @@
   overflow-clip-margin: 4px;
 }
 
+/* The closing rows remain in the DOM until the edge returns. Show the
+   button's destination immediately and keep its two labels one line apart. */
+[data-bookmark-expand-toggle][aria-expanded="true"] {
+  --fold-shift: -100%;
+  --fold-open: 1;
+  --fold-turn: 180deg;
+}
+
+[data-bookmark-fold-motion="closing"] + [data-bookmark-fold-disclosure] button {
+  --fold-shift: 0%;
+  --fold-open: 0;
+  --fold-turn: 0deg;
+}
+
+[data-bookmark-expand-toggle] > svg {
+  rotate: var(--fold-turn, 0deg);
+}
+
+[data-bookmark-fold-labels] > span {
+  grid-area: 1 / 1;
+  translate: 0 var(--fold-shift, 0%);
+  opacity: calc(1 - var(--fold-open, 0));
+}
+
+[data-bookmark-fold-labels] > span + span {
+  translate: 0 calc(100% + var(--fold-shift, 0%));
+  opacity: var(--fold-open, 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-bookmark-fold-labels] > span {
+    transition: translate 180ms ease-out, opacity 180ms ease-out;
+  }
+}
+
 @property --bookmark-tabs-left-alpha {
   syntax: "<number>";
   inherits: false;
@@ -196,7 +262,20 @@
   .bookmark-card-actions {
     transition:
       transform 240ms cubic-bezier(0.22, 0.8, 0.23, 1),
-      opacity 180ms ease-out;
+      opacity 180ms ease-out,
+      color 150ms ease-out;
+  }
+
+  @starting-style {
+    [data-editing="true"] .bookmark-card-handle {
+      opacity: 0;
+      transform: translate(-12px, -50%);
+    }
+
+    [data-editing="true"] .bookmark-card-actions {
+      opacity: 0;
+      transform: translateX(10px);
+    }
   }
 }
 

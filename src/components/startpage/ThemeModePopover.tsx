@@ -1,4 +1,5 @@
 import { ToolbarSpotlight } from "@/components/startpage/ThemeControlSpotlight"
+import { navigateTabs } from "@/lib/pageShortcuts"
 import { GlassActionButton, GlassCloseButton } from "@/components/ui/glass-action-button"
 import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, LayoutGroup, motion } from "motion/react"
@@ -11,7 +12,7 @@ import {
 } from "lucide-react"
 import { cn } from "cn"
 import SpotlightCard from "@/components/SpotlightCard"
-import { MorphSurface } from "@/components/ui/morph-surface"
+import { MorphBody, MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import {
   SCHEDULE_MAX_MINUTES,
@@ -354,15 +355,15 @@ function DaylightRangeSlider({
       <div className="flex items-center justify-between gap-1.5">
         <div
           className={cn(
-            "flex w-[72px] shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 transition-[border-color,background-color,box-shadow,transform] duration-150",
+            "flex w-[72px] shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 motion-safe:transition-[border-color,background-color,box-shadow,scale] duration-150",
             activeThumb === "lightStart"
               ? "scale-[1.03] border-amber-400/60 bg-amber-400/14 shadow-[0_0_12px_-4px_rgba(251,191,36,0.45)]"
               : "border-foreground/[0.08] bg-foreground/[0.03]"
           )}
         >
-          <SunIcon className="size-3 shrink-0 text-amber-500 dark:text-amber-300" />
+          <SunIcon className="size-3 shrink-0 text-amber-700 dark:text-amber-300" />
           <div className="flex flex-col">
-            <span className="text-[9.5px] leading-[12px] text-muted-foreground/85">
+            <span className="text-[9.5px] leading-[12px] text-muted-foreground">
               浅色
             </span>
             <span className="text-xs leading-[15px] font-semibold text-foreground tabular-nums">
@@ -397,18 +398,15 @@ function DaylightRangeSlider({
 
         <div
           className={cn(
-            "flex w-[72px] shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 transition-[border-color,background-color,box-shadow,transform] duration-150",
+            "flex w-[72px] shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 motion-safe:transition-[border-color,background-color,box-shadow,scale] duration-150",
             activeThumb === "darkStart"
               ? "scale-[1.03] border-[color-mix(in_srgb,var(--ring)_60%,transparent)] bg-[color-mix(in_srgb,var(--ring)_14%,transparent)]"
               : "border-foreground/[0.08] bg-foreground/[0.03]"
           )}
         >
-          <MoonIcon
-            className="size-3 shrink-0 text-indigo-500 dark:text-indigo-300"
-            style={isDark ? { color: spotlightColor } : undefined}
-          />
+          <MoonIcon className="size-3 shrink-0 text-ring" />
           <div className="flex flex-col">
-            <span className="text-[9.5px] leading-[12px] text-muted-foreground/85">
+            <span className="text-[9.5px] leading-[12px] text-muted-foreground">
               深色
             </span>
             <span className="text-xs leading-[15px] font-semibold text-foreground tabular-nums">
@@ -512,7 +510,7 @@ function DaylightRangeSlider({
                   : "0 2px 8px -2px rgba(0, 0, 0, 0.3)",
             }}
           >
-            <SunIcon className="size-3 text-amber-500 dark:text-amber-300" />
+            <SunIcon className="size-3 text-amber-700 dark:text-amber-300" />
           </motion.button>
 
           <motion.button
@@ -542,18 +540,15 @@ function DaylightRangeSlider({
                 : "rgba(255, 255, 255, 0.98)",
               borderColor:
                 activeThumb === "darkStart"
-                  ? `color-mix(in srgb, ${spotlightColor} 92%, white)`
-                  : `color-mix(in srgb, ${spotlightColor} 64%, transparent)`,
+                  ? "var(--ring)"
+                  : "color-mix(in srgb, var(--ring) 70%, transparent)",
               boxShadow:
                 activeThumb === "darkStart"
                   ? `0 0 0 3px color-mix(in srgb, ${spotlightColor} 26%, transparent), 0 4px 12px -2px rgba(0, 0, 0, 0.35)`
                   : "0 2px 8px -2px rgba(0, 0, 0, 0.3)",
             }}
           >
-            <MoonIcon
-              className="size-3 text-indigo-500 dark:text-indigo-300"
-              style={isDark ? { color: spotlightColor } : undefined}
-            />
+            <MoonIcon className="size-3 text-ring" />
           </motion.button>
         </div>
 
@@ -761,12 +756,12 @@ export function ThemeModePopover({
         }
         collapsedClassName="justify-center"
         ariaLabel="外观模式"
-        contentClassName="flex flex-col gap-3 p-3.5"
+        contentClassName="flex flex-col gap-3 py-3.5"
       >
         <span
           aria-hidden="true"
           data-morph-fade
-          className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-20 opacity-22 transition-opacity duration-300"
+          className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-20 opacity-22"
           style={{
             background: `radial-gradient(ellipse 80% 100% at 80% 0%, ${spotlightColor}28 0%, transparent 72%)`,
           }}
@@ -775,7 +770,7 @@ export function ThemeModePopover({
         <LayoutGroup id="appearance-mode-popover">
           <div
             data-morph-stagger
-            className="flex items-center justify-between gap-2 px-0.5"
+            className="mx-4 flex shrink-0 items-center justify-between gap-2"
           >
             <div className="flex items-center gap-2 text-sm font-medium text-foreground">
               <span className="relative flex size-4 items-center justify-center overflow-hidden">
@@ -820,198 +815,188 @@ export function ThemeModePopover({
             </SimpleTooltip>
           </div>
 
-          <div data-morph-stagger>
-            <SpotlightCard
-              theme={resolvedMode}
-              spotlightColor={spotlightColor}
-              intensity={isDark ? 0.13 : 0.36}
-              borderGlow={isDark ? 0.52 : 0.65}
-              spotlightSize={200}
-              softness={0.85}
-              proximity={44}
-              className="grid grid-cols-3 gap-0.5 rounded-full p-1"
-              style={
-                {
-                  "--spotlight-card-surface": "var(--glass-bg)",
-                  "--spotlight-card-border": "var(--glass-border-outer)",
-                  "--spotlight-card-rim": "var(--glass-rim-diagonal)",
-                  "--spotlight-card-sheen": "var(--glass-surface-sheen)",
-                  "--spotlight-card-shadow": "none",
-                } as React.CSSProperties
-              }
-            >
-              {MODE_TABS.map(({ id, label, Icon }) => {
-                const selected = preference === id
-                return (
-                  <motion.button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    whileTap={{ scale: 0.96 }}
-                    onClick={() => selectPreference(id)}
-                    className={cn(
-                      "relative z-10 flex h-8 items-center justify-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors duration-200",
-                      selected
-                        ? "text-foreground"
-                        : isScheduleActive
-                          ? "text-muted-foreground/65 hover:text-foreground"
+          <MorphBody className="gap-3 px-3.5">
+            <div data-morph-stagger>
+              <SpotlightCard
+                theme={resolvedMode}
+                spotlightColor={spotlightColor}
+                intensity={isDark ? 0.13 : 0.36}
+                borderGlow={isDark ? 0.52 : 0.65}
+                spotlightSize={200}
+                softness={0.85}
+                proximity={44}
+                role="tablist"
+                aria-label="外观模式"
+                onKeyDown={navigateTabs}
+                className="grid grid-cols-3 gap-0.5 rounded-full p-1"
+                style={
+                  {
+                    "--spotlight-card-surface": "var(--glass-bg)",
+                    "--spotlight-card-border": "var(--glass-border-outer)",
+                    "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+                    "--spotlight-card-sheen": "var(--glass-surface-sheen)",
+                    "--spotlight-card-shadow": "none",
+                  } as React.CSSProperties
+                }
+              >
+                {MODE_TABS.map(({ id, label, Icon }) => {
+                  const selected = preference === id
+                  return (
+                    <motion.button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      tabIndex={selected || (isScheduleActive && id === resolvedMode) ? 0 : -1}
+                      whileTap={{ scale: 0.96 }}
+                      onClick={() => selectPreference(id)}
+                      className={cn(
+                        "relative z-10 flex h-8 items-center justify-center gap-1.5 rounded-full px-2 text-xs font-medium transition-colors duration-200",
+                        selected
+                          ? "text-foreground"
                           : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {selected && (
-                      <motion.span
-                        layoutId="appearance-mode-tab-pill"
-                        transition={TAB_PILL_SPRING}
-                        className="glass-active-pill absolute inset-0 -z-10 rounded-full"
-                      />
-                    )}
-                    <Icon
-                      className={cn(
-                        "size-3.5 shrink-0 transition-opacity",
-                        selected ? "opacity-100" : "opacity-65"
                       )}
-                      style={
-                        selected && isDark
-                          ? { color: spotlightColor }
-                          : undefined
-                      }
-                    />
-                    <span>{label}</span>
-                  </motion.button>
-                )
-              })}
-            </SpotlightCard>
-          </div>
-
-          <div data-morph-stagger>
-            <SpotlightCard
-              theme={resolvedMode}
-              spotlightColor={spotlightColor}
-              intensity={isDark ? 0.11 : 0.3}
-              borderGlow={isDark ? 0.44 : 0.56}
-              spotlightSize={210}
-              softness={0.85}
-              proximity={44}
-              className="rounded-xl p-0 transition-colors duration-200"
-              style={
-                {
-                  "--spotlight-card-surface": isScheduleActive
-                    ? isDark
-                      ? "color-mix(in srgb, var(--ring) 10%, rgba(255, 255, 255, 0.045))"
-                      : "color-mix(in srgb, var(--ring) 8%, rgba(255, 255, 255, 0.82))"
-                    : isDark
-                      ? "rgba(255, 255, 255, 0.03)"
-                      : "rgba(255, 255, 255, 0.52)",
-                  "--spotlight-card-border": isScheduleActive
-                    ? "color-mix(in srgb, var(--ring) 38%, transparent)"
-                    : "var(--glass-card-border)",
-                  "--spotlight-card-shadow": "none",
-                } as React.CSSProperties
-              }
-            >
-              <div className="relative z-10 flex flex-col p-2.5">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={isScheduleActive}
-                  onClick={toggleSchedule}
-                  className="flex w-full items-center justify-between gap-2.5 text-left"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span
-                      className={cn(
-                        "flex size-7 shrink-0 items-center justify-center rounded-lg border transition-colors duration-200",
-                        isScheduleActive
-                          ? "border-transparent text-foreground"
-                          : "border-foreground/[0.08] bg-foreground/[0.04] text-muted-foreground"
-                      )}
-                      style={
-                        isScheduleActive
-                          ? {
-                              backgroundColor: isDark
-                                ? "color-mix(in srgb, var(--ring) 20%, rgba(255, 255, 255, 0.04))"
-                                : "color-mix(in srgb, var(--ring) 16%, rgba(255, 255, 255, 0.9))",
-                              color: isDark ? spotlightColor : undefined,
-                            }
-                          : undefined
-                      }
                     >
-                      <Clock3Icon className="size-3.5" />
-                    </span>
-                    <div className="flex min-w-0 flex-col">
-                      <span className="text-xs leading-[16px] font-medium text-foreground">
-                        定时切换
-                      </span>
-                      <span className="truncate text-[10.5px] leading-[15px] text-muted-foreground/85 tabular-nums">
-                        {scheduleSummaryText}
-                      </span>
-                    </div>
-                  </div>
-
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border p-0.5 transition-colors duration-200",
-                      isScheduleActive
-                        ? "border-transparent"
-                        : "border-foreground/[0.12] bg-foreground/[0.08]"
-                    )}
-                    style={
-                      isScheduleActive
-                        ? {
-                            backgroundColor: isDark
-                              ? "color-mix(in srgb, var(--ring) 72%, rgba(255, 255, 255, 0.14))"
-                              : "color-mix(in srgb, var(--ring) 84%, #0f172a 10%)",
-                          }
-                        : undefined
-                    }
-                  >
-                    <motion.span
-                      layout
-                      transition={TAB_PILL_SPRING}
-                      className={cn(
-                        "block size-3.5 rounded-full bg-white shadow-xs",
-                        isScheduleActive ? "ml-auto" : "mr-auto"
-                      )}
-                    />
-                  </span>
-                </button>
-
-                <AnimatePresence initial={false}>
-                  {isScheduleActive && (
-                    <motion.div
-                      key="schedule-slider-panel"
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={ACCORDION_SPRING}
-                      onAnimationStart={() => setAnimatingAccordion(true)}
-                      onAnimationComplete={() => setAnimatingAccordion(false)}
-                      className={
-                        animatingAccordion
-                          ? "overflow-hidden"
-                          : "overflow-visible"
-                      }
-                    >
-                      <div className="mt-2.5 border-t border-foreground/[0.08] pt-2.5">
-                        <DaylightRangeSlider
-                          lightMinutes={displayLightMin}
-                          darkMinutes={displayDarkMin}
-                          isDark={isDark}
-                          spotlightColor={spotlightColor}
-                          activeThumb={activeThumb}
-                          onActiveThumbChange={setActiveThumb}
-                          onPreviewChange={(nl, nd) => setDraftRange([nl, nd])}
-                          onCommit={commitScheduleRange}
+                      {selected && (
+                        <motion.span
+                          layoutId="appearance-mode-tab-pill"
+                          transition={TAB_PILL_SPRING}
+                          className="glass-active-pill absolute inset-0 -z-10 rounded-full"
                         />
+                      )}
+                      <Icon
+                        className={cn(
+                          "size-3.5 shrink-0 motion-safe:transition-[color,opacity]",
+                          selected ? "text-ring" : "opacity-80"
+                        )}
+                      />
+                      <span>{label}</span>
+                    </motion.button>
+                  )
+                })}
+              </SpotlightCard>
+            </div>
+
+            <div data-morph-stagger>
+              <SpotlightCard
+                theme={resolvedMode}
+                spotlightColor={spotlightColor}
+                intensity={isDark ? 0.11 : 0.3}
+                borderGlow={isDark ? 0.44 : 0.56}
+                spotlightSize={210}
+                softness={0.85}
+                proximity={44}
+                className="rounded-xl p-0 transition-colors duration-200"
+                style={
+                  {
+                    "--spotlight-card-surface": isScheduleActive
+                      ? isDark
+                        ? "color-mix(in srgb, var(--ring) 10%, rgba(255, 255, 255, 0.045))"
+                        : "color-mix(in srgb, var(--ring) 8%, rgba(255, 255, 255, 0.82))"
+                      : isDark
+                        ? "rgba(255, 255, 255, 0.03)"
+                        : "rgba(255, 255, 255, 0.52)",
+                    "--spotlight-card-border": isScheduleActive
+                      ? "color-mix(in srgb, var(--ring) 38%, transparent)"
+                      : "var(--glass-card-border)",
+                    "--spotlight-card-shadow": "none",
+                  } as React.CSSProperties
+                }
+              >
+                <div className="relative z-10 flex flex-col p-2.5">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isScheduleActive}
+                    onClick={toggleSchedule}
+                    className="flex w-full items-center justify-between gap-2.5 text-left"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className={cn(
+                          "flex size-7 shrink-0 items-center justify-center rounded-lg border transition-colors duration-200",
+                          isScheduleActive
+                            ? "border-transparent text-foreground"
+                            : "border-foreground/[0.08] bg-foreground/[0.04] text-muted-foreground"
+                        )}
+                        style={
+                          isScheduleActive
+                            ? {
+                                backgroundColor: isDark
+                                  ? "color-mix(in srgb, var(--ring) 20%, rgba(255, 255, 255, 0.04))"
+                                  : "color-mix(in srgb, var(--ring) 16%, rgba(255, 255, 255, 0.9))",
+                                color: "var(--ring)",
+                              }
+                            : undefined
+                        }
+                      >
+                        <Clock3Icon className="size-3.5" />
+                      </span>
+                      <div className="flex min-w-0 flex-col">
+                        <span className="text-xs leading-[16px] font-medium text-foreground">
+                          定时切换
+                        </span>
+                        <span className="truncate text-[10.5px] leading-[15px] text-muted-foreground tabular-nums">
+                          {scheduleSummaryText}
+                        </span>
                       </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            </SpotlightCard>
-          </div>
+                    </div>
+
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border p-0.5 transition-colors duration-200",
+                        isScheduleActive
+                          ? "border-transparent bg-ring"
+                          : "border-foreground/20 bg-foreground/30"
+                      )}
+                    >
+                      <motion.span
+                        layout
+                        transition={TAB_PILL_SPRING}
+                        className={cn(
+                          "block size-3.5 rounded-full shadow-xs motion-safe:transition-colors",
+                          isScheduleActive ? "ml-auto bg-background" : "mr-auto bg-white"
+                        )}
+                      />
+                    </span>
+                  </button>
+
+                  <AnimatePresence initial={false}>
+                    {isScheduleActive && (
+                      <motion.div
+                        key="schedule-slider-panel"
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={ACCORDION_SPRING}
+                        onAnimationStart={() => setAnimatingAccordion(true)}
+                        onAnimationComplete={() => setAnimatingAccordion(false)}
+                        className={
+                          animatingAccordion
+                            ? "overflow-hidden"
+                            : "overflow-visible"
+                        }
+                      >
+                        <div className="mt-2.5 border-t border-foreground/[0.08] pt-2.5">
+                          <DaylightRangeSlider
+                            lightMinutes={displayLightMin}
+                            darkMinutes={displayDarkMin}
+                            isDark={isDark}
+                            spotlightColor={spotlightColor}
+                            activeThumb={activeThumb}
+                            onActiveThumbChange={setActiveThumb}
+                            onPreviewChange={(nl, nd) => setDraftRange([nl, nd])}
+                            onCommit={commitScheduleRange}
+                          />
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </SpotlightCard>
+            </div>
+          </MorphBody>
         </LayoutGroup>
       </MorphSurface>
     </>

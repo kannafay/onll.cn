@@ -12,6 +12,7 @@ import {
   NotebookPenIcon,
   RotateCcwIcon,
   ShieldCheckIcon,
+  SquareTerminalIcon,
   TriangleAlertIcon,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -19,7 +20,7 @@ import {
   BookmarkDialog,
   GroupDialog,
 } from "@/components/startpage/BookmarkDialogs"
-import { BookmarkSection } from "@/components/startpage/BookmarkSection"
+import { BookmarkSection, type BookmarkSectionHandle } from "@/components/startpage/BookmarkSection"
 import { ClockHero } from "@/components/startpage/ClockHero"
 import { CommandPalette, type CommandPaletteHandle } from "@/components/startpage/CommandPalette"
 import { NotesTodoSheet } from "@/components/startpage/NotesTodoSheet"
@@ -27,7 +28,7 @@ import { SearchBar } from "@/components/startpage/SearchBar"
 import { ThemeModePopover } from "@/components/startpage/ThemeModePopover"
 import { ThemeSettingsPopover } from "@/components/startpage/ThemeSettingsPopover"
 import { WeatherPill } from "@/components/startpage/WeatherPill"
-import { MorphSurface } from "@/components/ui/morph-surface"
+import { MorphBody, MorphSurface } from "@/components/ui/morph-surface"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import {
@@ -46,15 +47,35 @@ import {
   getActiveBackgroundType,
   patchBackgroundPreset,
 } from "@/data/presets"
-import { mergeDraftItems, useLocalStorage } from "@/hooks/useLocalStorage"
+import { mergeFormEdit, useBookmarkStorage } from "@/hooks/useBookmarkStorage"
 import {
+  commitStorage,
+  isUnsaved,
+  mergeDraftItems,
+  useLocalStorage,
+  type StorageChange,
+} from "@/hooks/useLocalStorage"
+import {
+  CUSTOM_BG_STORAGE_KEY,
   DEFAULT_CUSTOM_BACKGROUND,
   formatBytes,
   loadCustomBackgroundImage,
   normalizeCustomBackground,
   processCustomBackgroundFile,
-  saveCustomBackgroundImage,
 } from "@/lib/customBackground"
+import {
+  hasValidGroups,
+  readBackup,
+  readBookmarks,
+  readCity,
+  readEngine,
+  readGroups,
+  readNotes,
+  readTheme,
+  readTodos,
+  readWeatherCache,
+  type BackupData,
+} from "@/lib/startpageData"
 import {
   getSystemPrefersDark,
   getThemePreference,
@@ -62,7 +83,7 @@ import {
   resolveThemeMode,
 } from "@/lib/theme"
 import { createId, getHostname } from "@/lib/url"
-import { isPageShortcutBlocked } from "@/lib/pageShortcuts"
+import { isApplePlatform, isPageShortcutBlocked, shortcutModifier } from "@/lib/pageShortcuts"
 import type {
   BookmarkGroup,
   BookmarkItem,
@@ -76,6 +97,39 @@ import type {
 } from "@/types/startpage"
 
 let hasSyncedPresetCatalog = false
+const BEFORE_IMPORT_KEY = "onll:before-import:v1"
+const PaletteIcon = isApplePlatform ? CommandIcon : SquareTerminalIcon
+
+function restoreAt<T extends { id: string }>(items: T[], item: T, index: number) {
+  if (items.some((entry) => entry.id === item.id)) return items
+  const copy = [...items]
+  copy.splice(index < 0 ? copy.length : index, 0, item)
+  return copy
+}
+
+function importSummary(data: BackupData, hasWallpaper: boolean) {
+  const contents = [
+    data.groups && `${data.groups.length} 个分组`,
+    data.bookmarks && `${data.bookmarks.length} 个书签`,
+    data.notes && `${data.notes.length} 篇便签`,
+    data.todos && `${data.todos.length} 条待办`,
+    data.theme && "主题",
+    data.customBackgroundImage && "壁纸",
+    data.engineId && "搜索引擎",
+    data.weatherCity && "天气城市",
+  ].filter(Boolean)
+  return (
+    <>
+      将覆盖本机对应数据：
+      {contents.map((item, index) => (
+        <span key={item} className="inline-block">
+          {item}{index === contents.length - 1 ? "。" : "、"}
+        </span>
+      ))}
+      {hasWallpaper && data.customBackgroundImage === null && "当前壁纸将被移除。"}
+    </>
+  )
+}
 
 function syncPresetCatalogOnce() {
   if (hasSyncedPresetCatalog || typeof window === "undefined") return
@@ -88,7 +142,7 @@ function syncPresetCatalogOnce() {
     const rawBookmarks = window.localStorage.getItem(STORAGE_KEYS.bookmarks)
 
     if (rawGroups) {
-      const parsedGroups = JSON.parse(rawGroups) as BookmarkGroup[]
+      const parsedGroups = readGroups(JSON.parse(rawGroups))
       if (Array.isArray(parsedGroups)) {
         const existingIds = new Set(parsedGroups.map((g) => g.id))
         const missingGroups = DEFAULT_GROUPS.filter(
@@ -104,7 +158,7 @@ function syncPresetCatalogOnce() {
     }
 
     if (rawBookmarks) {
-      const parsedBookmarks = JSON.parse(rawBookmarks) as BookmarkItem[]
+      const parsedBookmarks = readBookmarks(JSON.parse(rawBookmarks))
       if (Array.isArray(parsedBookmarks)) {
         const existingIds = new Set(parsedBookmarks.map((b) => b.id))
         const existingHosts = new Set(
@@ -152,40 +206,47 @@ function syncPresetCatalogOnce() {
 
 export function App() {
   syncPresetCatalogOnce()
-  const [theme, setTheme] = useLocalStorage<ThemeSettings>(
+  const [theme, setTheme, themeSave] = useLocalStorage<ThemeSettings>(
     STORAGE_KEYS.theme,
-    DEFAULT_THEME
+    DEFAULT_THEME,
+    readTheme
   )
-  const [engineId, setEngineId] = useLocalStorage<string>(
+  const [engineId, setEngineId, engineSave] = useLocalStorage<string>(
     STORAGE_KEYS.engine,
-    SEARCH_ENGINES[0].id
+    SEARCH_ENGINES[0].id,
+    readEngine
   )
-  const [groups, setGroups] = useLocalStorage<BookmarkGroup[]>(
-    STORAGE_KEYS.groups,
-    DEFAULT_GROUPS
-  )
-  const [bookmarks, setBookmarks] = useLocalStorage<BookmarkItem[]>(
-    STORAGE_KEYS.bookmarks,
-    DEFAULT_BOOKMARKS
-  )
+  const {
+    groups,
+    bookmarks,
+    hasDraft: hasBookmarkDraft,
+    getLibrary,
+    save: saveLibrary,
+    prepareGroups,
+    prepareBookmarks,
+  } = useBookmarkStorage()
   const [todos, setTodos, todoSave] = useLocalStorage<TodoItem[]>(
     STORAGE_KEYS.todos,
     DEFAULT_TODOS,
+    readTodos,
     mergeDraftItems
   )
   const [notes, setNotes, noteSave] = useLocalStorage<NoteItem[]>(
     STORAGE_KEYS.notes,
     DEFAULT_NOTES,
+    readNotes,
     mergeDraftItems
   )
-  const [weatherCity, setWeatherCity] = useLocalStorage<WeatherCity>(
+  const [weatherCity, setWeatherCity, citySave] = useLocalStorage<WeatherCity>(
     STORAGE_KEYS.weatherCity,
-    DEFAULT_WEATHER_CITY
+    DEFAULT_WEATHER_CITY,
+    readCity
   )
-  const [weatherCache, setWeatherCache] =
-    useLocalStorage<WeatherSnapshot | null>(STORAGE_KEYS.weatherCache, null)
+  const [weatherCache, setWeatherCache, cacheSave] =
+    useLocalStorage<WeatherSnapshot | null>(STORAGE_KEYS.weatherCache, null, readWeatherCache)
 
-  const [activeGroupId, setActiveGroupId] = useState<string>("all")
+  const bookmarkSectionRef = useRef<BookmarkSectionHandle>(null)
+  const addedBookmarkRef = useRef<{ item: BookmarkItem; saved: boolean } | null>(null)
   const commandPaletteRef = useRef<CommandPaletteHandle>(null)
   const [notesOpen, setNotesOpen] = useState(false)
   const [notesAnchor, setNotesAnchor] = useState<HTMLElement | null>(null)
@@ -204,13 +265,32 @@ export function App() {
   const [groupDialogAnchor, setGroupDialogAnchor] =
     useState<HTMLElement | null>(null)
   const [editingGroup, setEditingGroup] = useState<BookmarkGroup | null>(null)
-  const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
-  const [resetConfirmAnchor, setResetConfirmAnchor] =
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [confirmAnchor, setConfirmAnchor] =
     useState<HTMLElement | null>(null)
+  const [pendingImport, setPendingImport] = useState<BackupData | null>(null)
+  const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [confirmError, setConfirmError] = useState<string | null>(null)
+  const [previousImport, setPreviousImport] = useState(() => {
+    try {
+      return sessionStorage.getItem(BEFORE_IMPORT_KEY)
+    } catch {
+      return null
+    }
+  })
   const [customBgImage, setCustomBgImage] = useState<string | null>(() =>
     loadCustomBackgroundImage()
   )
   const [customBgUploading, setCustomBgUploading] = useState(false)
+  useEffect(() => {
+    const syncImage = (event: StorageEvent) => {
+      if (event.storageArea === localStorage && (!event.key || event.key === CUSTOM_BG_STORAGE_KEY)) {
+        setCustomBgImage(loadCustomBackgroundImage())
+      }
+    }
+    window.addEventListener("storage", syncImage)
+    return () => window.removeEventListener("storage", syncImage)
+  }, [])
   const commandBtnRef = useRef<HTMLButtonElement>(null)
   const notesBtnRef = useRef<HTMLButtonElement>(null)
   const [playOpeningIntro] = useState(
@@ -241,7 +321,7 @@ export function App() {
     const root = document.documentElement
     root.classList.remove("light", "dark")
     root.classList.add(theme.mode)
-    root.style.setProperty("--ring", activePreset.spotlight)
+    root.style.setProperty("--theme-accent", activePreset.spotlight)
   }, [theme, activePreset.spotlight])
 
   const handleChangeTheme = useCallback(
@@ -807,6 +887,16 @@ export function App() {
         event.preventDefault()
         return
       }
+      if (key === "." && !alreadyOpen) {
+        const returning = document.querySelector(
+          '[data-slot="morph-surface-shell"][aria-label="待办与便签"][data-state="closed"]'
+        )
+        if (returning && !returning.closest("[inert]")) {
+          event.preventDefault()
+          setNotesOpen(true)
+          return
+        }
+      }
       if (alreadyOpen) {
         const top = document.querySelector('[data-morph-top] [data-slot="morph-surface-shell"]')
         if (top?.getAttribute("aria-label") !== (key === "k" ? "全局命令面板" : "待办与便签")) return
@@ -826,6 +916,26 @@ export function App() {
   }, [notesOpen])
 
   const pendingTodoCount = todos.filter((item) => !item.done).length
+  const hasUnsaved =
+    hasBookmarkDraft || isUnsaved(todoSave.status) || isUnsaved(noteSave.status)
+  const unsavedSettings =
+    isUnsaved(themeSave.status) || isUnsaved(engineSave.status) || isUnsaved(citySave.status)
+
+  useEffect(() => {
+    if (!unsavedSettings) return
+    const id = toast.warning("设置未保存到本机，刷新后将还原", { duration: Infinity })
+    return () => { toast.dismiss(id) }
+  }, [unsavedSettings])
+
+  useEffect(() => {
+    if (!hasUnsaved) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = "改动尚未保存"
+    }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [hasUnsaved])
 
   const finishOpeningIntro = useCallback(() => {
     if (introFinishRef.current) {
@@ -837,14 +947,6 @@ export function App() {
       completeOpeningIntro(root)
     }
   }, [])
-
-  const handleSelectGroup = useCallback(
-    (nextGroupId: string) => {
-      finishOpeningIntro()
-      setActiveGroupId(nextGroupId)
-    },
-    [finishOpeningIntro]
-  )
 
   const handleOpenCreateBookmark = useCallback(
     (groupId?: string, anchorEl?: HTMLElement | null) => {
@@ -911,28 +1013,27 @@ export function App() {
     iconColor?: string
   }) => {
     if (payload.id) {
-      if (activeGroupId !== "all" && payload.groupId !== activeGroupId) {
+      const library = getLibrary()
+      const current = library.bookmarks.find((item) => item.id === payload.id)
+      if (!current || !editingBookmark) return "deleted" as const
+      const merged = mergeFormEdit(editingBookmark, current, {
+        ...payload,
+        id: current.id,
+        description: payload.description || undefined,
+      })
+      if (!merged) return "changed" as const
+      const activeGroupId = bookmarkSectionRef.current?.activeGroupId ?? "all"
+      if (activeGroupId !== "all" && merged.groupId !== activeGroupId) {
         const targetTab = document.querySelector<HTMLElement>(
-          `[data-tab-id="${CSS.escape(payload.groupId)}"]`
+          `[data-tab-id="${CSS.escape(merged.groupId)}"]`
         )
         setBookmarkDialogAnchor(targetTab)
       }
-      setBookmarks((prev) =>
-        prev.map((item) =>
-          item.id === payload.id
-            ? {
-                ...item,
-                title: payload.title,
-                url: payload.url,
-                description: payload.description || undefined,
-                groupId: payload.groupId,
-                icon: payload.icon,
-                iconColor: payload.iconColor,
-              }
-            : item
-        )
-      )
-      toast.success(`已更新书签「${payload.title}」`)
+      const saved = library.save({
+        bookmarks: (prev) =>
+          prev.map((item) => (item.id === merged.id ? merged : item)),
+      })
+      if (saved) toast.success(`已更新书签「${merged.title}」`)
     } else {
       if (
         bookmarkDialogAnchor?.dataset.morphAnchor === "empty-add-bookmark"
@@ -955,28 +1056,46 @@ export function App() {
         icon: payload.icon,
         iconColor: payload.iconColor,
       }
-      setBookmarks((prev) => [...prev, next])
-      toast.success(`已添加书签「${payload.title}」`)
+      const saved = saveLibrary({ bookmarks: (prev) => [...prev, next] })
+      addedBookmarkRef.current = { item: next, saved }
     }
+    return null
+  }
+
+  const handleBookmarkClosed = () => {
+    const result = addedBookmarkRef.current
+    if (!result) return
+    addedBookmarkRef.current = null
+    // After the form returns, release the parent so neither the command modal
+    // nor a compact picker can block the notification's view/retry action.
+    bookmarkSectionRef.current?.closePicker()
+    if (commandPaletteRef.current?.isOpen) commandPaletteRef.current.close()
+    if (!result.saved) return
+    const added = result.item
+    toast.success(`已添加书签「${added.title}」`, {
+      action: {
+        label: "查看",
+        onClick() {
+          // Let Sonner restore its opener before the card takes focus.
+          const focused = document.activeElement
+          if (focused instanceof HTMLElement && focused.closest("[data-sonner-toast]")) focused.blur()
+          bookmarkSectionRef.current?.reveal(added.id)
+        },
+      },
+    })
   }
 
   const handleDeleteBookmark = (bookmark: BookmarkItem) => {
     const prevIndex = bookmarks.findIndex((item) => item.id === bookmark.id)
-    setBookmarks((prev) => prev.filter((item) => item.id !== bookmark.id))
+    const saved = saveLibrary({
+      bookmarks: (prev) => prev.filter((item) => item.id !== bookmark.id),
+    })
+    if (!saved) return
     toast.success(`已删除书签「${bookmark.title}」`, {
       action: {
         label: "撤回",
         onClick: () => {
-          setBookmarks((prev) => {
-            if (prev.some((item) => item.id === bookmark.id)) return prev
-            const copy = [...prev]
-            const insertAt =
-              prevIndex >= 0 && prevIndex <= copy.length
-                ? prevIndex
-                : copy.length
-            copy.splice(insertAt, 0, bookmark)
-            return copy
-          })
+          saveLibrary({ bookmarks: (prev) => restoreAt(prev, bookmark, prevIndex) })
         },
       },
     })
@@ -985,52 +1104,54 @@ export function App() {
   const handleSaveGroup = (payload: {
     id?: string
     name: string
-    icon: string
+    icon?: string
   }) => {
     if (payload.id) {
-      setGroups((prev) =>
-        prev.map((g) =>
-          g.id === payload.id
-            ? { ...g, name: payload.name, icon: payload.icon }
-            : g
-        )
-      )
-      toast.success(`已更新分组「${payload.name}」`)
+      const library = getLibrary()
+      const current = library.groups.find((group) => group.id === payload.id)
+      if (!current || !editingGroup) return "deleted" as const
+      const merged = mergeFormEdit(editingGroup, current, { ...payload, id: current.id })
+      if (!merged) return "changed" as const
+      const saved = library.save({
+        groups: (prev) => prev.map((g) => (g.id === merged.id ? merged : g)),
+      })
+      if (saved) toast.success(`已更新分组「${merged.name}」`)
     } else {
       const next: BookmarkGroup = {
         id: createId("grp"),
         name: payload.name,
         icon: payload.icon,
       }
-      setGroups((prev) => [...prev, next])
-      setActiveGroupId(next.id)
-      toast.success(`已创建分组「${payload.name}」`)
+      const saved = saveLibrary({ groups: (prev) => [...prev, next] })
+      bookmarkSectionRef.current?.selectGroup(next.id)
+      if (saved) toast.success(`已创建分组「${payload.name}」`)
     }
+    return null
   }
 
   const handleReorderGroups = useCallback(
     (nextGroups: BookmarkGroup[]) => {
-      setGroups(nextGroups)
+      saveLibrary({ groups: () => nextGroups })
     },
-    [setGroups]
+    [saveLibrary]
   )
 
   const handleReorderBookmarks = useCallback(
     (activeId: string, overId: string) => {
       if (activeId === overId) return
-      setBookmarks((prev) => {
-        const oldIndex = prev.findIndex((b) => b.id === activeId)
-        const newIndex = prev.findIndex((b) => b.id === overId)
-        if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) {
-          return prev
-        }
-        const copy = [...prev]
-        const [moved] = copy.splice(oldIndex, 1)
-        copy.splice(newIndex, 0, moved)
-        return copy
+      saveLibrary({
+        bookmarks: (prev) => {
+          const oldIndex = prev.findIndex((b) => b.id === activeId)
+          const newIndex = prev.findIndex((b) => b.id === overId)
+          if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return prev
+          const copy = [...prev]
+          const [moved] = copy.splice(oldIndex, 1)
+          copy.splice(newIndex, 0, moved)
+          return copy
+        },
       })
     },
-    [setBookmarks]
+    [saveLibrary]
   )
 
   const handleDeleteGroup = (group: BookmarkGroup) => {
@@ -1040,166 +1161,208 @@ export function App() {
     const movedIds = new Set(
       bookmarks.filter((bm) => bm.groupId === group.id).map((bm) => bm.id)
     )
-    setGroups((prev) => prev.filter((g) => g.id !== group.id))
-    setBookmarks((prev) =>
-      prev.map((bm) =>
+    const saved = saveLibrary({
+      groups: (prev) => prev.filter((g) => g.id !== group.id),
+      bookmarks: (prev) => prev.map((bm) =>
         bm.groupId === group.id ? { ...bm, groupId: fallbackGroup.id } : bm
-      )
-    )
-    if (activeGroupId === group.id) {
-      setActiveGroupId("all")
+      ),
+    })
+    if (bookmarkSectionRef.current?.activeGroupId === group.id) {
+      bookmarkSectionRef.current.selectGroup("all")
     }
+    if (!saved) return
     toast.success(
       `已删除分组「${group.name}」，原有书签已移至「${fallbackGroup.name}」`,
       {
         action: {
           label: "撤回",
           onClick: () => {
-            setGroups((prev) => {
-              if (prev.some((g) => g.id === group.id)) return prev
-              const copy = [...prev]
-              const insertAt =
-                prevGroupIndex >= 0 && prevGroupIndex <= copy.length
-                  ? prevGroupIndex
-                  : copy.length
-              copy.splice(insertAt, 0, group)
-              return copy
+            saveLibrary({
+              groups: (prev) => restoreAt(prev, group, prevGroupIndex),
+              bookmarks: (prev) => prev.map((bm) =>
+                movedIds.has(bm.id) && bm.groupId === fallbackGroup.id
+                  ? { ...bm, groupId: group.id } : bm
+              ),
             })
-            setBookmarks((prev) =>
-              prev.map((bm) =>
-                movedIds.has(bm.id) ? { ...bm, groupId: group.id } : bm
-              )
-            )
           },
         },
       }
     )
   }
 
+  const getBackup = (): ExportBundle => ({
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    theme,
+    customBackgroundImage: customBgImage,
+    engineId,
+    groups,
+    bookmarks,
+    todos,
+    notes,
+    weatherCity,
+  })
+
   const handleExport = () => {
-    const bundle: ExportBundle = {
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      theme,
-      engineId,
-      groups,
-      bookmarks,
-      todos,
-      notes,
-      weatherCity,
-    }
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], {
+    const backup = getBackup()
+    const blob = new Blob([JSON.stringify(backup, null, 2)], {
       type: "application/json",
     })
     const url = URL.createObjectURL(blob)
     const link = document.createElement("a")
     link.href = url
-    link.download = `onll-startpage-backup-${new Date().toISOString().slice(0, 10)}.json`
+    link.download = `onll-startpage-backup-${backup.exportedAt.slice(0, 10)}.json`
     link.click()
     URL.revokeObjectURL(url)
     toast.success("已导出本地配置备份")
   }
 
-  const handleImport = (file: File) => {
-    const reader = new FileReader()
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result)) as Partial<ExportBundle>
-        if (Array.isArray(parsed.groups) && parsed.groups.length > 0) {
-          setGroups(parsed.groups)
-        }
-        if (Array.isArray(parsed.bookmarks)) setBookmarks(parsed.bookmarks)
-        if (Array.isArray(parsed.todos)) setTodos(parsed.todos)
-        if (Array.isArray(parsed.notes)) setNotes(parsed.notes)
-        if (parsed.theme) setTheme({ ...DEFAULT_THEME, ...parsed.theme })
-        if (parsed.engineId) setEngineId(parsed.engineId)
-        if (parsed.weatherCity) setWeatherCity(parsed.weatherCity)
-        setActiveGroupId("all")
-        toast.success("已导入备份配置")
-      } catch {
-        toast.error("导入失败：请选择有效的备份 JSON 文件")
-      }
+  const checkImport = (data: BackupData) => {
+    if (!data.groups && !data.bookmarks) return null
+    if (hasBookmarkDraft && (!data.groups || !data.bookmarks)) {
+      return "请先保存书签和分组草稿，再单独导入其中一项"
     }
-    reader.readAsText(file)
+    if (!hasValidGroups(data.groups ?? groups, data.bookmarks ?? bookmarks)) {
+      return "导入失败：书签所属分组不存在"
+    }
+    return null
   }
 
-  const handleUploadCustomBg = useCallback(
-    async (file: File) => {
-      setCustomBgUploading(true)
-      try {
-        const processed = await processCustomBackgroundFile(file)
-        const saved = saveCustomBackgroundImage(processed.dataUrl)
-        if (!saved.ok) {
-          toast.error(saved.error)
-          return
-        }
-        setCustomBgImage(processed.dataUrl)
-        setTheme((prev) => ({
-          ...prev,
-          backgroundType: "custom-image",
-          customBackground: normalizeCustomBackground({
-            ...DEFAULT_CUSTOM_BACKGROUND,
-            ...prev.customBackground,
-            fileName: file.name,
-            sizeBytes: processed.sizeBytes,
-            naturalWidth: processed.width,
-            naturalHeight: processed.height,
-          }),
-        }))
-        toast.success(
-          processed.compressed
-            ? `已自动优化并应用自定义壁纸（${formatBytes(processed.sizeBytes)}）`
-            : `已应用自定义壁纸（${formatBytes(processed.sizeBytes)}）`
-        )
-      } catch (err) {
-        toast.error(
-          err instanceof Error ? err.message : "上传自定义壁纸失败"
-        )
-      } finally {
-        setCustomBgUploading(false)
+  const handleImport = async (source: File | string, anchor: HTMLElement | null) => {
+    setSettingsError(null)
+    try {
+      const raw = typeof source === "string" ? source : await source.text()
+      const data = await readBackup(JSON.parse(raw))
+      const error = checkImport(data)
+      if (error) {
+        setSettingsError(error)
+        return
       }
-    },
-    [setTheme]
-  )
+      setConfirmError(null)
+      setPendingImport(data)
+      setConfirmAnchor(anchor)
+      setConfirmOpen(true)
+    } catch {
+      setSettingsError("导入失败：请选择有效的 JSON 备份")
+    }
+  }
 
-  const handleRemoveCustomBg = useCallback(() => {
-    saveCustomBackgroundImage(null)
-    setCustomBgImage(null)
-    setTheme((prev) => ({
-      ...prev,
+  const handleConfirm = () => {
+    const data: BackupData = pendingImport ?? {
+      groups: DEFAULT_GROUPS,
+      bookmarks: DEFAULT_BOOKMARKS,
+      theme: DEFAULT_THEME,
+      customBackgroundImage: null,
+      engineId: SEARCH_ENGINES[0].id,
+      notes: DEFAULT_NOTES,
+      todos: DEFAULT_TODOS,
+      weatherCity: DEFAULT_WEATHER_CITY,
+    }
+    // A different tab may have changed the other half of a partial backup
+    // while the confirmation dialog was open.
+    const error = checkImport(data)
+    if (error) {
+      setConfirmError(error)
+      return
+    }
+    const changes: StorageChange[] = []
+    if (data.groups) changes.push(prepareGroups(data.groups, true))
+    if (data.bookmarks) changes.push(prepareBookmarks(data.bookmarks, true))
+    if (data.notes) changes.push(noteSave.prepare(data.notes, true))
+    if (data.todos) changes.push(todoSave.prepare(data.todos, true))
+    if (data.theme) {
+      const next = { ...data.theme }
+      // A legacy theme-only file leaves this browser's image and its settings together.
+      if (data.customBackgroundImage === undefined && customBgImage) {
+        next.customBackground = theme.customBackground
+      }
+      next.mode = resolveThemeMode(getThemePreference(next), getThemeSchedule(next), getSystemPrefersDark())
+      changes.push(themeSave.prepare(next))
+    }
+    if (data.engineId) changes.push(engineSave.prepare(data.engineId))
+    if (data.weatherCity) changes.push(citySave.prepare(data.weatherCity))
+    if (data.customBackgroundImage !== undefined) {
+      changes.push({ key: CUSTOM_BG_STORAGE_KEY, raw: data.customBackgroundImage })
+    }
+    if (data.groups || data.bookmarks) {
+      // Do not repopulate a deliberately empty import on the next launch,
+      // even if bad data prevented the startup migration from finishing.
+      changes.push({ key: STORAGE_KEYS.presetVersion, raw: PRESET_CATALOG_VERSION })
+    }
+    if (!pendingImport) changes.push(cacheSave.prepare(null))
+    if (!commitStorage(changes)) {
+      setConfirmError("保存失败，请释放空间或检查浏览器存储权限")
+      return
+    }
+    if (data.customBackgroundImage !== undefined) setCustomBgImage(data.customBackgroundImage)
+    if (data.groups || data.bookmarks) bookmarkSectionRef.current?.selectGroup("all")
+    if (pendingImport) {
+      const previous = JSON.stringify(getBackup())
+      setPreviousImport(previous)
+      try {
+        sessionStorage.setItem(BEFORE_IMPORT_KEY, previous)
+      } catch {
+        // Keep the in-memory copy even if this tab's storage is full.
+      }
+    }
+    setConfirmError(null)
+    setConfirmOpen(false)
+    toast.success(pendingImport ? "已导入备份配置" : "已恢复默认书签与界面设置")
+  }
+
+  const saveWallpaper = (image: string | null, nextTheme: ThemeSettings) => {
+    const saved = commitStorage([
+      { key: CUSTOM_BG_STORAGE_KEY, raw: image },
+      themeSave.prepare(nextTheme),
+    ])
+    if (saved) setCustomBgImage(image)
+    else setSettingsError("保存壁纸失败，请释放空间或检查浏览器存储权限")
+    return saved
+  }
+
+  const handleUploadCustomBg = async (file: File) => {
+    setSettingsError(null)
+    setCustomBgUploading(true)
+    try {
+      const processed = await processCustomBackgroundFile(file)
+      const current = themeRef.current
+      const saved = saveWallpaper(processed.dataUrl, {
+        ...current,
+        backgroundType: "custom-image",
+        customBackground: normalizeCustomBackground({
+          ...DEFAULT_CUSTOM_BACKGROUND,
+          ...current.customBackground,
+          fileName: file.name,
+          sizeBytes: processed.sizeBytes,
+          naturalWidth: processed.width,
+          naturalHeight: processed.height,
+        }),
+      })
+      if (saved) {
+        toast.success(processed.compressed
+          ? `已自动优化并应用自定义壁纸（${formatBytes(processed.sizeBytes)}）`
+          : "已应用自定义壁纸")
+      }
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : "上传自定义壁纸失败")
+    } finally {
+      setCustomBgUploading(false)
+    }
+  }
+
+  const handleRemoveCustomBg = () => {
+    setSettingsError(null)
+    const saved = saveWallpaper(null, {
+      ...theme,
       customBackground: {
-        ...normalizeCustomBackground(prev.customBackground),
+        ...normalizeCustomBackground(theme.customBackground),
         fileName: undefined,
         sizeBytes: undefined,
         naturalWidth: undefined,
         naturalHeight: undefined,
       },
-    }))
-    toast.success("已移除自定义壁纸")
-  }, [setTheme])
-
-  const handleResetDefaults = () => {
-    setResetConfirmOpen(false)
-    saveCustomBackgroundImage(null)
-    setCustomBgImage(null)
-    handleChangeTheme(DEFAULT_THEME)
-    setEngineId(SEARCH_ENGINES[0].id)
-    setGroups(DEFAULT_GROUPS)
-    setBookmarks(DEFAULT_BOOKMARKS)
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEYS.presetVersion,
-        PRESET_CATALOG_VERSION
-      )
-    } catch {
-      // Ignore storage errors
-    }
-    setTodos(DEFAULT_TODOS)
-    setNotes(DEFAULT_NOTES)
-    setWeatherCity(DEFAULT_WEATHER_CITY)
-    setWeatherCache(null)
-    setActiveGroupId("all")
-    toast.success("已恢复默认书签与界面设置")
+    })
+    if (saved) toast.success("已移除自定义壁纸")
   }
 
   return (
@@ -1256,7 +1419,7 @@ export function App() {
                   onUpdateSnapshot={setWeatherCache}
                 />
 
-                <div className="flex items-center gap-1.5 sm:gap-2">
+                <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                   <button
                     ref={commandBtnRef}
                     data-intro="nav"
@@ -1267,10 +1430,10 @@ export function App() {
                     className="glass-pill group inline-flex size-9 items-center justify-center gap-2 rounded-full text-xs font-medium text-foreground/85 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:w-auto sm:px-3"
                   >
                     <ToolbarSpotlight theme={theme.mode} color={activePreset.spotlight} />
-                    <CommandIcon className="size-4 transition-transform duration-150 group-active:scale-90 sm:size-3.5" />
+                    <PaletteIcon className="size-4 transition-transform duration-150 group-active:scale-90 sm:size-3.5" />
                     <span className="hidden sm:inline">命令面板</span>
-                    <kbd className="toolbar-secondary-label hidden rounded-sm bg-foreground/8 px-1.5 py-0.5 text-[10px] text-muted-foreground sm:inline">
-                      Ctrl K
+                    <kbd className="toolbar-secondary-label hidden rounded-sm bg-foreground/8 px-1.5 py-0.5 text-[10px] text-foreground/85 sm:inline">
+                      {shortcutModifier} K
                     </kbd>
                   </button>
 
@@ -1342,9 +1505,15 @@ export function App() {
                     onRemoveCustomBg={handleRemoveCustomBg}
                     onExport={handleExport}
                     onImport={handleImport}
+                    onRestorePrevious={previousImport ? (anchor) => handleImport(previousImport, anchor) : undefined}
+                    error={settingsError}
+                    onClearError={() => setSettingsError(null)}
                     onRequestReset={(anchor) => {
-                      setResetConfirmAnchor(anchor ?? null)
-                      setResetConfirmOpen(true)
+                      setSettingsError(null)
+                      setConfirmError(null)
+                      setPendingImport(null)
+                      setConfirmAnchor(anchor ?? null)
+                      setConfirmOpen(true)
                     }}
                   />
                 </div>
@@ -1353,7 +1522,7 @@ export function App() {
           >
 
           <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-7 px-5 pt-[clamp(76px,11vh,118px)] pb-8 sm:gap-11 sm:px-6 sm:pt-[clamp(96px,14vh,176px)] sm:pb-10">
-            <div className="flex flex-col items-center gap-5 sm:gap-6">
+            <div className="startpage-hero flex flex-col items-center gap-5 sm:gap-6">
             <ClockHero
               showSeconds={theme.showSeconds}
               onToggleSeconds={() =>
@@ -1375,13 +1544,12 @@ export function App() {
           </div>
 
           <BookmarkSection
+            ref={bookmarkSectionRef}
             groups={groups}
             bookmarks={bookmarks}
-            activeGroupId={activeGroupId}
             themeMode={theme.mode}
             spotlightColor={activePreset.spotlight}
             onIntroInterrupt={finishOpeningIntro}
-            onSelectGroup={handleSelectGroup}
             onCreateGroup={handleOpenCreateGroup}
             onEditGroup={handleOpenEditGroup}
             onDeleteGroup={handleDeleteGroup}
@@ -1396,7 +1564,7 @@ export function App() {
           <footer
             data-intro="footer"
             aria-label="网站备案信息"
-            className="mx-auto mt-auto flex w-full max-w-6xl flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-4 pt-2 pb-5 text-[11px] text-muted-foreground/65 sm:px-6 sm:pb-6 sm:text-xs"
+            className="mx-auto mt-auto flex w-full max-w-6xl flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-4 pt-2 pb-5 text-[11px] text-foreground/85 sm:px-6 sm:pb-6 sm:text-xs"
           >
             <a
               href="https://beian.miit.gov.cn/"
@@ -1429,6 +1597,7 @@ export function App() {
           sessionKey={bookmarkDialogSession}
           anchorEl={bookmarkDialogAnchor}
           onOpenChange={setBookmarkDialogOpen}
+          onClosed={handleBookmarkClosed}
           themeMode={theme.mode}
           spotlightColor={activePreset.spotlight}
           groups={groups}
@@ -1458,9 +1627,9 @@ export function App() {
           activePresetId={activePreset.id}
           spotlightColor={activePreset.spotlight}
           onSelectEngine={(id) => {
-            setEngineId(id)
+            const saved = setEngineId(id)
             const target = SEARCH_ENGINES.find((e) => e.id === id)
-            if (target) toast.success(`已切换搜索引擎为 ${target.name}`)
+            if (saved && target) toast.success(`已切换搜索引擎为 ${target.name}`)
           }}
           onToggleThemeMode={() =>
             handleChangeTheme((prev) => {
@@ -1473,18 +1642,18 @@ export function App() {
             })
           }
           onSelectBackgroundStyle={(nextBgType) => {
-            setTheme((prev) => ({ ...prev, backgroundType: nextBgType }))
+            const saved = setTheme((prev) => ({ ...prev, backgroundType: nextBgType }))
             const styleMeta = BACKGROUND_STYLES.find((s) => s.id === nextBgType)
-            if (styleMeta) {
+            if (saved && styleMeta) {
               toast.success(`已切换背景风格：${styleMeta.name}`)
             }
           }}
           onSelectColorPreset={(presetId) => {
-            setTheme((prev) => patchBackgroundPreset(prev, presetId))
+            const saved = setTheme((prev) => patchBackgroundPreset(prev, presetId))
             const preset = BACKGROUND_COLOR_PRESETS.find(
               (p) => p.id === presetId
             )
-            if (preset) {
+            if (saved && preset) {
               toast.success(`已切换色彩方案：${preset.name}`)
             }
           }}
@@ -1492,12 +1661,10 @@ export function App() {
             setNotesAnchor(anchor)
             setNotesOpen(true)
           }}
-          onCreateBookmark={(anchor) =>
-            handleOpenCreateBookmark(
-              activeGroupId === "all" ? undefined : activeGroupId,
-              anchor
-            )
-          }
+          onCreateBookmark={(anchor) => {
+            const groupId = bookmarkSectionRef.current?.activeGroupId
+            handleOpenCreateBookmark(groupId === "all" ? undefined : groupId, anchor)
+          }}
           onCreateGroup={handleOpenCreateGroup}
         />
 
@@ -1517,9 +1684,10 @@ export function App() {
         />
 
         <MorphSurface
-          open={resetConfirmOpen}
-          onOpenChange={setResetConfirmOpen}
-          anchorEl={resetConfirmAnchor}
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          onClosed={() => setPendingImport(null)}
+          anchorEl={confirmAnchor}
           transparentAnchor
           placement="center"
           maxWidth={412}
@@ -1527,8 +1695,8 @@ export function App() {
           backdrop
           showCloseButton
           themeMode={theme.mode}
-          ariaLabel="确认恢复默认设置"
-          contentClassName="flex flex-col gap-4.5 p-5 text-sm"
+          ariaLabel={pendingImport ? "确认导入备份" : "确认恢复默认设置"}
+          contentClassName="flex flex-col gap-3 py-5 text-sm"
         >
           <span
             aria-hidden="true"
@@ -1539,57 +1707,60 @@ export function App() {
                 "radial-gradient(ellipse 80% 100% at 28% 0%, rgba(244, 63, 94, 0.28) 0%, transparent 72%)",
             }}
           />
-          <div data-morph-stagger className="flex items-start gap-3 pr-9">
+          <div data-morph-stagger className="mx-5 flex shrink-0 items-center gap-3 pr-9">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/12 text-rose-500 shadow-[inset_0_1px_0_var(--glass-highlight)] dark:text-rose-400">
               <TriangleAlertIcon className="size-4.5" />
             </span>
-            <div className="flex flex-col gap-1">
-              <h2 className="text-[15px] leading-snug font-semibold tracking-tight text-foreground">
-                恢复默认设置？
-              </h2>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                此操作将重置所有自定义书签、分组、便签待办、搜索引擎与背景主题配置，恢复至初始状态。
-              </p>
-            </div>
+            <h2 className="text-[15px] leading-snug font-semibold tracking-tight text-foreground">
+              {pendingImport ? "导入备份？" : "恢复默认设置？"}
+            </h2>
           </div>
-
-          <div
-            data-morph-stagger
-            className="flex items-center justify-between gap-2 border-t border-foreground/[0.07] pt-4"
-          >
-            <GlassActionButton
-              themeMode={theme.mode}
-              spotlightColor={activePreset.spotlight}
-              variant="secondary"
-              className="px-3.5"
-              onClick={handleExport}
+          <MorphBody className="gap-4.5 px-5">
+            <div data-morph-stagger className="flex flex-col gap-1">
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {pendingImport
+                  ? importSummary(pendingImport, !!customBgImage)
+                  : "将重置书签、分组、便签、待办、搜索引擎、天气城市和背景主题。"}
+              </p>
+              {confirmError && <p role="alert" className="text-xs leading-relaxed text-destructive">{confirmError}</p>}
+            </div>
+            <div
+              data-morph-stagger
+              className="flex flex-wrap items-center justify-between gap-2 border-t border-foreground/[0.07] pt-4"
             >
-              <DownloadIcon className="size-3.5" />
-              <span>先导出备份</span>
-            </GlassActionButton>
-
-            <div className="flex items-center gap-2">
               <GlassActionButton
                 themeMode={theme.mode}
                 spotlightColor={activePreset.spotlight}
                 variant="secondary"
-                className="px-4"
-                onClick={() => setResetConfirmOpen(false)}
+                className="px-3.5"
+                onClick={handleExport}
               >
-                取消
+                <DownloadIcon className="size-3.5" />
+                <span>先导出备份</span>
               </GlassActionButton>
-              <GlassActionButton
-                themeMode={theme.mode}
-                spotlightColor={activePreset.spotlight}
-                variant="destructive"
-                className="px-4"
-                onClick={handleResetDefaults}
-              >
-                <RotateCcwIcon className="size-3.5" />
-                <span>确认重置</span>
-              </GlassActionButton>
+              <div className="ml-auto flex items-center gap-2">
+                <GlassActionButton
+                  themeMode={theme.mode}
+                  spotlightColor={activePreset.spotlight}
+                  variant="secondary"
+                  className="px-4"
+                  onClick={() => setConfirmOpen(false)}
+                >
+                  取消
+                </GlassActionButton>
+                <GlassActionButton
+                  themeMode={theme.mode}
+                  spotlightColor={activePreset.spotlight}
+                  variant="destructive"
+                  className="px-4"
+                  onClick={handleConfirm}
+                >
+                  <RotateCcwIcon className="size-3.5" />
+                  <span>{pendingImport ? "确认导入" : "确认重置"}</span>
+                </GlassActionButton>
+              </div>
             </div>
-          </div>
+          </MorphBody>
         </MorphSurface>
 
           <Toaster theme={theme.mode} position="bottom-center" />

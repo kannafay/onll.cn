@@ -299,7 +299,6 @@ export function BackgroundStylePicker({
       ref={picker}
       data-morph-stagger
       className="background-style-picker flex flex-col gap-1.5"
-      style={{ "--preview-accent": activePreset.spotlight } as CSSProperties}
     >
       <div className="flex items-center justify-between gap-2">
         <span

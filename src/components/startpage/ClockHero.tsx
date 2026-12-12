@@ -23,7 +23,7 @@ const DIGIT_SPRING = {
 
 const CLOCK_SEPARATOR_CLASS = "mx-0.5 inline-block -translate-y-[0.04em]"
 const SECONDS_TEXT_CLASS =
-  "text-[1.9rem] leading-none font-normal tracking-[-0.02em] text-foreground/60 tabular-nums sm:text-[2.75rem]"
+  "clock-seconds text-[1.9rem] leading-none font-normal tracking-[-0.02em] text-foreground/85 tabular-nums sm:text-[2.75rem]"
 
 function RollingDigit({ digit }: { digit: string }) {
   return (
@@ -162,7 +162,7 @@ export function ClockHero({ showSeconds, onToggleSeconds }: ClockHeroProps) {
             transition={offsetAnimReady ? CLOCK_SPRING : { duration: 0 }}
             className="relative inline-flex items-baseline"
           >
-            <span className="inline-flex items-baseline font-[family-name:var(--font-clock)] text-[3.5rem] leading-none font-normal tracking-[-0.02em] text-foreground tabular-nums drop-shadow-[0_6px_28px_rgba(0,0,0,0.28)] sm:text-[5rem]">
+            <span className="clock-time inline-flex items-baseline font-[family-name:var(--font-clock)] text-[3.5rem] leading-none font-normal tracking-[-0.02em] text-foreground tabular-nums drop-shadow-[0_3px_12px_rgba(255,255,255,0.38)] dark:drop-shadow-[0_3px_12px_rgba(0,0,0,0.38)] sm:text-[5rem]">
               <RollingDigit digit={hours[0]} />
               <RollingDigit digit={hours[1]} />
               <span className={`${CLOCK_SEPARATOR_CLASS} opacity-80`}>
@@ -212,7 +212,7 @@ export function ClockHero({ showSeconds, onToggleSeconds }: ClockHeroProps) {
 
       <div
         data-intro="clock-meta"
-        className="inline-flex items-center gap-2.5 rounded-full px-3 py-1 text-[13px] font-normal tracking-wide text-foreground/75"
+        className="inline-flex items-center gap-2.5 rounded-full px-3 py-1 text-[13px] font-normal tracking-wide text-foreground/90"
       >
         <span>{dateText}</span>
         <span

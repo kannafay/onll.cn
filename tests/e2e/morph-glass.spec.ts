@@ -39,7 +39,7 @@ async function contrast(panel: Locator) {
     Math.min(64, Math.floor((r.x + r.width - 4 - x) / 16) * 16)
   )
   const clip = { x, y: Math.floor(r.y + r.height / 2 - 3), width, height: 6 }
-  const ink = `${frame} > .no-scrollbar > :first-child,
+  const ink = `${frame} [data-slot="morph-surface-content"],
     ${frame} [data-slot="morph-surface-trigger-face"] svg,
     ${frame} [data-slot="morph-surface-collapsed"] svg { visibility:hidden !important }`
   const optics = `${frame}, ${frame} [data-slot="morph-surface-material"], ${frame} [data-slot="morph-surface-glass"]`
@@ -138,16 +138,15 @@ async function contours(panel: Locator, source: Locator) {
 const stripes =
   "repeating-linear-gradient(90deg,#101010 0 8px,#f0f0f0 8px 16px)"
 
-// Sample the fill above the glyph, keeping the real background, tint and rim.
-async function fillSample(target: Locator) {
-  const { x, y, width } = (await target.boundingBox())!
+async function buttonSample(target: Locator, area: "fill" | "glyph") {
+  const { x, y, width, height } = (await target.boundingBox())!
+  const cx = Math.floor(x + width / 2)
+  const cy = Math.floor(y + height / 2)
   const sample = await target.page().screenshot({
-    clip: {
-      x: Math.floor(x + width / 2) - 4,
-      y: Math.floor(y + 5),
-      width: 8,
-      height: 3,
-    },
+    // Stay inside the rim. The fill patch sits just above the icon.
+    clip: area === "glyph"
+      ? { x: cx - 9, y: cy - 9, width: 18, height: 18 }
+      : { x: cx - 4, y: Math.floor(y + 5), width: 8, height: 3 },
     scale: "css",
     // Sample the glass separately from the focused button's spotlight and hint.
     style: "[data-spotlight-layer], [data-slot='tooltip-content'] { visibility: hidden !important }",
@@ -160,16 +159,82 @@ async function fillSample(target: Locator) {
     const ctx = canvas.getContext("2d")!
     ctx.drawImage(image, 0, 0)
     const { data } = ctx.getImageData(0, 0, image.width, image.height)
-    let green = 0
-    for (let i = 1; i < data.length; i += 4) green += data[i]
-    return green / (data.length / 4)
+    const green: number[] = []
+    for (let i = 1; i < data.length; i += 4) green.push(data[i])
+    return {
+      mean: green.reduce((sum, value) => sum + value, 0) / green.length,
+      range: Math.max(...green) - Math.min(...green),
+    }
   }, sample.toString("base64"))
+}
+
+test("直接从外观模式切到便签，收回中的图标不被新遮罩模糊", async ({ page }) => {
+  await page.clock.install()
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  const mode = page.getByRole("button", { name: "切换外观模式" })
+  const notes = page.getByRole("button", { name: "打开便签待办" })
+  const returning = shell(page, "外观模式")
+  await mode.waitFor()
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  try {
+    await press(mode)
+    await page.clock.runFor(800)
+    await press(notes)
+    await page.clock.runFor(400)
+    await expect(shell(page, "待办与便签")).toHaveAttribute("data-state", "open")
+    await expect(returning).toHaveAttribute("data-state", "closed")
+    const dimmer = page.locator("#startpage-toolbar-backdrop")
+    await expect(dimmer).toHaveCSS("opacity", "1")
+    await expect(dimmer).toHaveCSS("backdrop-filter", "none")
+    const moving = await buttonSample(returning, "glyph")
+    await page.clock.runFor(320)
+    await expect(returning).toHaveCount(0)
+    const settled = await buttonSample(mode, "glyph")
+    expect(settled.range).toBeGreaterThan(60)
+    expect(moving.range).toBeGreaterThan(settled.range * 0.6)
+  } finally {
+    await page.clock.resume()
+  }
+})
+
+for (const mode of ["dark", "light"] as const) {
+  test(`${mode} · 弹窗与命令面板使用同色遮罩，磨砂只保留在面板内`, async ({ page }) => {
+    await page.addInitScript(({ key, theme }) => {
+      localStorage.setItem(key, JSON.stringify(theme))
+    }, {
+      key: STORAGE_KEYS.theme,
+      theme: { ...DEFAULT_THEME, mode, modePreference: mode, backgroundType: "dot-grid" },
+    })
+    await page.goto("/", { waitUntil: "domcontentloaded" })
+    const dimmer = page.locator("#startpage-toolbar-backdrop")
+    const tint = await dimmer.evaluate((el) => getComputedStyle(el).backgroundColor)
+    const cover = page.locator('[data-slot="morph-surface-backdrop"]')
+    const glass = page.locator('[data-slot="morph-surface-glass"]')
+    for (const name of ["打开命令面板", "打开便签待办", "添加书签"]) {
+      await page.getByRole("button", { name, exact: true }).click()
+      const toolbar = name !== "添加书签"
+      await expect(dimmer).toHaveCSS("opacity", toolbar ? "1" : "0")
+      await expect(cover).toHaveCSS("background-color", toolbar ? "rgba(0, 0, 0, 0)" : tint)
+      // Include full-screen layers rendered outside the click target's portal.
+      const filters = await page.locator(
+        'body > div:not(#startpage), #startpage-toolbar-backdrop, [data-slot="morph-surface-backdrop"]'
+      ).evaluateAll((nodes) => nodes.map((node) => {
+        const css = getComputedStyle(node)
+        return css.backdropFilter || css.getPropertyValue("-webkit-backdrop-filter")
+      }))
+      expect(filters.every((filter) => filter === "none")).toBe(true)
+      await expect(glass).toHaveCSS("backdrop-filter", /blur\(24px\)/)
+      await page.keyboard.press("Escape")
+      await expect(cover).toHaveCount(0)
+    }
+  })
 }
 
 for (const mode of ["dark", "light"] as const)
   for (const [button, panel] of [
     ["切换外观模式", "外观模式"],
-    ["新增标签", "添加书签"],
+    ["添加书签", "添加书签"],
   ]) {
     test(`${mode} · ${panel} 收回按钮时底色连续`, async ({ page }) => {
       test.setTimeout(60_000)
@@ -207,7 +272,7 @@ for (const mode of ["dark", "light"] as const)
         return { backgroundColor, backgroundImage, backdropFilter, borderColor, opacity }
       })
       const restingMaterial = await readButtonMaterial()
-      const resting = await fillSample(trigger)
+      const resting = (await buttonSample(trigger, "fill")).mean
       expect(Math.abs(resting - backdrop)).toBeGreaterThan(80)
       await page.emulateMedia({ reducedMotion: "no-preference" })
       await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1200))
@@ -222,7 +287,7 @@ for (const mode of ["dark", "light"] as const)
       for (const ms of [240, 272, 304, 336, 368, 432, 512]) {
         await page.clock.runFor(ms - elapsed)
         elapsed = ms
-        const fill = await fillSample(surface)
+        const fill = (await buttonSample(surface, "fill")).mean
         expect(
           Math.abs(fill - backdrop),
           `tint at ${ms} ms`

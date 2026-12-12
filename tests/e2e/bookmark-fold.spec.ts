@@ -65,7 +65,7 @@ test("one disclosure follows an uninterrupted grid and supports keyboard use and
   await start(page)
   const grid = page.locator(gridSelector)
   const toggle = page.locator(toggleSelector)
-  const edit = page.getByRole("button", { name: "标签管理", exact: true })
+  const edit = page.getByRole("button", { name: "编辑书签", exact: true })
   const toolbarHeight = await edit.evaluate((el) => getComputedStyle(el).height)
   await expect(toggle).toHaveAccessibleName(/展开全部.*28/)
   await expect(toggle).toHaveCSS("height", toolbarHeight)
@@ -580,7 +580,7 @@ test("expanded keyboard sorting crosses the twelfth bookmark and survives reload
   await page.setViewportSize({ width: 1366, height: 935 })
   await start(page)
   await page.locator(toggleSelector).click()
-  await page.getByRole("button", { name: "标签管理", exact: true }).click()
+  await page.getByRole("button", { name: "编辑书签", exact: true }).click()
   await expect(page.getByRole("dialog")).toHaveCount(0)
   const cards = page.locator(gridSelector + " [data-bm-card-id]")
   const prior = await cards.evaluateAll((nodes) =>
@@ -600,4 +600,103 @@ test("expanded keyboard sorting crosses the twelfth bookmark and survives reload
   await page.reload()
   await page.locator(toggleSelector).click()
   await expect(cards.nth(12)).toHaveAttribute("data-bm-card-id", prior[8]!)
+})
+
+async function startLongList(page: Page, count: number) {
+  await page.setViewportSize({ width: 1366, height: 935 })
+  await page.addInitScript(
+    ({ key, items, count }) => {
+      localStorage.setItem(key, JSON.stringify(Array.from({ length: count }, (_, i) => ({
+        ...items[i % items.length], id: "large-" + i, title: "书签 " + i,
+      }))))
+    },
+    { key: STORAGE_KEYS.bookmarks, items: DEFAULT_BOOKMARKS, count }
+  )
+  await start(page)
+  await page.locator('[data-intro-phase="done"]').waitFor()
+}
+
+test("长列表编辑只加载附近的控件，可以跨批次排序和反向聚焦末项", async ({ page }) => {
+  const count = 240
+  await startLongList(page, count)
+  const grid = page.locator(gridSelector)
+  const toggle = page.locator(toggleSelector)
+  const cards = grid.locator("[data-bm-card-id]")
+  await toggle.click()
+  await page.getByRole("button", { name: "编辑书签", exact: true }).click()
+  await expect(cards).toHaveCount(count)
+  expect(await grid.locator(".bookmark-card-tools").count()).toBeLessThan(count / 2)
+  await cards.nth(118).scrollIntoViewIfNeeded()
+  const grip = cards.nth(118).getByRole("button", { name: /调整.*的顺序/ })
+  await expect(grip).toBeInViewport()
+  await expect.poll(() => cards.evaluateAll((nodes) => {
+    const top = document.querySelector("[data-bookmark-toolbar]")!.getBoundingClientRect().bottom
+    return nodes.filter((el) => {
+      const rect = el.getBoundingClientRect()
+      return rect.top >= top && rect.bottom <= innerHeight && !el.querySelector("button")
+    }).length
+  })).toBe(0)
+  await grip.focus()
+  await page.keyboard.press("Space")
+  await expect(grip).toHaveAttribute("aria-pressed", "true")
+  await page.keyboard.press("ArrowDown")
+  await expect(page.locator('[aria-live="assertive"]')).toContainText("large-122")
+  await page.keyboard.press("Space")
+  await expect(cards.nth(122)).toHaveAttribute("data-bm-card-id", "large-118")
+  await toggle.focus()
+  await page.keyboard.press("Shift+Tab")
+  await expect(cards.last().getByRole("button", { name: "删除 书签 239" })).toBeFocused()
+})
+
+test("长列表按需绘制，收起途中反向展开时保留屏幕上的书签", async ({ page }) => {
+  const count = 240
+  await startLongList(page, count)
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  const grid = page.locator(gridSelector)
+  const toggle = page.locator(toggleSelector)
+  const viewport = page.locator("[data-bookmark-fold-viewport]")
+  await toggle.click()
+  await expect(grid.getByRole("link")).toHaveCount(count)
+  await expect(viewport).not.toHaveAttribute("data-bookmark-fold-motion", /.+/)
+  // All links are reachable; heavy artwork and drag tools stay bounded.
+  expect(await grid.locator(".bookmark-card-title").count()).toBeLessThan(count / 2)
+  expect(await grid.locator(".bookmark-card-tools").count()).toBeLessThanOrEqual(12)
+  const last = grid.getByRole("link").last()
+  await last.focus()
+  await expect(last).toBeFocused()
+  await expect(last.locator(".bookmark-card-title")).toHaveText("书签 239")
+  await page.keyboard.press("Tab")
+  await expect(toggle).toBeFocused()
+  await toggle.evaluate((button) => {
+    const scroller = button.closest<HTMLElement>(".startpage-scroll-viewport")!
+    scroller.scrollTop = scroller.scrollHeight
+  })
+  const reverse = await toggle.evaluate(async (button) => {
+    const scroller = button.closest<HTMLElement>(".startpage-scroll-viewport")!
+    const tail = scroller.querySelector('[data-bm-card-id="large-239"]')!
+    const frame = () => new Promise(requestAnimationFrame)
+    const top = () => tail.getBoundingClientRect().top
+    const height = scroller.scrollHeight
+    const initial = top()
+    button.click()
+    const compactHeight = scroller.scrollHeight
+    const start = scroller.scrollTop
+    for (let i = 0; i < 60 && scroller.scrollTop >= start - 12; i++) await frame()
+    const during = top()
+    button.click()
+    return { height, compactHeight, initial, during, reversed: top() }
+  })
+  expect(reverse.compactHeight).toBeLessThan(reverse.height / 2)
+  expect(Math.abs(reverse.during - reverse.reversed)).toBeLessThan(2)
+  await expect(viewport).not.toHaveAttribute("data-bookmark-fold-motion", /.+/)
+  await expect(toggle).toHaveAttribute("aria-expanded", "true")
+  await expect(grid.getByRole("link")).toHaveCount(count)
+  await expect(last).toBeInViewport()
+  await expect(last.locator(".bookmark-card-title")).toBeVisible()
+  const after = await last.evaluate((el) => el.getBoundingClientRect().top)
+  expect(Math.abs(after - reverse.initial)).toBeLessThan(2)
+  await toggle.click()
+  await expect(grid.getByRole("link")).toHaveCount(12)
+  await expect(toggle).toBeFocused()
+  await expect(toggle).toBeInViewport()
 })

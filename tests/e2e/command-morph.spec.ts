@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test"
-import { DEFAULT_THEME, STORAGE_KEYS } from "../../src/data/presets"
+import { DEFAULT_BOOKMARKS, DEFAULT_THEME, PRESET_CATALOG_VERSION, STORAGE_KEYS } from "../../src/data/presets"
 
 async function rect(target: Locator) {
   const bounds = await target.boundingBox()
@@ -8,6 +8,100 @@ async function rect(target: Locator) {
 }
 
 test.use({ viewport: { width: 1160, height: 800 } })
+
+test("命令面板长列表能滚到中段、用方向键跨页并精确命中末项", async ({ page }) => {
+  await page.addInitScript(({ keys, version, sample }) => {
+    const bookmarks = Array.from({ length: 480 }, (_, i) => ({
+      ...sample, id: "large-" + i, title: "书签 " + i, url: "https://example.org/" + i,
+    }))
+    localStorage.setItem(keys.presetVersion, version)
+    localStorage.setItem(keys.bookmarks, JSON.stringify(bookmarks))
+  }, { keys: STORAGE_KEYS, version: PRESET_CATALOG_VERSION, sample: DEFAULT_BOOKMARKS[0] })
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.getByRole("button", { name: "打开命令面板" }).click()
+  const panel = page.getByRole("dialog", { name: "全局命令面板" })
+  const input = panel.getByRole("combobox")
+  const list = panel.getByRole("listbox")
+  const selected = list.getByRole("option", { selected: true })
+  await expect(input).toBeFocused()
+  await expect(selected).toContainText("书签 0")
+  expect(await list.getByRole("option").count()).toBeLessThan(200)
+  await list.evaluate((el) => {
+    const first = el.querySelector('[role="option"]')!
+    el.scrollTop = first.getBoundingClientRect().height * 240
+  })
+  await expect(list.getByText("书签 243", { exact: true })).toBeInViewport()
+  await input.press("Home")
+  for (let i = 0; i < 43; i++) await input.press("ArrowDown")
+  await expect(selected).toContainText("书签 43")
+  await expect(selected).toBeInViewport()
+  await input.fill("书")
+  await expect(selected).toContainText("搜索")
+  await input.fill("书签 479")
+  await expect(selected).toContainText("书签 479")
+  await expect(selected).toBeInViewport()
+  await input.fill("")
+  await expect(selected).toContainText("书签 0")
+  await expect(selected).toBeInViewport()
+})
+
+test("输入导致结果变短时从当前高度收拢，不等到展开末帧才跳变", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 880 })
+  await page.clock.install()
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.getByRole("search").getByRole("textbox").focus()
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  try {
+    await page.keyboard.press("Control+k")
+    const panel = page.getByRole("dialog", { name: "全局命令面板" })
+    const input = panel.getByRole("combobox")
+    await expect(input).toBeFocused()
+    await page.clock.runFor(160)
+    const heights = [(await rect(panel)).height]
+    await input.fill("上海天气")
+    await expect(panel.getByRole("option")).toHaveCount(1)
+    for (let i = 0; i < 34; i++) {
+      await page.clock.runFor(16)
+      heights.push((await rect(panel)).height)
+    }
+    const content = await panel.locator("[cmdk-root]").evaluate(el => el.offsetHeight)
+    expect(Math.abs(heights.at(-1)! - content - 2)).toBeLessThan(2)
+    expect(heights[0] - heights.at(-1)!).toBeGreaterThan(250)
+    expect(heights.some(h => h > 250 && h < 450)).toBe(true)
+    for (let i = 1; i < heights.length; i++) {
+      expect(Math.abs(heights[i] - heights[i - 1])).toBeLessThan(100)
+    }
+  } finally {
+    await page.clock.resume()
+  }
+})
+
+test("便签收回途中再次按 Ctrl+. 从当前帧反向打开", async ({ page }) => {
+  await page.clock.install()
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.getByRole("button", { name: "打开便签待办" }).click()
+  const sheet = page.locator('[data-slot="morph-surface-shell"][aria-label="待办与便签"]')
+  await expect(sheet).toHaveAttribute("data-state", "open")
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  try {
+    const original = await sheet.elementHandle()
+    const full = await rect(sheet)
+    await page.keyboard.press("Escape")
+    await page.clock.runFor(112)
+    const returning = await rect(sheet)
+    expect(returning.width).toBeLessThan(full.width - 2)
+    await page.keyboard.press("Control+.")
+    await expect(sheet).toHaveAttribute("data-state", "open")
+    expect(await sheet.evaluate((el, first) => el === first, original)).toBe(true)
+    expect(Math.abs((await rect(sheet)).width - returning.width)).toBeLessThan(2)
+    await page.clock.runFor(700)
+    expect((await rect(sheet)).width).toBeCloseTo(full.width)
+  } finally {
+    await page.clock.resume()
+  }
+})
 
 test("keeps backdrop dimming steady when switching from notes to commands", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" })

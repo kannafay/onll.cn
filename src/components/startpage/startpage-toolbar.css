@@ -13,14 +13,10 @@
   position: fixed;
   inset: 0;
   z-index: 44;
-  background: rgb(0 0 0 / 38%);
-  opacity: 0;
   pointer-events: none;
+  background: var(--scrim);
+  opacity: 0;
   transition: opacity 240ms ease;
-}
-
-.dark #startpage-toolbar-backdrop {
-  background: rgb(0 0 0 / 58%);
 }
 
 #startpage-toolbar-backdrop[data-visible] {
@@ -48,6 +44,51 @@
   height: var(--toolbar-height);
 }
 
+@media (orientation: landscape) and (max-height: 31rem) {
+  .startpage-content main {
+    padding-top: 0.5rem;
+    gap: 1rem;
+  }
+  .startpage-hero {
+    gap: 0.75rem;
+  }
+  .startpage-hero header {
+    gap: 0;
+  }
+  .startpage-hero .clock-time {
+    font-size: 2rem;
+  }
+  .startpage-hero .clock-seconds {
+    font-size: 1.125rem;
+  }
+  .startpage-hero [data-intro="clock-meta"] {
+    font-size: 0.6875rem;
+    white-space: nowrap;
+    padding: 0;
+  }
+  .startpage-hero [data-intro="search-hints"] {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 31rem) and (min-width: 34rem) {
+  .startpage-hero {
+    flex-direction: row;
+    align-self: center;
+    width: 100%;
+    max-width: 55rem;
+    gap: 1.25rem;
+  }
+  .startpage-hero::before {
+    left: 6rem;
+    inset-block: -8rem;
+  }
+  .startpage-hero form {
+    min-width: 0;
+    flex: 1;
+  }
+}
+
 .startpage-toolbar {
   padding-block: var(--toolbar-padding-top) var(--toolbar-padding-block);
   padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
@@ -61,6 +102,10 @@
    scroll-padding to the whole scroller would also push its pinned buttons. */
 .startpage-content main :where(button, a, input, [tabindex]) {
   scroll-margin-top: calc(var(--toolbar-height) + 0.5rem);
+}
+
+.startpage-content [data-bm-card-id][data-editing] button {
+  scroll-margin-top: calc(var(--toolbar-height) + 3.75rem);
 }
 
 /* Mask the filters themselves. A faded or masked parent would isolate the

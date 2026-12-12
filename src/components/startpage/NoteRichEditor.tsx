@@ -1,11 +1,13 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef } from "react"
+import { shortcutModifier } from "@/lib/pageShortcuts"
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
 import StarterKit from "@tiptap/starter-kit"
 import Code from "@tiptap/extension-code"
 import Placeholder from "@tiptap/extension-placeholder"
 import TaskList from "@tiptap/extension-task-list"
 import TaskItem from "@tiptap/extension-task-item"
-import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
+import { OverlayScrollbarsComponent, type OverlayScrollbarsComponentRef } from "overlayscrollbars-react"
+import { panelScrollOptions } from "@/lib/scrollbars"
 import {
   BoldIcon,
   CodeIcon,
@@ -25,13 +27,6 @@ const NonInclusiveCode = Code.extend({
   inclusive: false,
 })
 
-const EDITOR_SCROLLBAR_OPTIONS = {
-  overflow: { x: "hidden" as const, y: "scroll" as const },
-  scrollbars: {
-    theme: "os-theme-onll",
-  },
-}
-
 interface NoteRichEditorProps {
   noteId: string
   content: string
@@ -48,6 +43,7 @@ export default function NoteRichEditor({
   onChange,
 }: NoteRichEditorProps) {
   const isDark = themeMode === "dark"
+  const scrollRef = useRef<OverlayScrollbarsComponentRef>(null)
   const onChangeRef = useRef(onChange)
   const lastEmittedRef = useRef<string>(normalizeNoteHtml(content))
   const lastNoteIdRef = useRef<string>(noteId)
@@ -96,6 +92,12 @@ export default function NoteRichEditor({
     },
   })
 
+  // Tiptap can attach its document after the viewport was initialized empty.
+  // Measure once when that editor mounts, before painting its first lines.
+  useLayoutEffect(() => {
+    if (editor) scrollRef.current?.osInstance()?.update()
+  }, [editor])
+
   useEffect(() => {
     if (!editor) return
     const normalized = normalizeNoteHtml(content)
@@ -143,7 +145,7 @@ export default function NoteRichEditor({
         },
         {
           id: "bold",
-          label: "加粗 (Ctrl+B)",
+          label: `加粗 (${shortcutModifier}+B)`,
           active: activeState?.bold ?? false,
           Icon: BoldIcon,
           action: () => editor?.chain().focus().toggleBold().run(),
@@ -255,9 +257,9 @@ export default function NoteRichEditor({
       </div>
 
       <OverlayScrollbarsComponent
-        defer
-        options={EDITOR_SCROLLBAR_OPTIONS}
-        className="min-h-60 flex-1"
+        ref={scrollRef}
+        options={panelScrollOptions}
+        className="min-h-0 flex-1"
       >
         <div
           onClick={(e) => {
@@ -265,7 +267,7 @@ export default function NoteRichEditor({
               editor?.chain().focus("end").run()
             }
           }}
-          className="min-h-full cursor-text px-4 py-3"
+          className="notes-document min-h-full cursor-text px-4 py-3"
         >
           <EditorContent editor={editor} />
         </div>

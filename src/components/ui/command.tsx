@@ -1,5 +1,6 @@
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"
+import { mountScrollViewport } from "@/lib/scrollbars"
 import { cn } from "cn"
 import { SearchIcon, CheckIcon } from "lucide-react"
 import {
@@ -72,7 +73,7 @@ function CommandInput({
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "h-full w-full bg-transparent text-[14.5px] text-foreground outline-hidden placeholder:text-muted-foreground/65 disabled:cursor-not-allowed disabled:opacity-50",
+          "h-full w-full bg-transparent text-[14.5px] text-foreground outline-hidden placeholder:text-placeholder disabled:cursor-not-allowed disabled:opacity-50",
           className
         )}
         {...props}
@@ -89,14 +90,17 @@ function CommandList({
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.List>) {
   return (
-    <CommandPrimitive.List
-      data-slot="command-list"
-      className={cn(
-        "os-theme-onll max-h-72 overflow-x-hidden overflow-y-auto overscroll-y-contain scroll-py-2 p-2 outline-none [scrollbar-color:var(--os-handle-bg)_transparent] [scrollbar-gutter:stable] [scrollbar-width:thin]",
-        className
-      )}
-      {...props}
-    />
+    <div
+      ref={mountScrollViewport}
+      data-overlayscrollbars-initialize=""
+      className={cn("max-h-72", className)}
+    >
+      <CommandPrimitive.List
+        data-slot="command-list"
+        className="overscroll-y-contain scroll-py-2 outline-none [&>[cmdk-list-sizer]]:p-2"
+        {...props}
+      />
+    </div>
   )
 }
 
@@ -124,7 +128,7 @@ function CommandGroup({
     <CommandPrimitive.Group
       data-slot="command-group"
       className={cn(
-        "overflow-hidden py-1 text-foreground **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-[11px] **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:tracking-wide **:[[cmdk-group-heading]]:text-muted-foreground/80",
+        "overflow-hidden py-1 text-foreground **:[[cmdk-group-heading]]:px-2.5 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-[11px] **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:tracking-wide **:[[cmdk-group-heading]]:text-muted-foreground",
         className
       )}
       {...props}
@@ -154,7 +158,7 @@ function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "group/command-item relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13.5px] transition-colors outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-foreground/[0.08] data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
+        "group/command-item relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13.5px] transition-colors outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-ring/12 data-selected:inset-ring data-selected:inset-ring-ring/30 data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
         "[contain-intrinsic-block-size:auto_1.25rem] [content-visibility:auto]",
         className
       )}

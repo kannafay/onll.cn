@@ -45,6 +45,34 @@ async function openNotes(page: Page) {
   await expect(page.getByRole("textbox", { name: "便签标题" })).toBeVisible()
 }
 
+test("连续切换便签时标题即时跟随，输入与撤销只影响当前便签", async ({ page }) => {
+  await openNotes(page)
+  const body = page.getByLabel("便签正文")
+  await expect(body).toContainText("原始正文")
+  const titles = await page.getByRole("tablist", { name: "便签列表" }).evaluate(async (list) => {
+    const titles = []
+    for (const id of ["second", "first", "second"]) {
+      list.querySelector<HTMLButtonElement>(`[data-note-tab-id="${id}"]`)!.click()
+      await new Promise(requestAnimationFrame)
+      titles.push(document.querySelector<HTMLInputElement>('[aria-label="便签标题"]')?.value)
+    }
+    return titles
+  })
+  expect(titles).toEqual(["第二篇", "第一篇", "第二篇"])
+  await expect(body).toContainText("第二段")
+  await body.click()
+  await page.keyboard.type("test")
+  await expect(body).toContainText("test")
+  await page.keyboard.press("Control+z")
+  await expect(body).toHaveText("第二段")
+  await body.fill("仅更新第二篇")
+  await page.getByRole("tab", { name: "第一篇" }).click()
+  await expect(body).toHaveText("原始正文")
+  await expect.poll(() => page.evaluate((key) =>
+    JSON.parse(localStorage.getItem(key)!).map((note: { content: string }) => note.content), key
+  )).toEqual(["<p>原始正文</p>", "<p>仅更新第二篇</p>"])
+})
+
 test("保留未保存草稿，刷新后可重试并保留其他标签页的编辑", async ({
   page,
   context,

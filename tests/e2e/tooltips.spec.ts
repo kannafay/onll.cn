@@ -5,11 +5,25 @@ import {
   STORAGE_KEYS,
 } from "../../src/data/presets"
 
+test("长分组名第一次悬停就显示完整内容，短名称不重复提示", async ({ page }) => {
+  const name = "常用分组页签长标题测试常用推荐示例网络收藏夹"
+  await page.addInitScript(({ key, name }) => {
+    localStorage.setItem(key, JSON.stringify([{ id: "long-name", name }]))
+  }, { key: STORAGE_KEYS.groups, name })
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  const tabs = page.getByRole("tablist", { name: "书签分组" })
+  const longLabel = tabs.getByText(name, { exact: true })
+  await longLabel.hover()
+  await expect(page.getByRole("tooltip", { name })).toBeVisible()
+  await tabs.getByText("全部", { exact: true }).hover()
+  await expect(page.getByRole("tooltip")).toHaveCount(0)
+})
+
 test("bookmark actions use the shared tooltip for pointer and keyboard input", async ({
   page,
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" })
-  await page.getByRole("button", { name: "标签管理", exact: true }).click()
+  await page.getByRole("button", { name: "编辑书签", exact: true }).click()
   const card = page.locator('[data-bm-card-id="bm-github"]')
   const edit = card.getByRole("button", { name: "编辑 GitHub", exact: true })
   const remove = card.getByRole("button", { name: "删除 GitHub", exact: true })
@@ -168,14 +182,14 @@ test("卡片滚出面板时解除提示和朗读关联，滚回后保留键盘�
   await dialog.getByRole("button", { name: "下一页" }).focus()
   await page.keyboard.press("Tab")
   await expect(shape).toHaveAccessibleDescription("几何光格")
-  const scroll = dialog.locator(":scope > .no-scrollbar")
+  const scroll = dialog.locator('[data-slot="morph-surface-body"] > [data-overlayscrollbars-viewport]')
   await scroll.evaluate((el) => {
     el.scrollTop = el.scrollHeight
   })
   await expect
     .poll(() =>
       shape.evaluate((el) => {
-        const scroller = el.closest(".no-scrollbar")!
+        const scroller = el.closest("[data-overlayscrollbars-viewport]")!
         return (
           el.getBoundingClientRect().bottom <=
           scroller.getBoundingClientRect().top

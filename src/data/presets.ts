@@ -1,4 +1,5 @@
 import { DEFAULT_CUSTOM_BACKGROUND } from "@/lib/customBackground"
+import { shortcutModifier } from "@/lib/pageShortcuts"
 import { GALLERY_BACKGROUND_IDS } from "@/types/startpage"
 import type {
   BackgroundColorPreset,
@@ -656,7 +657,7 @@ export const DEFAULT_TODOS: TodoItem[] = [
   },
   {
     id: "todo-2",
-    text: "按 Ctrl + K 体验全局命令面板",
+    text: `按 ${shortcutModifier} + K 体验全局命令面板`,
     done: false,
     createdAt: Date.now() - 1800_000,
   },
@@ -667,7 +668,7 @@ export const DEFAULT_NOTES: NoteItem[] = [
     id: "note-welcome",
     title: "快捷提示",
     content:
-      "<ul><li><p>用搜索框左侧的按钮切换搜索引擎，输入网址后按回车可直接访问。</p></li><li><p>在首页按 <code>Ctrl + K</code>（macOS 为 <code>⌘ + K</code>）可打开命令面板。</p></li><li><p>便签支持 <code>-</code> 列表、<code>[]</code> 任务清单、<code>##</code> 标题与代码块（输入后按空格触发），可在右上角的主题设置中备份。</p></li></ul>",
+      `<ul><li><p>用搜索框左侧的按钮切换搜索引擎，输入网址后按回车可直接访问。</p></li><li><p>在首页按 <code>${shortcutModifier} + K</code> 可打开命令面板。</p></li><li><p>便签支持 <code>-</code> 列表、<code>[]</code> 任务清单、<code>##</code> 标题与代码块（输入后按空格触发），可在右上角的主题设置中备份。</p></li></ul>`,
     updatedAt: Date.now(),
   },
 ]

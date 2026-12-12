@@ -49,10 +49,8 @@ export function GlassActionButton({
       data-glass-action-frame={variant}
       data-glass-density={density}
       className={cn(
-        "rounded-full p-0 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
-        disabled
-          ? "opacity-50"
-          : "motion-safe:transition-transform motion-safe:duration-150 motion-safe:active:scale-[0.96]"
+        "rounded-full p-0 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring motion-safe:transition-[opacity,scale] motion-safe:duration-150",
+        disabled ? "opacity-50" : "motion-safe:active:scale-[0.96]"
       )}
       style={
         (isTinted
@@ -121,7 +119,7 @@ export function GlassIconButton({
       type={type}
       data-glass-icon={variant}
       className={cn(
-        "inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:scale-[0.96] [&>svg]:size-4",
+        "inline-flex size-8 shrink-0 items-center justify-center rounded-full motion-safe:transition-[color,background-color,scale] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:scale-[0.96] [&>svg]:size-4",
         variant === "destructive"
           ? "bg-rose-500/10 text-rose-700 enabled:hover:bg-rose-500/18 enabled:hover:text-rose-800 dark:text-rose-300 dark:enabled:hover:text-rose-200"
           : "bg-foreground/[0.05] text-muted-foreground enabled:hover:bg-foreground/12 enabled:hover:text-foreground",

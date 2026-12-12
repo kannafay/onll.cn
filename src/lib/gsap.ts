@@ -39,6 +39,12 @@ export const EASE_FLUID_OPEN = CustomEase.create(
   "M0,0 C0.12,0.68 0.22,1.15 0.38,1.15 0.5,1.15 0.58,0.975 0.7,0.975 0.8,0.975 0.88,1.004 1,1"
 )
 
+// Ease into the same 400 ms expansion after clearing adjacent toolbar buttons.
+export const EASE_POPOVER_GROW = CustomEase.create(
+  "popoverGrow",
+  "M0,0 C0.08,0 0.12,0.005 0.16,0.06 0.27,0.21 0.24,0.98 0.52,1 0.76,1 0.88,1 1,1"
+)
+
 /**
  * High-momentum suction into the pill dock: strong mid-flight acceleration
  * and smooth brake strictly <= 1.0 so height never crushes or clips text.

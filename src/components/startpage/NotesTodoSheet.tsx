@@ -7,8 +7,9 @@ import {
   useRef,
   useState,
 } from "react"
-import { AnimatePresence, LayoutGroup, motion } from "motion/react"
+import { AnimatePresence, LayoutGroup, motion, useIsPresent, useReducedMotion } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
+import { mountScrollViewport, panelScrollOptions } from "@/lib/scrollbars"
 import {
   CheckCheckIcon,
   CheckCircle2Icon,
@@ -36,12 +37,17 @@ import { useSmoothHorizontalScroll } from "@/hooks/useSmoothHorizontalScroll"
 import { EASE_AURORA_EXPO, gsap } from "@/lib/gsap"
 import { extractNotePlainText, getNoteStats } from "@/lib/noteContent"
 import { createId } from "@/lib/url"
+import { navigateTabs, shortcutModifier } from "@/lib/pageShortcuts"
 import type { NoteItem, ThemeMode, TodoItem } from "@/types/startpage"
 import "./card-actions.css"
+import "./notes-sheet.css"
 
-const NoteRichEditor = lazy(
-  () => import("@/components/startpage/NoteRichEditor")
-)
+const loadNoteEditor = () => import("@/components/startpage/NoteRichEditor")
+const NoteRichEditor = lazy(loadNoteEditor)
+function preloadNoteEditor() {
+  // A failed speculative request can be retried by React.lazy when opened.
+  void loadNoteEditor().catch(() => undefined)
+}
 
 interface NotesTodoSheetProps {
   open: boolean
@@ -56,7 +62,7 @@ interface NotesTodoSheetProps {
   onExportBackup: () => void
   onChangeTodos: (
     updater: TodoItem[] | ((prev: TodoItem[]) => TodoItem[])
-  ) => void
+  ) => boolean
   onChangeNotes: (
     updater: NoteItem[] | ((prev: NoteItem[]) => NoteItem[])
   ) => void
@@ -79,32 +85,11 @@ const CHECK_SPRING = {
   mass: 0.65,
 }
 
-const NOTES_SCROLLBAR_OPTIONS = {
-  overflow: { x: "hidden" as const, y: "scroll" as const },
-  scrollbars: {
-    theme: "os-theme-onll",
-  },
-}
-
+// Switch the interactive content in the same commit as its selected tab.
+// Waiting for an exit used to leave the old editor active under the new title.
 const TAB_SLIDE_VARIANTS = {
-  enter: (dir: 1 | -1) => ({
-    opacity: 0,
-    x: dir * 10,
-    scale: 0.994,
-    filter: "blur(2px)",
-  }),
-  center: {
-    opacity: 1,
-    x: 0,
-    scale: 1,
-    filter: "blur(0px)",
-  },
-  exit: (dir: 1 | -1) => ({
-    opacity: 0,
-    x: dir * -8,
-    scale: 0.995,
-    filter: "blur(1.5px)",
-  }),
+  enter: (dir: 1 | -1) => ({ opacity: 0.65, x: dir * 10 }),
+  center: { opacity: 1, x: 0 },
 }
 
 type NoteMotionMeta = {
@@ -113,54 +98,12 @@ type NoteMotionMeta = {
 }
 
 const NOTE_STAGE_VARIANTS = {
-  enter: (meta: NoteMotionMeta) =>
-    meta.kind === "create"
-      ? {
-          opacity: 0,
-          y: 12,
-          scale: 0.982,
-          filter: "blur(2.5px)",
-        }
-      : meta.kind === "delete"
-        ? {
-            opacity: 0,
-            y: 6,
-            scale: 0.988,
-            filter: "blur(2px)",
-          }
-        : {
-            opacity: 0,
-            x: meta.dir * 12,
-            scale: 0.994,
-            filter: "blur(2px)",
-          },
-  center: {
-    opacity: 1,
-    x: 0,
-    y: 0,
-    scale: 1,
-    filter: "blur(0px)",
-  },
-  exit: (meta: NoteMotionMeta) =>
-    meta.kind === "create"
-      ? {
-          opacity: 0,
-          y: -6,
-          scale: 0.99,
-          filter: "blur(1.5px)",
-        }
-      : meta.kind === "delete"
-        ? {
-            opacity: 0,
-            scale: 0.975,
-            filter: "blur(2px)",
-          }
-        : {
-            opacity: 0,
-            x: meta.dir * -10,
-            scale: 0.995,
-            filter: "blur(1.5px)",
-          },
+  enter: ({ dir, kind }: NoteMotionMeta) => ({
+    opacity: 0.65,
+    x: kind === "switch" ? dir * 12 : 0,
+    y: kind === "create" ? 12 : kind === "delete" ? 6 : 0,
+  }),
+  center: { opacity: 1, x: 0, y: 0 },
 }
 
 function formatTodoTime(timestamp: number): string {
@@ -180,6 +123,23 @@ function formatTodoTime(timestamp: number): string {
     month: "numeric",
     day: "numeric",
   }).format(date)
+}
+
+function SheetNotice({ children }: { children: React.ReactNode }) {
+  const present = useIsPresent()
+  const reduced = useReducedMotion()
+  return (
+    <motion.div
+      inert={!present}
+      className="flow-root shrink-0 overflow-clip"
+      initial={reduced ? false : { height: 0, opacity: 0 }}
+      animate={{ height: "auto", opacity: 1 }}
+      exit={{ height: 0, opacity: 0 }}
+      transition={{ duration: reduced ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {children}
+    </motion.div>
+  )
 }
 
 function AnimatedCount({
@@ -228,7 +188,10 @@ export function NotesTodoSheet({
 }: NotesTodoSheetProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>("todo")
   const [todoDraft, setTodoDraft] = useState("")
-  const [todoEdit, setTodoEdit] = useState<{ id: string; text: string } | null>(null)
+  // Keep edits in the sheet when a filter, tab or Escape hides the row.
+  const [todoEdits, setTodoEdits] = useState(new Map<string, { text: string }>())
+  const [deletedTodos, setDeletedTodos] = useState<{ item: TodoItem; index: number }[][]>([])
+  const lastBatch = deletedTodos.at(-1)
   const [filter, setFilter] = useState<TodoFilter>("all")
   const [todoEnterDelay, setTodoEnterDelay] = useState(0)
   const [activeNoteId, setActiveNoteId] = useState<string>(notes[0]?.id ?? "")
@@ -243,15 +206,6 @@ export function NotesTodoSheet({
   const unsavedTodos = isUnsaved(todoSave.status)
   const hasUnsaved = unsavedNotes || unsavedTodos
   const memoryOnly = noteSave.status === "memory-draft" || todoSave.status === "memory-draft"
-  useEffect(() => {
-    if (!hasUnsaved) return
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = "改动尚未保存"
-    }
-    window.addEventListener("beforeunload", warn)
-    return () => window.removeEventListener("beforeunload", warn)
-  }, [hasUnsaved])
   const noteChipsRef = useRef<HTMLDivElement>(null)
   const [noteScrollEdges, setNoteScrollEdges] = useState({
     left: false,
@@ -313,13 +267,8 @@ export function NotesTodoSheet({
     updateNoteScrollEdges()
     const observer = new ResizeObserver(updateNoteScrollEdges)
     observer.observe(el)
-    const raf = window.requestAnimationFrame(updateNoteScrollEdges)
-    const settleTimer = window.setTimeout(updateNoteScrollEdges, 320)
-    return () => {
-      window.cancelAnimationFrame(raf)
-      window.clearTimeout(settleTimer)
-      observer.disconnect()
-    }
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
+    return () => observer.disconnect()
   }, [open, activeTab, notes.length, updateNoteScrollEdges])
 
   const currentNoteId = currentNote?.id ?? ""
@@ -389,7 +338,6 @@ export function NotesTodoSheet({
         })
         .map((item) => item.id)
     )
-    if (todoEdit && !nextIds.has(todoEdit.id)) setTodoEdit(null)
     const hasExiting = visibleTodos.some((item) => !nextIds.has(item.id))
     setTodoEnterDelay(hasExiting ? 0.085 : 0)
     setFilter(nextFilter)
@@ -411,8 +359,16 @@ export function NotesTodoSheet({
     if (filter === "done") setFilter("all")
   }
 
-  const finishTodoEdit = (form: HTMLFormElement | null) => {
-    setTodoEdit(null)
+  const editTodo = (id: string, text: string) => {
+    setTodoEdits((prev) => new Map(prev).set(id, { text }))
+  }
+
+  const finishTodoEdit = (id: string, form: HTMLFormElement | null) => {
+    setTodoEdits((prev) => {
+      const next = new Map(prev)
+      next.delete(id)
+      return next
+    })
     form?.parentElement
       ?.querySelector<HTMLButtonElement>('[role="checkbox"]')
       ?.focus({ preventScroll: true })
@@ -423,18 +379,17 @@ export function NotesTodoSheet({
     item: TodoItem
   ) => {
     event.preventDefault()
-    const text = todoEdit?.id === item.id ? todoEdit.text.trim() : ""
+    const text = todoEdits.get(item.id)?.text.trim()
     if (!text) return
     if (text !== item.text) {
       onChangeTodos((prev) =>
         prev.map((todo) => (todo.id === item.id ? { ...todo, text } : todo))
       )
     }
-    finishTodoEdit(event.currentTarget)
+    finishTodoEdit(item.id, event.currentTarget)
   }
 
   const handleToggleTodo = (id: string) => {
-    if (todoEdit?.id === id && filter !== "all") setTodoEdit(null)
     setTodoEnterDelay(0)
     onChangeTodos((prev) =>
       prev.map((item) =>
@@ -443,18 +398,29 @@ export function NotesTodoSheet({
     )
   }
 
-  const handleDeleteTodo = (id: string) => {
+  const removeTodos = (matches: (item: TodoItem) => boolean) => {
+    const removed = todos.flatMap((item, index) => matches(item) ? [{ item, index }] : [])
+    if (!removed.length) return
     setTodoEnterDelay(0)
-    onChangeTodos((prev) => prev.filter((item) => item.id !== id))
+    setDeletedTodos((prev) => [...prev, removed])
+    onChangeTodos((prev) => prev.filter((item) => !matches(item)))
   }
 
-  const handleClearCompleted = () => {
-    if (todoEdit && todos.some((item) => item.id === todoEdit.id && item.done)) {
-      setTodoEdit(null)
-    }
+  const undoDeleteTodos = () => {
+    if (!lastBatch) return
     setTodoEnterDelay(0)
-    onChangeTodos((prev) => prev.filter((item) => !item.done))
-    toast.success("已清理完成的待办")
+    onChangeTodos((prev) => {
+      const next = [...prev]
+      const ids = new Set(prev.map((item) => item.id))
+      for (const { item, index } of lastBatch) {
+        if (!ids.has(item.id)) next.splice(index, 0, item)
+      }
+      return next
+    })
+    setDeletedTodos((prev) => prev.slice(0, -1))
+    if (filter !== "all" && lastBatch.some(({ item }) => item.done !== (filter === "done"))) {
+      setFilter("all")
+    }
   }
 
   const handleSelectNote = (nextId: string) => {
@@ -536,7 +502,7 @@ export function NotesTodoSheet({
     }
   }
 
-  const tabDirection: 1 | -1 = activeTab === "notes" ? 1 : -1
+  const reduceMotion = useReducedMotion()
   const canSubmitTodo = todoDraft.trim().length > 0
   const noteStats = useMemo(
     () => getNoteStats(currentNote?.content ?? ""),
@@ -554,8 +520,7 @@ export function NotesTodoSheet({
       showCloseButton={false}
       themeMode={themeMode}
       ariaLabel="待办与便签"
-      contentClassName="flex h-full flex-col"
-      onClosed={() => setTodoEdit(null)}
+      contentClassName="notes-sheet flex h-(--morph-content-limit) flex-col"
     >
       <span
         aria-hidden="true"
@@ -568,7 +533,7 @@ export function NotesTodoSheet({
 
       <div
         data-morph-stagger
-        className="flex items-center justify-between gap-3 px-5 pt-5 pb-3.5"
+        className="notes-heading flex shrink-0 items-center justify-between gap-3 px-5 pt-5 pb-3.5"
       >
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-foreground/[0.09] bg-foreground/[0.05] text-foreground/80 shadow-[inset_0_1px_0_var(--glass-highlight)]">
@@ -580,10 +545,10 @@ export function NotesTodoSheet({
                 待办与便签
               </h2>
               <kbd className="hidden rounded-md bg-foreground/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline">
-                Ctrl .
+                {shortcutModifier} .
               </kbd>
             </div>
-            <p className="truncate text-[11.5px] text-muted-foreground/85">
+            <p className="truncate text-[11.5px] text-muted-foreground">
               本地自动保存，随时捕捉灵感与今日计划
             </p>
           </div>
@@ -697,8 +662,8 @@ export function NotesTodoSheet({
       </div>
 
       <LayoutGroup id="notes-todo-sheet">
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-5 pb-5">
-          <div data-morph-stagger>
+        <div className="notes-body flex min-h-0 flex-1 flex-col overflow-hidden pb-5">
+          <div data-morph-stagger className="notes-tabs shrink-0 px-(--notes-inset)">
             <SpotlightCard
               theme={themeMode}
               spotlightColor={spotlightColor}
@@ -708,6 +673,8 @@ export function NotesTodoSheet({
               softness={0.85}
               proximity={44}
               role="tablist"
+              aria-label="待办与便签"
+              onKeyDown={navigateTabs}
               className="grid grid-cols-2 gap-1 rounded-full p-1"
               style={
                 {
@@ -742,10 +709,9 @@ export function NotesTodoSheet({
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    onClick={() => {
-                      if (id !== activeTab) setTodoEdit(null)
-                      setActiveTab(id)
-                    }}
+                    tabIndex={selected ? 0 : -1}
+                    onPointerEnter={id === "notes" ? preloadNoteEditor : undefined}
+                    onClick={() => setActiveTab(id)}
                     className={cn(
                       "relative z-10 inline-flex h-8.5 items-center justify-center rounded-full text-xs font-medium transition-colors duration-200",
                       selected
@@ -796,7 +762,7 @@ export function NotesTodoSheet({
                         >
                           <span
                             className={cn(
-                              "inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold",
+                              "inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold motion-safe:transition-colors",
                               selected
                                 ? "bg-foreground/12 text-foreground"
                                 : "bg-foreground/7 text-muted-foreground"
@@ -813,82 +779,89 @@ export function NotesTodoSheet({
             </SpotlightCard>
           </div>
 
-          <div data-morph-stagger className="flex min-h-0 flex-1 flex-col">
-            {hasUnsaved && (
-              <div className="mt-3 shrink-0 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-foreground">
-                <p role="alert" className="font-medium">
-                  {unsavedNotes && unsavedTodos
-                    ? "便签和待办"
-                    : unsavedNotes
-                      ? "便签"
-                      : "待办"}
-                  未保存到本机
-                </p>
-                <p className="mt-1 leading-relaxed">
-                  {memoryOnly
-                    ? "草稿仅在内存中。请先导出备份，再离开页面。"
-                    : "草稿已暂存在此标签页。关闭前请重试或导出备份。"}
-                </p>
-                <div className="mt-1 flex gap-2">
-                  <button
-                    type="button"
-                    className="min-h-9 rounded-md px-2 font-semibold hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring"
-                    onClick={() => {
-                      const notesSaved = !unsavedNotes || noteSave.retry()
-                      const todosSaved = !unsavedTodos || todoSave.retry()
-                      if (!notesSaved || !todosSaved) {
-                        toast.error("保存仍然失败，请检查浏览器存储权限或释放空间后重试")
-                      }
-                    }}
-                  >
-                    重试保存
-                  </button>
-                  <button
-                    type="button"
-                    className="min-h-9 rounded-md px-2 hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring"
-                    onClick={onExportBackup}
-                  >
-                    导出备份
-                  </button>
-                </div>
-              </div>
-            )}
-            {activeTab === "notes" && lastDeleted && (
-              <div className="mt-3 flex shrink-0 items-center gap-2 rounded-lg bg-foreground/5 px-2.5 text-xs">
-                <span role="status" className="min-w-0 flex-1 truncate">
-                  已删除「{lastDeleted.note.title || "无标题便签"}」
-                </span>
-                <button
-                  type="button"
-                  aria-label="撤销删除便签"
-                  onClick={undoDeleteNote}
-                  className="min-h-10 rounded-md px-2 font-semibold hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  撤销
-                </button>
-                <button
-                  type="button"
-                  aria-label="关闭删除提示"
-                  onClick={() => setDeletedNotes([])}
-                  className="grid size-10 place-items-center rounded-md text-muted-foreground hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  <XIcon className="size-3.5" />
-                </button>
-              </div>
-            )}
-            <AnimatePresence mode="wait" initial={false} custom={tabDirection}>
+          <div className="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-(--notes-inset)">
+            <AnimatePresence initial={false}>
+              {hasUnsaved && (
+                <SheetNotice key="storage">
+                  <div data-morph-stagger className="mt-3 shrink-0 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-foreground">
+                    <p role="alert" className="font-medium">
+                      {unsavedNotes && unsavedTodos
+                        ? "便签和待办"
+                        : unsavedNotes
+                          ? "便签"
+                          : "待办"}
+                      未保存到本机
+                    </p>
+                    <p className="mt-1 leading-relaxed">
+                      {memoryOnly
+                        ? "草稿仅在内存中。请先导出备份，再离开页面。"
+                        : "草稿已暂存在此标签页。关闭前请重试或导出备份。"}
+                    </p>
+                    <div className="mt-1 flex gap-2">
+                      <button
+                        type="button"
+                        className="min-h-9 rounded-md px-2 font-semibold motion-safe:transition-colors hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring"
+                        onClick={() => {
+                          const notesSaved = !unsavedNotes || noteSave.retry()
+                          const todosSaved = !unsavedTodos || todoSave.retry()
+                          if (!notesSaved || !todosSaved) {
+                            toast.error("保存仍然失败，请检查浏览器存储权限或释放空间后重试")
+                          }
+                        }}
+                      >
+                        重试保存
+                      </button>
+                      <button
+                        type="button"
+                        className="min-h-9 rounded-md px-2 motion-safe:transition-colors hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring"
+                        onClick={onExportBackup}
+                      >
+                        导出备份
+                      </button>
+                    </div>
+                  </div>
+                </SheetNotice>
+              )}
+              {(activeTab === "notes" ? lastDeleted : lastBatch) && (
+                <SheetNotice key="undo">
+                  <div data-morph-stagger className="mt-3 flex shrink-0 items-center gap-2 rounded-lg bg-foreground/5 px-2.5 text-xs">
+                    <span role="status" className="min-w-0 flex-1 truncate">
+                      {activeTab === "notes"
+                        ? `已删除「${lastDeleted?.note.title || "无标题便签"}」`
+                        : `已删除 ${lastBatch?.length} 条待办`}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={activeTab === "notes" ? "撤销删除便签" : "撤销删除待办"}
+                      onClick={activeTab === "notes" ? undoDeleteNote : undoDeleteTodos}
+                      className="min-h-10 rounded-md px-2 font-semibold motion-safe:transition-colors hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      撤销
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="关闭删除提示"
+                      onClick={() => activeTab === "notes" ? setDeletedNotes([]) : setDeletedTodos([])}
+                      className="grid size-10 place-items-center rounded-md text-muted-foreground motion-safe:transition-colors hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <XIcon className="size-3.5" />
+                    </button>
+                  </div>
+                </SheetNotice>
+              )}
+            </AnimatePresence>
+            <>
               {activeTab === "todo" ? (
                 <motion.div
                   key="drawer-todo"
                   custom={-1}
                   variants={TAB_SLIDE_VARIANTS}
-                  initial="enter"
+                  initial={reduceMotion ? false : "enter"}
                   animate="center"
-                  exit="exit"
                   transition={{ duration: 0.19, ease: [0.22, 1, 0.36, 1] }}
-                  className="mt-4 flex min-h-0 flex-1 flex-col gap-3.5"
+                  className="todo-pane mt-4 flex min-h-48 flex-1 flex-col gap-3.5"
                 >
-                  <form onSubmit={handleAddTodo}>
+                  <form data-morph-stagger onSubmit={handleAddTodo}>
                     <SpotlightCard
                       theme={themeMode}
                       spotlightColor={spotlightColor}
@@ -916,7 +889,7 @@ export function NotesTodoSheet({
                         onChange={(e) => setTodoDraft(e.target.value)}
                         placeholder="添加今日待办，按回车创建…"
                         aria-label="添加待办事项"
-                        className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-muted-foreground/55 focus:outline-none"
+                        className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-placeholder focus:outline-none"
                       />
                       <SimpleTooltip content="添加待办" side="top">
                         <motion.button
@@ -937,7 +910,7 @@ export function NotesTodoSheet({
                     </SpotlightCard>
                   </form>
 
-                  <div className="relative z-10 flex items-center justify-between gap-2 text-xs">
+                  <div data-morph-stagger className="todo-filters relative z-10 flex shrink-0 items-center justify-between gap-2 text-xs whitespace-nowrap">
                     <SpotlightCard
                       theme={themeMode}
                       spotlightColor={spotlightColor}
@@ -948,6 +921,7 @@ export function NotesTodoSheet({
                       proximity={40}
                       role="tablist"
                       aria-label="待办筛选"
+                      onKeyDown={navigateTabs}
                       className="inline-flex items-center gap-0.5 rounded-full p-1"
                       style={
                         {
@@ -988,12 +962,13 @@ export function NotesTodoSheet({
                             type="button"
                             role="tab"
                             aria-selected={active}
+                            tabIndex={active ? 0 : -1}
                             onClick={() => handleSelectFilter(key)}
                             className={cn(
                               "relative z-10 inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors duration-200",
                               active
                                 ? "text-foreground"
-                                : "text-foreground/65 hover:text-foreground"
+                                : "text-foreground/80 hover:text-foreground"
                             )}
                           >
                             {active && (
@@ -1013,10 +988,10 @@ export function NotesTodoSheet({
                             <AnimatedCount
                               value={count}
                               className={cn(
-                                "text-[10.5px]",
+                                "todo-filter-count text-[10.5px] motion-safe:transition-colors",
                                 active
                                   ? "text-foreground/75"
-                                  : "text-muted-foreground/75"
+                                  : "text-muted-foreground"
                               )}
                             />
                           </button>
@@ -1032,8 +1007,9 @@ export function NotesTodoSheet({
                           animate={{ opacity: 1, scale: 1 }}
                           exit={{ opacity: 0, scale: 0.92 }}
                           transition={{ duration: 0.16 }}
-                          onClick={handleClearCompleted}
-                          className="inline-flex h-7 items-center gap-1 rounded-full bg-foreground/[0.05] px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+                          onClick={() => removeTodos((item) => item.done)}
+                          aria-label="清理已完成待办"
+                          className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-full bg-foreground/[0.05] px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
                         >
                           <CheckCheckIcon className="size-3" />
                           <span>清理</span>
@@ -1043,15 +1019,16 @@ export function NotesTodoSheet({
                   </div>
 
                   <OverlayScrollbarsComponent
-                    defer
-                    options={NOTES_SCROLLBAR_OPTIONS}
-                    className="-mx-2 -mt-2.5 min-h-0 flex-1"
+                    data-morph-rows=".todo-card, [data-todo-empty] > *"
+                    options={panelScrollOptions}
+                    className="-mx-(--notes-inset) -mt-2.5 min-h-0 flex-1"
                   >
-                    <ul className="relative flex flex-col gap-2 px-2 pt-2.5 pb-2.5">
+                    <ul className="relative flex flex-col gap-2 px-(--notes-inset) py-2.5">
                       <AnimatePresence mode="popLayout" initial={false}>
                         {visibleTodos.length === 0 ? (
                           <motion.li
                             key={`todo-empty-${filter}`}
+                            data-todo-empty
                             layout="position"
                             initial={{ opacity: 0, scale: 0.92, y: 8 }}
                             animate={{
@@ -1094,7 +1071,7 @@ export function NotesTodoSheet({
                           visibleTodos.map((item, index) => {
                             const enterDelay =
                               todoEnterDelay + Math.min(index, 8) * 0.02
-                            const draft = todoEdit?.id === item.id ? todoEdit : null
+                            const draft = todoEdits.get(item.id) ?? null
                             const editLabel = draft ? "保存待办" : "编辑待办"
                             const secondaryLabel = draft ? "取消编辑" : "删除待办"
                             return (
@@ -1155,7 +1132,7 @@ export function NotesTodoSheet({
                                   spotlightSize={220}
                                   softness={0.85}
                                   proximity={44}
-                                  className="todo-card relative flex items-start gap-3 rounded-xl py-3 pr-15 pl-3.5 transition-opacity duration-200"
+                                  className="todo-card relative flex items-start gap-3 rounded-xl py-3 pr-15 pl-3.5 motion-safe:transition-colors duration-200"
                                   style={
                                     {
                                       "--spotlight-card-surface": item.done
@@ -1210,8 +1187,8 @@ export function NotesTodoSheet({
                                     className={cn(
                                       "relative mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border transition-all duration-200 focus-visible:outline-2 focus-visible:outline-ring",
                                       item.done
-                                        ? "border-transparent text-foreground"
-                                        : "border-foreground/25 bg-foreground/[0.03] hover:border-foreground/45"
+                                        ? "border-ring/80 text-foreground"
+                                        : "border-foreground/50 bg-foreground/[0.03] hover:border-ring"
                                     )}
                                     style={
                                       item.done
@@ -1219,7 +1196,6 @@ export function NotesTodoSheet({
                                             backgroundColor: isDark
                                               ? `color-mix(in srgb, ${spotlightColor} 28%, rgba(255, 255, 255, 0.14))`
                                               : `color-mix(in srgb, ${spotlightColor} 26%, rgba(255, 255, 255, 0.92))`,
-                                            borderColor: `color-mix(in srgb, ${spotlightColor} 60%, transparent)`,
                                             boxShadow: `0 0 12px -2px color-mix(in srgb, ${spotlightColor} 50%, transparent)`,
                                           }
                                         : undefined
@@ -1237,7 +1213,7 @@ export function NotesTodoSheet({
                                             ease: [0.16, 1, 0.3, 1],
                                           }}
                                           className="pointer-events-none absolute inset-0 rounded-full border"
-                                          style={{ borderColor: spotlightColor }}
+                                          style={{ borderColor: "var(--ring)" }}
                                         />
                                       )}
                                     </AnimatePresence>
@@ -1282,37 +1258,38 @@ export function NotesTodoSheet({
                                       className={draft ? undefined : "cursor-pointer select-none"}
                                     >
                                       {draft ? (
-                                        <textarea
-                                          autoFocus
-                                          aria-label="待办内容"
-                                          rows={1}
-                                          value={draft.text}
-                                          onChange={(event) =>
-                                            setTodoEdit({
-                                              id: item.id,
-                                              text: event.currentTarget.value,
-                                            })
-                                          }
-                                          onKeyDown={(event) => {
-                                            const { isComposing, keyCode } = event.nativeEvent
-                                            if (
-                                              event.key === "Enter" &&
-                                              !event.shiftKey &&
-                                              !isComposing &&
-                                              keyCode !== 229
-                                            ) {
-                                              event.preventDefault()
-                                              event.currentTarget.form?.requestSubmit()
-                                            }
-                                          }}
-                                          className="block max-h-32 min-h-[1lh] w-full resize-none rounded-sm bg-transparent text-[13.5px] leading-relaxed text-foreground outline-1 outline-offset-2 outline-ring [field-sizing:content]"
-                                        />
+                                        <div
+                                          ref={mountScrollViewport}
+                                          data-overlayscrollbars-initialize=""
+                                          className="-ms-1 max-h-32 rounded-sm px-2 outline-1 outline-offset-2 outline-ring"
+                                        >
+                                          <textarea
+                                            autoFocus
+                                            aria-label="待办内容"
+                                            rows={1}
+                                            value={draft.text}
+                                            onChange={(event) => editTodo(item.id, event.currentTarget.value)}
+                                            onKeyDown={(event) => {
+                                              const { isComposing, keyCode } = event.nativeEvent
+                                              if (
+                                                event.key === "Enter" &&
+                                                !event.shiftKey &&
+                                                !isComposing &&
+                                                keyCode !== 229
+                                              ) {
+                                                event.preventDefault()
+                                                event.currentTarget.form?.requestSubmit()
+                                              }
+                                            }}
+                                            className="block max-h-32 min-h-[1lh] w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-foreground [field-sizing:content]"
+                                          />
+                                        </div>
                                       ) : (
                                         <p
                                           className={cn(
                                             "text-[13.5px] leading-relaxed break-words whitespace-pre-wrap transition-colors duration-300",
                                             item.done
-                                              ? "text-muted-foreground/65"
+                                              ? "text-placeholder"
                                               : "text-foreground/95"
                                           )}
                                         >
@@ -1331,7 +1308,7 @@ export function NotesTodoSheet({
                                           </span>
                                         </p>
                                       )}
-                                      <span className="mt-0.5 block text-[10.5px] text-muted-foreground/55 tabular-nums">
+                                      <span className="mt-0.5 block text-[10.5px] text-placeholder tabular-nums">
                                         {formatTodoTime(item.createdAt)}
                                       </span>
                                     </div>
@@ -1345,7 +1322,7 @@ export function NotesTodoSheet({
                                           type="button"
                                           onClick={(event) => {
                                             if (draft) event.currentTarget.form?.requestSubmit()
-                                            else setTodoEdit({ id: item.id, text: item.text })
+                                            else editTodo(item.id, item.text)
                                           }}
                                           disabled={draft !== null && !draft.text.trim()}
                                           aria-label={editLabel}
@@ -1362,8 +1339,8 @@ export function NotesTodoSheet({
                                         <button
                                           type="button"
                                           onClick={(event) => {
-                                            if (draft) finishTodoEdit(event.currentTarget.form)
-                                            else handleDeleteTodo(item.id)
+                                            if (draft) finishTodoEdit(item.id, event.currentTarget.form)
+                                            else removeTodos((todo) => todo.id === item.id)
                                           }}
                                           aria-label={secondaryLabel}
                                           className={cn("card-action-button", !draft && "card-action-danger")}
@@ -1391,13 +1368,12 @@ export function NotesTodoSheet({
                   key="drawer-notes"
                   custom={1}
                   variants={TAB_SLIDE_VARIANTS}
-                  initial="enter"
+                  initial={reduceMotion ? false : "enter"}
                   animate="center"
-                  exit="exit"
                   transition={{ duration: 0.19, ease: [0.22, 1, 0.36, 1] }}
-                  className="mt-4 flex min-h-0 flex-1 flex-col gap-3"
+                  className="notes-pane mt-4 flex min-h-55 flex-1 flex-col gap-3"
                 >
-                  <div className="flex items-center pb-0.5">
+                  <div data-morph-stagger className="flex items-center pb-0.5">
                     <SimpleTooltip content="新建便签" side="top">
                       <motion.button
                         type="button"
@@ -1413,6 +1389,9 @@ export function NotesTodoSheet({
 
                     <motion.div
                       ref={bindNoteChipsRef}
+                      role="tablist"
+                      aria-label="便签列表"
+                      onKeyDown={navigateTabs}
                       layoutScroll
                       onScroll={updateNoteScrollEdges}
                       style={
@@ -1436,6 +1415,9 @@ export function NotesTodoSheet({
                             <motion.button
                               key={note.id}
                               data-note-tab-id={note.id}
+                              role="tab"
+                              aria-selected={active}
+                              tabIndex={active ? 0 : -1}
                               layout="position"
                               type="button"
                               initial={{ opacity: 0, scale: 0.9, x: -8 }}
@@ -1496,7 +1478,7 @@ export function NotesTodoSheet({
                                   mass: 0.7,
                                 }}
                                 className="inline-block h-1.5 shrink-0 rounded-full"
-                                style={{ backgroundColor: spotlightColor }}
+                                style={{ backgroundColor: "var(--ring)" }}
                               />
                               <span className="truncate">
                                 {note.title || "未命名便签"}
@@ -1510,19 +1492,13 @@ export function NotesTodoSheet({
                   </div>
 
                   {currentNote ? (
-                    <div className="relative flex min-h-0 flex-1 flex-col">
-                      <AnimatePresence
-                        mode="wait"
-                        initial={false}
-                        custom={noteMotion}
-                      >
+                    <div data-morph-stagger className="relative flex min-h-0 flex-1 flex-col">
                         <motion.div
                           key={currentNote.id}
                           custom={noteMotion}
                           variants={NOTE_STAGE_VARIANTS}
-                          initial="enter"
+                          initial={reduceMotion ? false : "enter"}
                           animate="center"
-                          exit="exit"
                           transition={
                             noteMotion.kind === "create"
                               ? {
@@ -1561,7 +1537,7 @@ export function NotesTodoSheet({
                             } as React.CSSProperties
                           }
                         >
-                        <div className="flex items-center gap-1.5 border-b border-foreground/[0.07] px-3.5 py-2.5">
+                        <div className="notes-title flex shrink-0 items-center gap-1.5 border-b border-foreground/[0.07] px-3.5 py-2.5">
                           <input
                             type="text"
                             value={currentNote.title}
@@ -1572,7 +1548,7 @@ export function NotesTodoSheet({
                             }
                             placeholder="便签标题…"
                             aria-label="便签标题"
-                            className="min-w-0 flex-1 bg-transparent text-sm font-semibold tracking-tight text-foreground placeholder:text-muted-foreground/50 focus:outline-none"
+                            className="min-w-0 flex-1 bg-transparent text-sm font-semibold tracking-tight text-foreground placeholder:text-placeholder focus:outline-none"
                           />
                           <SimpleTooltip content="复制内容" side="top">
                             <button
@@ -1602,7 +1578,7 @@ export function NotesTodoSheet({
 
                         <Suspense
                           fallback={
-                            <div className="flex min-h-60 flex-1 items-center justify-center text-xs text-muted-foreground/70">
+                            <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-muted-foreground/70">
                               正在加载编辑器…
                             </div>
                           }
@@ -1620,7 +1596,7 @@ export function NotesTodoSheet({
                           />
                         </Suspense>
 
-                        <div className="flex items-center justify-between border-t border-foreground/[0.06] bg-foreground/[0.015] px-4 py-2 text-[11px] text-muted-foreground/80">
+                        <div className="notes-status flex shrink-0 items-center justify-between border-t border-foreground/[0.06] bg-foreground/[0.015] px-4 py-2 text-[11px] text-muted-foreground">
                           <span className="tabular-nums">
                             {noteStats.chars} 字
                             {noteStats.lines > 0 ? ` · ${noteStats.lines} 行` : ""}
@@ -1629,7 +1605,7 @@ export function NotesTodoSheet({
                             <span
                               aria-hidden="true"
                               className={cn(
-                                "size-1.5 rounded-full",
+                                "size-1.5 rounded-full motion-safe:transition-colors",
                                 unsavedNotes ? "bg-amber-500" : noteSave.status === "saved" ? "bg-emerald-500" : "bg-muted-foreground/55"
                               )}
                             />
@@ -1647,10 +1623,9 @@ export function NotesTodoSheet({
                         </div>
                         </SpotlightCard>
                       </motion.div>
-                    </AnimatePresence>
                     </div>
                   ) : (
-                    <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-foreground/[0.1] bg-foreground/[0.02] p-8 text-center">
+                    <div data-morph-stagger className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-foreground/[0.1] bg-foreground/[0.02] p-8 text-center">
                       <span className="flex size-10 items-center justify-center rounded-lg bg-foreground/[0.05] text-muted-foreground">
                         <StickyNoteIcon className="size-4.5" />
                       </span>
@@ -1700,7 +1675,7 @@ export function NotesTodoSheet({
                   )}
                 </motion.div>
               )}
-            </AnimatePresence>
+            </>
           </div>
         </div>
       </LayoutGroup>

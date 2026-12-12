@@ -194,6 +194,41 @@ test("空白搜索提交打开当前引擎首页，关键词和网址分别提�
   await expect(page.getByRole("dialog", { name: "全局命令面板" })).toHaveCount(0)
 })
 
+test("首页与命令面板区分域名、端口和数值关键词，回车遵循选中项", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.open = url => {
+      sessionStorage.setItem("opened-url", String(url))
+      return null
+    }
+  })
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  const input = page.getByRole("search").getByRole("textbox")
+  const opened = () => page.evaluate(() => sessionStorage.getItem("opened-url"))
+  for (const [query, expected] of [
+    ["example.com?q=1", "https://example.com?q=1"],
+    ["example.com:8080#intro", "https://example.com:8080#intro"],
+    ["localhost:5173", "http://localhost:5173"],
+    ["127.0.0.1:5173", "http://127.0.0.1:5173"],
+    ["http://example.org:3000/", "http://example.org:3000/"],
+    ["3.14", "https://www.google.com/search?q=3.14"],
+    ["v1.2", "https://www.google.com/search?q=v1.2"],
+  ]) {
+    await input.fill(query)
+    await input.press("Enter")
+    expect(await opened()).toBe(expected)
+  }
+  await input.press("Control+k")
+  const command = page.getByRole("dialog", { name: "全局命令面板" })
+  const search = command.getByRole("combobox")
+  await search.fill("3.14")
+  await expect(command.getByText(/直接访问 3/)).toHaveCount(0)
+  await search.fill("example.com?q=1")
+  await expect(command.getByRole("option", { selected: true })).toContainText("直接访问")
+  await expect(command.getByRole("option", { name: /使用 Google/ })).not.toContainText("Enter")
+  await search.press("Enter")
+  expect(await opened()).toBe("https://example.com?q=1")
+})
+
 test("可点击控件使用手形光标", async ({ page }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" })
   const search = page.getByRole("search", { name: "站外搜索" })
@@ -234,7 +269,7 @@ test("可点击控件使用手形光标", async ({ page }) => {
   await page.keyboard.press("Escape")
   await expect(notes).toHaveCount(0)
 
-  await page.getByRole("button", { name: "标签管理", exact: true }).click()
+  await page.getByRole("button", { name: "编辑书签", exact: true }).click()
   await expect(page.getByRole("button", { name: "调整 GitHub 的顺序" })).toHaveCSS(
     "cursor",
     "grab"

@@ -132,9 +132,6 @@ test("group, appearance and weather popovers use the shared action roles", async
     "data-glass-action-frame",
     "secondary"
   )
-  await expect(
-    groups.getByRole("button", { name: /删除分组/ }).first()
-  ).toHaveAttribute("data-glass-icon", "destructive")
   const edit = groups.getByRole("button", { name: /编辑分组/ }).first()
   const remove = groups.getByRole("button", { name: /删除分组/ }).first()
   await expect(remove).toHaveCSS(
@@ -142,6 +139,24 @@ test("group, appearance and weather popovers use the shared action roles", async
     await edit.evaluate((el) => getComputedStyle(el).color)
   )
   await expect(remove).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+  // Row actions share card controls, not the round glass toolbar buttons.
+  // Verify the destructive state the user sees, including the return to rest.
+  const dangerColor = await remove.evaluate((el) => {
+    const probe = document.createElement("span")
+    probe.style.color = "var(--destructive)"
+    el.append(probe)
+    const color = getComputedStyle(probe).color
+    probe.remove()
+    return color
+  })
+  await expect(remove).not.toHaveCSS("color", dangerColor)
+  await remove.hover()
+  await expect(remove).toHaveCSS("color", dangerColor)
+  await create.hover()
+  await expect(remove).toHaveCSS(
+    "color",
+    await edit.evaluate((el) => getComputedStyle(el).color)
+  )
   await create.click()
   const form = page.getByRole("dialog", { name: "新建书签分组" })
   await expect(form).toBeVisible()

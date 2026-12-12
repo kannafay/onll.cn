@@ -1,4 +1,5 @@
 import { spring } from "motion/react"
+import { shortcutModifier } from "@/lib/pageShortcuts"
 import type { CSSProperties, ReactNode } from "react"
 import { cn } from "cn"
 import "./search-hints.css"
@@ -58,10 +59,10 @@ export function SearchHints({
       <HintLine
         index={0}
         selected={selected}
-        className="flex items-center justify-center gap-2 text-muted-foreground/80"
+        className="flex items-center justify-center gap-2 text-foreground/90"
       >
         <span>按</span>
-        <kbd className="rounded-sm bg-foreground/8 px-1.5 py-0.5 text-[10px] font-medium text-foreground/80">
+        <kbd className="rounded-sm bg-foreground/8 px-1.5 py-0.5 text-[10px] font-medium text-foreground">
           /
         </kbd>
         <span>搜索</span>
@@ -74,8 +75,8 @@ export function SearchHints({
           onClick={(event) => onOpenCommand(event.currentTarget)}
           className="inline-flex items-center gap-1 rounded-md border border-transparent px-1.5 py-0.5 text-[11px] transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
         >
-          <kbd className="rounded-sm bg-foreground/8 px-1.5 py-0.5 text-[10px] font-medium text-foreground/80">
-            Ctrl K
+          <kbd className="rounded-sm bg-foreground/8 px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+            {shortcutModifier} K
           </kbd>
           <span>命令面板</span>
         </button>
@@ -84,7 +85,7 @@ export function SearchHints({
         index={1}
         selected={selected}
         id={descriptionId}
-        className="flex items-center justify-center gap-2 text-foreground/75"
+        className="flex items-center justify-center gap-2 text-foreground/90"
       >
         <span className="inline-flex items-center gap-1">
           <kbd className="rounded-sm bg-foreground/10 px-1.5 py-0.5 text-[10px] font-medium text-foreground/90">

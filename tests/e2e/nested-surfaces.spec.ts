@@ -368,7 +368,7 @@ test("命令面板、书签表单和分组下拉按层级关闭", async ({ page 
   const palette = page.getByRole("dialog", { name: "全局命令面板" })
   const search = palette.getByRole("combobox")
   await search.fill("add bookmark")
-  await palette.getByRole("option", { name: "新增书签卡片" }).click()
+  await palette.getByRole("option", { name: "添加书签" }).click()
   const form = page.getByRole("dialog", { name: "添加书签", exact: true })
   const group = form.getByRole("combobox")
   await group.click()

@@ -5,7 +5,7 @@ const root = "[data-bm-card-id]"
 const github = (page: Page) => page.locator('[data-bm-card-id="bm-github"]')
 const toggle = (page: Page, editing: boolean) =>
   page.getByRole("button", {
-    name: editing ? "完成卡片编辑" : "标签管理",
+    name: editing ? "完成卡片编辑" : "编辑书签",
     exact: true,
   })
 

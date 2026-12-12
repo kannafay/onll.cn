@@ -230,6 +230,35 @@ test("默认光效为明亮和强烈，用户选择可保留，确认重置后�
     .toMatchObject({ auroraIntensity: "vivid", pointerStrength: 100 })
 })
 
+for (const modePreference of ["schedule", "system"]) {
+  test(`${modePreference} 启动直接使用实时模式，不经过缓存的深色再切回`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" })
+    await page.addInitScript(({ key, modePreference }) => {
+      localStorage.setItem(key, JSON.stringify({
+        mode: "dark", modePreference, auroraPaused: true,
+        schedule: { lightStart: "00:00", darkStart: "24:00" },
+      }))
+      let sawLight = false
+      new MutationObserver(() => {
+        const root = document.documentElement
+        if (!root) return
+        if (root.classList.contains("light")) sawLight = true
+        if (sawLight && (root.classList.contains("theme-switching") || root.classList.contains("dark"))) {
+          sessionStorage.setItem("theme-flash", "true")
+        }
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ["class"] })
+    }, { key: STORAGE_KEYS.theme, modePreference })
+    await page.goto("/", { waitUntil: "domcontentloaded" })
+    await expect(page.locator("[data-intro-phase]")).toHaveAttribute("data-intro-phase", "done")
+    await expect(page.locator("html")).toHaveClass(/light/)
+    expect(await page.evaluate(() => sessionStorage.getItem("theme-flash"))).toBeNull()
+    if (modePreference === "system") {
+      await page.emulateMedia({ colorScheme: "dark" })
+      await expect(page.locator("html")).toHaveClass(/dark/)
+    }
+  })
+}
+
 test("旧设置与备份只对缺失的光效字段使用新默认值", async ({ page }) => {
   await page.addInitScript((key) => {
     localStorage.setItem(
@@ -252,6 +281,7 @@ test("旧设置与备份只对缺失的光效字段使用新默认值", async ({
         JSON.stringify({ version: 1, theme: { auroraIntensity: "subtle" } })
       ),
     })
+  await page.getByRole("button", { name: "确认导入", exact: true }).click()
   await expect(tab("微光")).toHaveAttribute("aria-selected", "true")
   await expect(tab("强烈")).toHaveAttribute("aria-selected", "true")
 })

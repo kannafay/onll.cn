@@ -23,7 +23,7 @@ function contentState(surface: Locator) {
   return surface.evaluate((el) => {
     const first = el.querySelector<HTMLElement>("[data-morph-stagger]")!
     const content = el.querySelector<HTMLElement>(
-      ":scope > .no-scrollbar > div"
+      '[data-slot="morph-surface-content"]'
     )!
     const style = getComputedStyle(content)
     const matrix =

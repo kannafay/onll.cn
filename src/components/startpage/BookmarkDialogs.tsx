@@ -1,7 +1,8 @@
 import { GlassActionButton } from "@/components/ui/glass-action-button"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react"
+import { AnimatePresence, LayoutGroup, motion, useIsPresent, useReducedMotion } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
+import { panelScrollOptions } from "@/lib/scrollbars"
 import {
   AlignLeftIcon,
   ArrowLeftRightIcon,
@@ -25,7 +26,7 @@ import {
   GroupIconGraphic,
 } from "@/components/startpage/IconGraphic"
 import { SiteFaviconImage } from "@/components/startpage/SiteFaviconImage"
-import { MorphSurface } from "@/components/ui/morph-surface"
+import { MorphBody, MorphSurface } from "@/components/ui/morph-surface"
 import { SimpleTooltip } from "@/components/ui/tooltip"
 import {
   BOOKMARK_PRESET_ICONS,
@@ -41,24 +42,17 @@ import {
   getFaviconUrl,
   getHostname,
   inferTitleFromUrl,
+  looksLikeUrl,
   normalizeUrl,
 } from "@/lib/url"
 import type { BookmarkGroup, BookmarkItem, ThemeMode } from "@/types/startpage"
 import "./bookmark-icon-panels.css"
 
-function isValidBookmarkUrl(raw: string): boolean {
-  const normalized = normalizeUrl(raw)
-  if (!normalized) return false
-  try {
-    const parsed = new URL(normalized)
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return false
-    }
-    const host = parsed.hostname
-    return host === "localhost" || host.includes(".")
-  } catch {
-    return false
-  }
+function focusInvalid(form: Element, selector: string) {
+  const field = form.querySelector<HTMLElement>(selector)
+  field?.focus({ preventScroll: true })
+  // Wait for the alert to participate in the dialog's scroll layout.
+  requestAnimationFrame(() => field?.scrollIntoView({ block: "center", inline: "nearest" }))
 }
 
 const TAB_PILL_SPRING = {
@@ -75,13 +69,6 @@ const PICKER_SPRING = {
   mass: 0.72,
 } as const
 
-const SELECT_SCROLLBAR_OPTIONS = {
-  overflow: { x: "hidden", y: "scroll" },
-  scrollbars: {
-    theme: "os-theme-onll",
-  },
-} as const
-
 const FIELD_LABEL_CLASS =
   "text-[11.5px] font-medium tracking-wide text-muted-foreground/90"
 
@@ -94,7 +81,7 @@ const GLASS_CARD_STYLE = {
 } as React.CSSProperties
 
 const GLASS_INPUT_INNER =
-  "h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-muted-foreground/50 focus:outline-none"
+  "h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground placeholder:text-placeholder focus:outline-none"
 
 function GlassFieldCard({
   themeMode,
@@ -134,11 +121,81 @@ function GlassFieldCard({
   )
 }
 
+type EditConflict = "changed" | "deleted" | null
+
+function useFormGuard(
+  open: boolean,
+  onOpenChange: (open: boolean) => void,
+  themeMode: ThemeMode,
+  spotlightColor: string
+) {
+  const formRef = useRef<HTMLFormElement>(null)
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!formRef.current?.hasAttribute("data-dirty")) return
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [open])
+  const handleOpenChange = (nextOpen: boolean) => {
+    const form = formRef.current
+    if (!form?.hasAttribute("data-dirty")) return onOpenChange(nextOpen)
+    // A dirty form already on its way out was submitted or discarded.
+    // Don't revive it if the user presses its button during the return.
+    if (!nextOpen) setAnchor(form)
+    return false
+  }
+  const confirmation = (
+    <MorphSurface
+      open={open && !!anchor}
+      anchorEl={anchor}
+      transition="reveal"
+      onOpenChange={() => setAnchor(null)}
+      themeMode={themeMode}
+      ariaLabel="放弃未保存的修改"
+      maxWidth={320}
+      showCloseButton={false}
+      contentClassName="flex flex-col gap-5 py-5"
+    >
+      <h2 data-morph-stagger className="mx-5 shrink-0 text-sm font-semibold">放弃未保存的修改？</h2>
+      <MorphBody className="px-5">
+        <div data-morph-stagger className="flex flex-wrap justify-end gap-2">
+          <GlassActionButton
+            themeMode={themeMode}
+            spotlightColor={spotlightColor}
+            data-morph-autofocus
+            onClick={() => setAnchor(null)}
+          >
+            继续编辑
+          </GlassActionButton>
+          <GlassActionButton
+            themeMode={themeMode}
+            spotlightColor={spotlightColor}
+            variant="destructive"
+            onClick={() => {
+              setAnchor(null)
+              onOpenChange(false)
+            }}
+          >
+            放弃修改
+          </GlassActionButton>
+        </div>
+      </MorphBody>
+    </MorphSurface>
+  )
+  return { formRef, handleOpenChange, confirmation }
+}
+
 interface BookmarkDialogProps {
   open: boolean
   sessionKey: number
   anchorEl?: HTMLElement | null
   onOpenChange: (open: boolean) => void
+  onClosed?: () => void
   themeMode: ThemeMode
   spotlightColor: string
   groups: BookmarkGroup[]
@@ -152,7 +209,32 @@ interface BookmarkDialogProps {
     groupId: string
     icon?: string
     iconColor?: string
-  }) => void
+  }) => EditConflict
+}
+
+function GroupListbox({ children }: { children: React.ReactNode }) {
+  const present = useIsPresent()
+  const reduceMotion = useReducedMotion()
+  return (
+    <motion.div
+      id="bm-group-list"
+      data-slot={present ? "select-content" : undefined}
+      inert={!present}
+      role="listbox"
+      aria-labelledby="bm-group-label"
+      initial={reduceMotion ? false : { opacity: 0, y: -6, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.97 }}
+      transition={
+        reduceMotion
+          ? { duration: 0 }
+          : { type: "spring", stiffness: 480, damping: 30, mass: 0.65 }
+      }
+      className="absolute inset-x-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-xl border border-foreground/[0.12] glass-material-panel text-[13px] shadow-[var(--glass-shadow),inset_0_1px_0_var(--glass-highlight)] group-data-[side=above]/group-select:top-auto group-data-[side=above]/group-select:bottom-[calc(100%+6px)]"
+    >
+      {children}
+    </motion.div>
+  )
 }
 
 function GroupSelectField({
@@ -171,7 +253,6 @@ function GroupSelectField({
   onChange: (nextId: string) => void
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
-  const reduceMotion = useReducedMotion()
   const [highlight, setHighlight] = useState(-1)
   const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -190,11 +271,11 @@ function GroupSelectField({
   useLayoutEffect(() => {
     const host = containerRef.current
     if (!menuOpen || !host) return
-    const dialog = host.closest('[role="dialog"]')
+    const scrollArea = host.closest("[data-overlayscrollbars-viewport]")
     const viewport = window.visualViewport
     const place = () => {
       const field = host.getBoundingClientRect()
-      const frame = dialog?.getBoundingClientRect()
+      const frame = scrollArea?.getBoundingClientRect()
       const top = viewport?.offsetTop ?? 0
       const bottom = top + (viewport?.height ?? window.innerHeight)
       const below = Math.min(bottom, frame?.bottom ?? bottom) - field.bottom
@@ -209,15 +290,12 @@ function GroupSelectField({
         `${Math.max(0, (upward ? above : below) - 16)}px`
       )
     }
-    const onScroll = (event: Event) => {
-      if (event.target instanceof Element && event.target.contains(host)) place()
-    }
     place()
-    dialog?.addEventListener("scroll", onScroll, true)
+    scrollArea?.addEventListener("scroll", place)
     window.addEventListener("resize", place)
     viewport?.addEventListener("resize", place)
     return () => {
-      dialog?.removeEventListener("scroll", onScroll, true)
+      scrollArea?.removeEventListener("scroll", place)
       window.removeEventListener("resize", place)
       viewport?.removeEventListener("resize", place)
     }
@@ -236,7 +314,7 @@ function GroupSelectField({
     else if (row.top < view.top) viewport.scrollTop -= view.top - row.top + 6
   }, [highlight, menuOpen])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!menuOpen) return
     const onPointerDown = (event: PointerEvent) => {
       if (!containerRef.current?.contains(event.target as Node)) {
@@ -244,7 +322,7 @@ function GroupSelectField({
       }
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.isComposing) {
+      if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault()
         event.stopPropagation()
         setMenuOpen(false)
@@ -311,7 +389,7 @@ function GroupSelectField({
                 className="size-3.5 shrink-0 text-muted-foreground"
               />
             )}
-            <span id="bm-group-value" className={cn("truncate", !selected && "text-muted-foreground")}>
+            <span id="bm-group-value" className={cn("truncate motion-safe:transition-colors", !selected && "text-muted-foreground")}>
               {selected?.name ?? "选择分组"}
             </span>
           </span>
@@ -326,26 +404,12 @@ function GroupSelectField({
 
       <AnimatePresence>
         {menuOpen && (
-          <motion.div
-            id="bm-group-list"
-            data-slot="select-content"
-            role="listbox"
-            aria-labelledby="bm-group-label"
-            initial={reduceMotion ? false : { opacity: 0, y: -6, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.97 }}
-            transition={
-              reduceMotion
-                ? { duration: 0 }
-                : { type: "spring", stiffness: 480, damping: 30, mass: 0.65 }
-            }
-            className="absolute inset-x-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-xl border border-foreground/[0.12] glass-material-panel text-[13px] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.58),inset_0_1px_0_var(--glass-highlight)] group-data-[side=above]/group-select:top-auto group-data-[side=above]/group-select:bottom-[calc(100%+6px)]"
-          >
+          <GroupListbox>
             <OverlayScrollbarsComponent
-              options={SELECT_SCROLLBAR_OPTIONS}
-              className="group-select-scroll max-h-[min(15rem,var(--group-menu-space,15rem))]"
+              options={panelScrollOptions}
+              className="max-h-[min(15rem,var(--group-menu-space,15rem))]"
             >
-              <div className="group-select-options flex flex-col gap-1 p-1.5">
+              <div data-option-flow="list" className="group-select-options flex flex-col gap-1 px-2 py-1.5">
                 {groups.map((group, index) => {
                   const active = group.id === value
                   return (
@@ -383,7 +447,7 @@ function GroupSelectField({
                 })}
               </div>
             </OverlayScrollbarsComponent>
-          </motion.div>
+          </GroupListbox>
         )}
       </AnimatePresence>
     </div>
@@ -401,7 +465,7 @@ function AutoIconPreview({
   themeMode: ThemeMode
   preferSiteFavicon: boolean
 }) {
-  const valid = isValidBookmarkUrl(url)
+  const valid = looksLikeUrl(url)
   const normalized = valid ? normalizeUrl(url) : ""
   const localIcon =
     !preferSiteFavicon && normalized ? resolveLocalSiteIcon(normalized) : null
@@ -444,6 +508,7 @@ function AutoIconPreview({
 }
 
 function BookmarkForm({
+  formRef,
   themeMode,
   spotlightColor,
   groups,
@@ -452,6 +517,7 @@ function BookmarkForm({
   onSave,
   onClose,
 }: Omit<BookmarkDialogProps, "open" | "sessionKey" | "onOpenChange"> & {
+  formRef: React.Ref<HTMLFormElement>
   onClose: () => void
 }) {
   const isDark = themeMode === "dark"
@@ -482,6 +548,19 @@ function BookmarkForm({
   )
   const [urlError, setUrlError] = useState(false)
   const [groupError, setGroupError] = useState(false)
+  const [conflict, setConflict] = useState<EditConflict>(null)
+  const iconChanged =
+    (iconMode === "preset") !== hasPresetInit ||
+    (iconMode === "preset"
+      ? presetIcon !== initialBookmark?.icon ||
+        iconColor !== (initialBookmark?.iconColor ?? PRESET_ICON_COLORS[0].value)
+      : preferSiteFavicon !== (initialBookmark?.icon === "favicon"))
+  const dirty =
+    url !== (initialBookmark?.url ?? "") ||
+    title !== (initialBookmark?.title ?? "") ||
+    description !== (initialBookmark?.description ?? "") ||
+    groupId !== (initialBookmark?.groupId ?? defaultGroupId) ||
+    iconChanged
   const [autoPanelHeight, setAutoPanelHeight] = useState<number>(40)
   const [presetPanelHeight, setPresetPanelHeight] = useState<number>(140)
   const [hasSwitchedIconMode, setHasSwitchedIconMode] = useState(false)
@@ -540,7 +619,7 @@ function BookmarkForm({
 
   const selectedGroup = groups.find((g) => g.id === groupId)
 
-  const validUrl = isValidBookmarkUrl(url)
+  const validUrl = looksLikeUrl(url)
   const normalizedPreview = validUrl ? normalizeUrl(url) : ""
   const previewHostname = normalizedPreview
     ? getHostname(normalizedPreview)
@@ -556,36 +635,39 @@ function BookmarkForm({
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault()
-    if (!isValidBookmarkUrl(url)) {
+    if (!validUrl) {
       setUrlError(true)
+      focusInvalid(event.currentTarget, "#bm-url")
       return
     }
     if (!selectedGroup) {
       setGroupError(true)
-      event.currentTarget.querySelector<HTMLButtonElement>("#bm-group")?.focus({ preventScroll: true })
+      focusInvalid(event.currentTarget, "#bm-group")
       return
     }
     const normalized = normalizeUrl(url)
     const finalTitle = title.trim() || inferTitleFromUrl(normalized)
-    onSave({
-      id: initialBookmark?.id,
+    const icon = iconMode === "preset" ? presetIcon : preferSiteFavicon ? "favicon" : undefined
+    const issue = onSave({
+      id: conflict ? undefined : initialBookmark?.id,
       title: finalTitle,
       url: normalized,
       description: description.trim(),
       groupId: selectedGroup.id,
-      icon:
-        iconMode === "preset"
-          ? presetIcon
-          : preferSiteFavicon
-            ? "favicon"
-            : undefined,
-      iconColor: iconMode === "preset" ? iconColor : undefined,
+      icon: iconChanged ? icon : initialBookmark?.icon,
+      iconColor: !iconChanged
+        ? initialBookmark?.iconColor
+        : iconMode === "preset" ? iconColor : undefined,
     })
-    onClose()
+    if (!issue) onClose()
+    else {
+      setConflict(issue)
+      focusInvalid(event.currentTarget, '[type="submit"]')
+    }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+    <form ref={formRef} data-dirty={dirty || undefined} onSubmit={handleSubmit} className="flex flex-col gap-4">
       <div data-morph-stagger>
         <SpotlightCard
           theme={themeMode}
@@ -648,9 +730,9 @@ function BookmarkForm({
               <span className="truncate text-[13.5px] leading-[18px] font-medium text-foreground">
                 {previewTitle}
               </span>
-              <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground/60" />
+              <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground/80" />
             </div>
-            <span className="truncate text-xs leading-[16px] text-muted-foreground/85">
+            <span className="truncate text-xs leading-[16px] text-muted-foreground">
               {previewDesc}
             </span>
           </div>
@@ -678,10 +760,16 @@ function BookmarkForm({
             spotlightColor={spotlightColor}
             invalid={urlError}
           >
-            <Link2Icon className="size-3.5 shrink-0 text-muted-foreground/65 transition-colors group-focus-within/input:text-foreground/80" />
+            <Link2Icon className="size-3.5 shrink-0 text-muted-foreground/85 transition-colors group-focus-within/input:text-foreground/80" />
             <input
               id="bm-url"
               type="text"
+              name="url"
+              inputMode="url"
+              autoCapitalize="none"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
               value={url}
               onChange={(e) => {
                 setUrl(e.target.value)
@@ -689,12 +777,13 @@ function BookmarkForm({
               }}
               placeholder="例如 github.com 或 https://reactbits.dev"
               aria-invalid={urlError || undefined}
+              aria-describedby={urlError ? "bm-url-error" : undefined}
               className={GLASS_INPUT_INNER}
               data-morph-autofocus
             />
           </GlassFieldCard>
           {urlError && (
-            <p className="text-[11.5px] text-destructive">
+            <p id="bm-url-error" role="alert" className="text-[11.5px] text-destructive">
               请输入有效的网站地址（如 github.com）
             </p>
           )}
@@ -712,7 +801,7 @@ function BookmarkForm({
               themeMode={themeMode}
               spotlightColor={spotlightColor}
             >
-              <TypeIcon className="size-3.5 shrink-0 text-muted-foreground/65 transition-colors group-focus-within/input:text-foreground/80" />
+              <TypeIcon className="size-3.5 shrink-0 text-muted-foreground/85 transition-colors group-focus-within/input:text-foreground/80" />
               <input
                 id="bm-title"
                 type="text"
@@ -753,7 +842,7 @@ function BookmarkForm({
             themeMode={themeMode}
             spotlightColor={spotlightColor}
           >
-            <AlignLeftIcon className="size-3.5 shrink-0 text-muted-foreground/65 transition-colors group-focus-within/input:text-foreground/80" />
+            <AlignLeftIcon className="size-3.5 shrink-0 text-muted-foreground/85 transition-colors group-focus-within/input:text-foreground/80" />
             <input
               id="bm-desc"
               type="text"
@@ -959,6 +1048,9 @@ function BookmarkForm({
         </div>
       </div>
 
+      {conflict && (
+        <p role="alert" className="text-xs text-destructive">此书签已在其他标签页{conflict === "deleted" ? "删除" : "修改"}，可另存为新书签。</p>
+      )}
       <div
         data-morph-stagger
         className="flex flex-col-reverse gap-2 border-t border-foreground/[0.07] pt-4 sm:flex-row sm:justify-end"
@@ -977,7 +1069,7 @@ function BookmarkForm({
           variant="primary"
           type="submit"
         >
-          {initialBookmark ? "保存修改" : "添加书签"}
+          {conflict ? "另存为新书签" : initialBookmark ? "保存修改" : "添加书签"}
         </GlassActionButton>
       </div>
     </form>
@@ -989,6 +1081,7 @@ export function BookmarkDialog({
   sessionKey,
   anchorEl = null,
   onOpenChange,
+  onClosed,
   themeMode,
   spotlightColor,
   groups,
@@ -996,17 +1089,19 @@ export function BookmarkDialog({
   defaultGroupId,
   onSave,
 }: BookmarkDialogProps) {
+  const guard = useFormGuard(open, onOpenChange, themeMode, spotlightColor)
   return (
     <MorphSurface
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={guard.handleOpenChange}
+      onClosed={onClosed}
       anchorEl={anchorEl}
       placement="center"
       maxWidth={440}
       targetRadius={20}
       themeMode={themeMode}
       ariaLabel={initialBookmark ? "编辑书签" : "添加书签"}
-      contentClassName="flex flex-col gap-4.5 p-5 text-sm"
+      contentClassName="flex flex-col gap-4.5 py-5 text-sm"
     >
       <span
         aria-hidden="true"
@@ -1016,7 +1111,7 @@ export function BookmarkDialog({
           background: `radial-gradient(ellipse 80% 100% at 28% 0%, ${spotlightColor}24 0%, transparent 72%)`,
         }}
       />
-      <div data-morph-stagger className="flex items-center gap-3 pr-9">
+      <div data-morph-stagger className="mx-5 flex shrink-0 items-center gap-3 pr-9">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-foreground/[0.09] bg-foreground/[0.05] text-foreground/80 shadow-[inset_0_1px_0_var(--glass-highlight)]">
           {initialBookmark ? (
             <PencilIcon className="size-4" />
@@ -1028,22 +1123,26 @@ export function BookmarkDialog({
           <h2 className="text-[15px] leading-none font-semibold tracking-tight text-foreground">
             {initialBookmark ? "编辑书签" : "添加书签"}
           </h2>
-          <p className="text-[11.5px] text-muted-foreground/85">
+          <p className="text-[11.5px] text-muted-foreground">
             默认自动匹配站点图标，也可自由挑选预设图标与配色
           </p>
         </div>
       </div>
 
-      <BookmarkForm
-        key={sessionKey}
-        themeMode={themeMode}
-        spotlightColor={spotlightColor}
-        groups={groups}
-        initialBookmark={initialBookmark}
-        defaultGroupId={defaultGroupId}
-        onSave={onSave}
-        onClose={() => onOpenChange(false)}
-      />
+      <MorphBody className="px-5">
+        <BookmarkForm
+          key={sessionKey}
+          formRef={guard.formRef}
+          themeMode={themeMode}
+          spotlightColor={spotlightColor}
+          groups={groups}
+          initialBookmark={initialBookmark}
+          defaultGroupId={defaultGroupId}
+          onSave={onSave}
+          onClose={() => onOpenChange(false)}
+        />
+      </MorphBody>
+      {guard.confirmation}
     </MorphSurface>
   )
 }
@@ -1056,38 +1155,50 @@ interface GroupDialogProps {
   themeMode: ThemeMode
   spotlightColor: string
   initialGroup: BookmarkGroup | null
-  onSave: (payload: { id?: string; name: string; icon: string }) => void
+  onSave: (payload: { id?: string; name: string; icon?: string }) => EditConflict
 }
 
 function GroupForm({
+  formRef,
   themeMode,
   spotlightColor,
   initialGroup,
   onSave,
   onClose,
 }: Omit<GroupDialogProps, "open" | "sessionKey" | "onOpenChange"> & {
+  formRef: React.Ref<HTMLFormElement>
   onClose: () => void
 }) {
   const isDark = themeMode === "dark"
   const [name, setName] = useState(initialGroup?.name ?? "")
-  const [icon, setIcon] = useState<string>(
-    initialGroup ? resolveGroupIconId(initialGroup) : "compass"
-  )
+  const initialIcon = initialGroup ? resolveGroupIconId(initialGroup) : "compass"
+  const [icon, setIcon] = useState<string>(initialIcon)
   const [invalid, setInvalid] = useState(false)
+  const [conflict, setConflict] = useState<EditConflict>(null)
+  const dirty = name !== (initialGroup?.name ?? "") || icon !== initialIcon
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault()
     const trimmed = name.trim()
     if (!trimmed) {
       setInvalid(true)
+      focusInvalid(event.currentTarget, "#group-name")
       return
     }
-    onSave({ id: initialGroup?.id, name: trimmed, icon })
-    onClose()
+    const issue = onSave({
+      id: conflict ? undefined : initialGroup?.id,
+      name: trimmed,
+      icon: initialGroup && icon === initialIcon ? initialGroup.icon : icon,
+    })
+    if (!issue) onClose()
+    else {
+      setConflict(issue)
+      focusInvalid(event.currentTarget, '[type="submit"]')
+    }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+    <form ref={formRef} data-dirty={dirty || undefined} onSubmit={handleSubmit} className="flex flex-col gap-4">
       <div data-morph-stagger>
         <SpotlightCard
           theme={themeMode}
@@ -1136,7 +1247,7 @@ function GroupForm({
             spotlightColor={spotlightColor}
             invalid={invalid}
           >
-            <FolderPenIcon className="size-3.5 shrink-0 text-muted-foreground/65 transition-colors group-focus-within/input:text-foreground/80" />
+            <FolderPenIcon className="size-3.5 shrink-0 text-muted-foreground/85 transition-colors group-focus-within/input:text-foreground/80" />
             <input
               id="group-name"
               type="text"
@@ -1147,12 +1258,13 @@ function GroupForm({
               }}
               placeholder="例如：工作、阅读、影音"
               aria-invalid={invalid || undefined}
+              aria-describedby={invalid ? "group-name-error" : undefined}
               className={GLASS_INPUT_INNER}
               data-morph-autofocus
             />
           </GlassFieldCard>
           {invalid && (
-            <p className="text-[11.5px] text-destructive">分组标题不能为空</p>
+            <p id="group-name-error" role="alert" className="text-[11.5px] text-destructive">分组标题不能为空</p>
           )}
         </div>
 
@@ -1194,6 +1306,9 @@ function GroupForm({
         </div>
       </div>
 
+      {conflict && (
+        <p role="alert" className="text-xs text-destructive">此分组已在其他标签页{conflict === "deleted" ? "删除" : "修改"}，可另存为新分组。</p>
+      )}
       <div
         data-morph-stagger
         className="flex flex-col-reverse gap-2 border-t border-foreground/[0.07] pt-4 sm:flex-row sm:justify-end"
@@ -1212,7 +1327,7 @@ function GroupForm({
           variant="primary"
           type="submit"
         >
-          {initialGroup ? "保存分组" : "创建分组"}
+          {conflict ? "另存为新分组" : initialGroup ? "保存分组" : "创建分组"}
         </GlassActionButton>
       </div>
     </form>
@@ -1229,17 +1344,18 @@ export function GroupDialog({
   initialGroup,
   onSave,
 }: GroupDialogProps) {
+  const guard = useFormGuard(open, onOpenChange, themeMode, spotlightColor)
   return (
     <MorphSurface
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={guard.handleOpenChange}
       anchorEl={anchorEl}
       placement="center"
       maxWidth={392}
       targetRadius={20}
       themeMode={themeMode}
       ariaLabel={initialGroup ? "编辑书签分组" : "新建书签分组"}
-      contentClassName="flex flex-col gap-4.5 p-5 text-sm"
+      contentClassName="flex flex-col gap-4.5 py-5 text-sm"
     >
       <span
         aria-hidden="true"
@@ -1249,7 +1365,7 @@ export function GroupDialog({
           background: `radial-gradient(ellipse 80% 100% at 28% 0%, ${spotlightColor}24 0%, transparent 72%)`,
         }}
       />
-      <div data-morph-stagger className="flex items-center gap-3 pr-9">
+      <div data-morph-stagger className="mx-5 flex shrink-0 items-center gap-3 pr-9">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-foreground/[0.09] bg-foreground/[0.05] text-foreground/80 shadow-[inset_0_1px_0_var(--glass-highlight)]">
           {initialGroup ? (
             <PencilIcon className="size-4" />
@@ -1261,20 +1377,24 @@ export function GroupDialog({
           <h2 className="text-[15px] leading-none font-semibold tracking-tight text-foreground">
             {initialGroup ? "编辑书签分组" : "新建书签分组"}
           </h2>
-          <p className="text-[11.5px] text-muted-foreground/85">
+          <p className="text-[11.5px] text-muted-foreground">
             可在分组管理中拖动调整顺序
           </p>
         </div>
       </div>
 
-      <GroupForm
-        key={sessionKey}
-        themeMode={themeMode}
-        spotlightColor={spotlightColor}
-        initialGroup={initialGroup}
-        onSave={onSave}
-        onClose={() => onOpenChange(false)}
-      />
+      <MorphBody className="px-5">
+        <GroupForm
+          key={sessionKey}
+          formRef={guard.formRef}
+          themeMode={themeMode}
+          spotlightColor={spotlightColor}
+          initialGroup={initialGroup}
+          onSave={onSave}
+          onClose={() => onOpenChange(false)}
+        />
+      </MorphBody>
+      {guard.confirmation}
     </MorphSurface>
   )
 }

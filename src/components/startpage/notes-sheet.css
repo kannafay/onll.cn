@@ -1,0 +1,130 @@
+/* Use the space left after the safe area, toolbar and on-screen keyboard. */
+.notes-sheet {
+  container: notes / size;
+}
+
+.notes-body {
+  --notes-inset: 1.25rem;
+}
+
+.todo-filters [role="tab"] {
+  justify-content: center;
+}
+
+@container notes (width < 26rem) {
+  .notes-heading p {
+    display: none;
+  }
+  .todo-filters [role="tablist"] {
+    flex: 1;
+  }
+  .todo-filters [role="tab"] {
+    flex: 1 0 auto;
+    gap: 0.25rem;
+    padding-inline: 0.375rem;
+  }
+  .todo-filters svg {
+    display: none;
+  }
+  .todo-filter-count {
+    max-width: 3ch;
+  }
+}
+
+@container notes (width < 21rem) {
+  .notes-heading {
+    padding-inline: 0.75rem;
+  }
+  .notes-body {
+    --notes-inset: 0.75rem;
+  }
+  .notes-heading > :first-child > span {
+    display: none;
+  }
+  .todo-filters [role="tab"] {
+    padding-inline: 0.25rem;
+  }
+}
+
+@container notes (height < 25rem) {
+  .notes-heading {
+    position: absolute;
+    top: 0.9375rem;
+    right: 0.75rem;
+    z-index: 1;
+    padding: 0;
+  }
+
+  .notes-heading > :first-child,
+  .notes-heading > :last-child > :not(button) {
+    display: none;
+  }
+
+  .notes-body {
+    --notes-inset: 0.75rem;
+    padding-block: 0.625rem;
+  }
+  .notes-tabs {
+    margin-right: 2.625rem;
+  }
+  .notes-pane {
+    margin-top: 0.5rem;
+    gap: 0.5rem;
+  }
+  .notes-title {
+    padding-block: 0;
+  }
+  .notes-document {
+    padding-block: 0.375rem;
+  }
+  .notes-status {
+    padding-block: 0.25rem;
+  }
+}
+
+@container notes (height < 17rem) {
+  .notes-body {
+    padding-block: 0.25rem;
+  }
+  .notes-heading {
+    top: 0.375rem;
+  }
+  .notes-tabs button {
+    height: 1.75rem;
+  }
+  .notes-pane, .todo-pane {
+    min-height: 10.25rem;
+    margin-top: 0.25rem;
+    gap: 0.25rem;
+  }
+  .notes-pane > :first-child {
+    padding-bottom: 0;
+  }
+  .notes-pane [role="tablist"] > div {
+    padding-block: 0;
+  }
+  .notes-title button {
+    width: 2.5rem;
+    height: 2rem;
+  }
+  .notes-pane [role="toolbar"] {
+    height: 1.875rem;
+  }
+  .notes-document, .notes-status {
+    padding-block: 0.125rem;
+  }
+  .todo-pane > form > div {
+    height: 2.25rem;
+  }
+  .todo-pane [data-overlayscrollbars] {
+    margin-top: 0;
+  }
+}
+
+/* Keep several lines editable when the virtual keyboard leaves very little
+   space. The outer pane can scroll the note chips out of the way. */
+@container notes (height < 13.5rem) {
+  .notes-pane {
+    min-height: 13rem;
+  }
+}

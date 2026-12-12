@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test"
 async function editBookmarks(page: Page) {
   const picker = page.getByRole("button", { name: "全部分组与书签操作" })
   if (await picker.isVisible()) await picker.click()
-  await page.getByRole("button", { name: "标签管理", exact: true }).click()
+  await page.getByRole("button", { name: "编辑书签", exact: true }).click()
   await expect(
     page.getByRole("button", { name: "完成卡片编辑", exact: true })
   ).toBeVisible()

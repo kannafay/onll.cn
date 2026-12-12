@@ -29,7 +29,7 @@ for (const touch of [false, true]) {
       hasTouch: touch,
       isMobile: touch,
     })
-    test("group rows leave room for both actions and the scrollbar", async ({
+    test("group rows stay centered with both actions and a floating scrollbar", async ({
       page,
     }) => {
       await page.addInitScript(
@@ -120,14 +120,14 @@ for (const touch of [false, true]) {
       const edit = row.getByRole("button", { name: "编辑分组 " + lastName })
       const remove = row.getByRole("button", { name: "删除分组 " + lastName })
       const name = row.getByText(lastName, { exact: true })
-      await expect
-        .poll(async () => {
-          const bounds = await row.boundingBox(),
-            track = await rail.boundingBox()
-          if (!bounds || !track) return -1
-          return track.x - bounds.x - bounds.width
-        })
-        .toBeGreaterThanOrEqual(5)
+      const frame = (await panel.boundingBox())!
+      const bounds = (await row.boundingBox())!
+      const thumb = (await rail.locator(".os-scrollbar-handle").boundingBox())!
+      const left = bounds.x - frame.x
+      const right = frame.x + frame.width - bounds.x - bounds.width
+      expect(right).toBeCloseTo(left, 0)
+      expect(thumb.x - bounds.x - bounds.width).toBeGreaterThanOrEqual(5)
+      expect(frame.x + frame.width - thumb.x - thumb.width).toBeCloseTo(5, 0)
       const viewport = panel.locator("[data-overlayscrollbars-viewport]")
       expect(await viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
       expect(

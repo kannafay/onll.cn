@@ -1,6 +1,60 @@
 import { expect, test } from "@playwright/test"
 import { DEFAULT_THEME, PRESET_CATALOG_VERSION, STORAGE_KEYS } from "../../src/data/presets"
 
+test("切换分组后立即添加书签，表单使用刚选中的分组", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 935 })
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  const form = page.getByRole("dialog", { name: "添加书签" })
+  for (const name of ["常用", "设计灵感", "全部"]) {
+    // Send both clicks before React gets a chance to update the cards.
+    await page.getByRole("tab", { name: new RegExp(name) }).evaluate((tab) => {
+      tab.click()
+      document.querySelector<HTMLButtonElement>('[data-morph-anchor="add-bookmark"]')!.click()
+    })
+    await expect(form.getByRole("combobox")).toHaveText(name === "全部" ? "选择分组" : name)
+    await page.keyboard.press("Escape")
+    await expect(form).toBeHidden()
+  }
+})
+
+test("分组栏边缘放行页面滚动，拖动后的第一次点击可以直接切换", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  const rail = page.getByRole("tablist", { name: "书签分组" })
+  await expect(rail).toHaveAttribute("data-bookmark-tabs-overflow", "true")
+  const passThrough = await rail.evaluate((el) => {
+    const wheel = (deltaY: number, ctrlKey = false) =>
+      el.dispatchEvent(new WheelEvent("wheel", { deltaY, ctrlKey, bubbles: true, cancelable: true }))
+    el.scrollLeft = 0
+    const left = wheel(-60)
+    const zoom = wheel(60, true)
+    const middle = wheel(60)
+    el.scrollLeft = el.scrollWidth
+    const right = wheel(60)
+    el.scrollLeft = 0
+    return { left, zoom, middle, right }
+  })
+  expect(passThrough).toEqual({ left: true, zoom: true, middle: false, right: true })
+  const tab = rail.getByRole("tab", { name: /常用/ })
+  const allowed = await tab.evaluate((el) => {
+    const pointer = (type: string, clientX: number) => el.dispatchEvent(new PointerEvent(type, {
+      pointerType: "mouse", pointerId: 1, isPrimary: true, bubbles: true, clientX,
+    }))
+    const click = () => el.dispatchEvent(new MouseEvent("click", {
+      bubbles: true, cancelable: true, detail: 1,
+    }))
+    pointer("pointerdown", 120)
+    pointer("pointermove", 100)
+    pointer("pointerup", 100)
+    const drag = click()
+    pointer("pointerdown", 100)
+    pointer("pointerup", 100)
+    return { drag, next: click() }
+  })
+  expect(allowed).toEqual({ drag: false, next: true })
+  await expect(tab).toHaveAttribute("aria-selected", "true")
+})
+
 for (const width of [320, 390]) {
   test.describe(`compact bookmark toolbar at ${width}px`, () => {
     test.use({
@@ -53,7 +107,7 @@ for (const width of [320, 390]) {
       await expect(manager).toHaveCount(0)
       await expect(manage).toBeFocused()
 
-      await menu.getByRole("button", { name: "标签管理", exact: true }).tap()
+      await menu.getByRole("button", { name: "编辑书签", exact: true }).tap()
       const done = toolbar.getByRole("button", { name: "完成卡片编辑" })
       await expect(done).toHaveCSS("height", "36px")
       await expect(toolbar).toHaveCSS("height", "36px")
@@ -199,7 +253,7 @@ test("the more panel scrolls a single list and keeps its labeled actions in view
   expect(await viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
   expect(await footer.boundingBox()).toEqual(initialFooter)
 
-  expect(await footer.getByRole("button").allTextContents()).toEqual(["分组管理", "标签管理", "新增标签"])
+  expect(await footer.getByRole("button").allTextContents()).toEqual(["分组管理", "编辑书签", "添加书签"])
   await choices.last().click()
   await expect(panel).toHaveCount(0)
   await trigger.click()
@@ -251,6 +305,141 @@ for (const hasTouch of [false, true]) {
   })
 }
 
+test("many tabs highlight immediately without measuring the entire strip or losing the card stagger", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 935 })
+  await page.addInitScript(({ keys, version, theme }) => {
+    const groups = Array.from({ length: 120 }, (_, i) => ({ id: "g-" + i, name: "分组 " + i }))
+    const bookmarks = groups.flatMap((group) =>
+      Array.from({ length: 8 }, (_, i) => ({
+        id: group.id + "-" + i,
+        groupId: group.id,
+        title: group.name + " 书签 " + i,
+        url: `https://github.com/${group.id}/${i}`,
+      }))
+    )
+    localStorage.setItem(keys.presetVersion, version)
+    localStorage.setItem(keys.groups, JSON.stringify(groups))
+    localStorage.setItem(keys.bookmarks, JSON.stringify(bookmarks))
+    localStorage.setItem(keys.theme, JSON.stringify(theme))
+  }, {
+    keys: STORAGE_KEYS, version: PRESET_CATALOG_VERSION,
+    theme: { ...DEFAULT_THEME, backgroundType: "dot-grid", auroraPaused: true },
+  })
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.locator('[data-intro-phase="done"]').waitFor()
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  const rail = page.getByRole("tablist", { name: "书签分组" })
+  const frames = await rail.evaluate(async (strip) => {
+    const tabs = Array.from(strip.querySelectorAll<HTMLButtonElement>("[role=tab]"))
+    const measured = new Set<Element>()
+    const rect = Element.prototype.getBoundingClientRect
+    const frames = []
+    try {
+      Element.prototype.getBoundingClientRect = function () {
+        if (strip.contains(this)) measured.add(this)
+        return rect.call(this)
+      }
+      for (const i of [1, 2, 3, 1]) {
+        tabs[i].click()
+        await new Promise(requestAnimationFrame)
+        frames.push(tabs[i].ariaSelected)
+      }
+    } finally {
+      Element.prototype.getBoundingClientRect = rect
+    }
+    return { samples: frames, measured: measured.size }
+  })
+  expect(frames.measured).toBeLessThan(24)
+  expect(frames.samples).toEqual(["true", "true", "true", "true"])
+  const grid = page.locator("[data-bookmark-grid]")
+  const links = grid.locator("a")
+  await expect(links).toHaveCount(8)
+  await expect(links.last()).toHaveAttribute("href", /\/g-0\/7$/)
+
+  // Observe the actual entry tracks at commit, independent of machine speed.
+  const delays = await grid.evaluate((el) => new Promise<number[]>((resolve) => {
+    const observer = new MutationObserver(() => {
+      const cards = [...el.querySelectorAll<HTMLElement>('[data-bm-card-id^="g-3-"]')]
+      if (cards.length !== 8) return
+      observer.disconnect()
+      resolve(cards.map((card) => card.getAnimations()
+        .find((anim) => anim.effect?.getTiming().duration === 180)
+        ?.effect?.getTiming().delay ?? -1))
+    })
+    observer.observe(el, { childList: true, subtree: true })
+    document.querySelector<HTMLButtonElement>('[data-tab-id="g-3"]')!.click()
+  }))
+  expect(delays).toEqual([145, 160, 175, 190, 205, 220, 235, 250])
+
+  await rail.locator('[aria-selected="true"]').focus()
+  await page.keyboard.press("End")
+  const last = rail.getByRole("tab").last()
+  await expect(last).toBeFocused()
+  await expect(last).toBeInViewport({ ratio: 0.99 })
+  await expect(page.getByRole("tabpanel").getByRole("link").last()).toHaveText(/分组 119 书签 7/)
+  await page.keyboard.press("Home")
+  await expect(rail.getByRole("tab").first()).toBeInViewport({ ratio: 0.99 })
+  await expect(links).toHaveCount(12)
+
+  // Restore an expanded tab, then interrupt the next restoration. Its
+  // deferred links must neither shift the footer nor leak into the new group.
+  await page.locator("[data-bookmark-expand-toggle]").evaluate((button) => button.click())
+  await expect(links).toHaveCount(960)
+  const fullHeight = await grid.evaluate((el) => el.offsetHeight)
+  const firstGroup = rail.locator('[data-tab-id="g-0"]')
+  await firstGroup.click()
+  await expect(links).toHaveCount(8)
+  const restoredHeight = await grid.evaluate((el) => new Promise<number>((resolve) => {
+    const observer = new MutationObserver(() => {
+      if (!el.querySelector("[data-bookmark-batch]")) return
+      observer.disconnect()
+      resolve(el.offsetHeight)
+    })
+    observer.observe(el, { childList: true })
+    document.querySelector<HTMLButtonElement>('[data-tab-id="all"]')!.click()
+  }))
+  expect(restoredHeight).toBe(fullHeight)
+  await expect(links).toHaveCount(960)
+  expect(await grid.evaluate((el) => el.offsetHeight)).toBe(fullHeight)
+  await firstGroup.click()
+  await rail.evaluate(async (strip) => {
+    strip.querySelector<HTMLButtonElement>('[data-tab-id="all"]')!.click()
+    await new Promise(requestAnimationFrame)
+    strip.querySelector<HTMLButtonElement>('[data-tab-id="g-1"]')!.click()
+  })
+  await expect(links).toHaveCount(8)
+  await expect(links.last()).toHaveAttribute("href", /\/g-1\/7$/)
+
+  // Exercise the scrolled part of the strip, where the rail also animates.
+  const middle = rail.locator('[data-tab-id="g-60"]')
+  await middle.evaluate((tab) => tab.click())
+  const centerOffset = (id: string) => rail.evaluate((strip, id) => {
+    const tab = strip.querySelector(`[data-tab-id="${id}"]`)!.getBoundingClientRect()
+    const bounds = strip.getBoundingClientRect()
+    return Math.abs((tab.left + tab.right - bounds.left - bounds.right) / 2)
+  }, id)
+  await expect.poll(() => centerOffset("g-60")).toBeLessThan(2)
+  await rail.locator('[data-tab-id="g-63"]').click()
+  await expect.poll(() => centerOffset("g-63")).toBeLessThan(2)
+  await expect(links.last()).toHaveAttribute("href", /\/g-63\/7$/)
+})
+
+test("leaving edit mode restores focus deep in a reopened group", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 935 })
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.getByRole("button", { name: /展开全部书签/ }).click()
+  const rail = page.getByRole("tablist", { name: "书签分组" })
+  await rail.getByRole("tab", { name: /常用/ }).click()
+  await rail.getByRole("tab", { name: /全部/ }).click()
+  const links = page.getByRole("tabpanel").getByRole("link")
+  await expect(links).toHaveCount(40)
+  await page.getByRole("button", { name: "编辑书签", exact: true }).click()
+  await page.locator(".bookmark-card-handle").last().focus()
+  await page.keyboard.press("Escape")
+  await expect(links.last()).toBeFocused()
+  await expect(links).toHaveCount(40)
+})
+
 test("desktop tabs support arrow keys and direct actions restore focus", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 930 })
   await page.goto("/", { waitUntil: "domcontentloaded" })
@@ -294,15 +483,15 @@ test("desktop tabs support arrow keys and direct actions restore focus", async (
   await expect(panel).toHaveCount(0)
   await expect(manager).toBeFocused()
   await page.keyboard.press("Tab")
-  await expect(toolbar.getByRole("button", { name: "标签管理" })).toBeFocused()
+  await expect(toolbar.getByRole("button", { name: "编辑书签" })).toBeFocused()
   await page.keyboard.press("Tab")
-  const add = toolbar.getByRole("button", { name: "新增标签", exact: true })
+  const add = toolbar.getByRole("button", { name: "添加书签", exact: true })
   await expect(add).toBeFocused()
   const buttons = toolbar.getByRole("button")
   expect(await buttons.allTextContents()).toEqual(["", "", ""])
   for (const button of await buttons.all()) await expect(button).toHaveClass(/glass-pill/)
   await add.hover()
-  await expect(page.getByRole("tooltip", { name: "新增标签", exact: true })).toBeVisible()
+  await expect(page.getByRole("tooltip", { name: "添加书签", exact: true })).toBeVisible()
 })
 
 test("desktop bookmark actions press their icons like the header", async ({ page }) => {

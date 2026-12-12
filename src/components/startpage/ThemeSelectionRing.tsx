@@ -37,7 +37,7 @@ export function ThemeSelectionRing({
       className="pointer-events-none absolute inset-0 z-20 rounded-lg border motion-safe:transition-[border-color,box-shadow] motion-safe:duration-300"
       style={{
         borderRadius: corner,
-        borderColor: `color-mix(in srgb, ${color} ${dark ? 56 : 48}%, transparent)`,
+        borderColor: "color-mix(in srgb, var(--ring) 78%, transparent)",
         boxShadow: dark
           ? `inset 0 1px 0 color-mix(in srgb, ${color} 38%, rgba(255, 255, 255, 0.16)), 0 0 14px -5px color-mix(in srgb, ${color} 50%, transparent)`
           : `inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 3px 12px -5px color-mix(in srgb, ${color} 34%, transparent)`,

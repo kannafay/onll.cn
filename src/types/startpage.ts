@@ -155,6 +155,7 @@ export interface ExportBundle {
   version: 1
   exportedAt: string
   theme: ThemeSettings
+  customBackgroundImage?: string | null
   engineId: string
   groups: BookmarkGroup[]
   bookmarks: BookmarkItem[]

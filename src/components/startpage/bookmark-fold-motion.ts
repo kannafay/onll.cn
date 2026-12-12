@@ -9,9 +9,45 @@ export interface BookmarkFoldMotion {
   expanded: boolean
   closedHeight: number
   fullHeight: number
+  layoutHeight: number
   offset: () => number
+  reverseScroll?: () => void
   finish: () => void
   dispose: () => void
+}
+
+// Keep the rows currently on screen stationary when starting a long return.
+// Skip only whole, offscreen batches above them, then animate the last screen
+// of travel. No intermediate icons or hover effects need to mount on the way.
+function compactReturn(content: HTMLElement, scroller: HTMLElement) {
+  const batches = content.querySelectorAll<HTMLElement>("[data-bookmark-batch]")
+  const first = batches[0]
+  if (!first || batches.length < 2) return
+  const limit = scroller.getBoundingClientRect().top - 48
+  let keep = first
+  for (const batch of batches) {
+    if (batch.getBoundingClientRect().top > limit) break
+    keep = batch
+  }
+  if (keep === first) return
+  const skipped = keep.offsetTop - first.offsetTop
+  const scrollTop = scroller.scrollTop
+  const hidden: HTMLElement[] = []
+  for (
+    let row: Element | null = first;
+    row && row !== keep;
+    row = row.nextElementSibling
+  ) {
+    if (row instanceof HTMLElement) hidden.push(row)
+  }
+  for (const row of hidden) row.hidden = true
+  scroller.scrollTop = scrollTop - skipped
+  return {
+    skipped,
+    restore() {
+      for (const row of hidden) row.hidden = false
+    },
+  }
 }
 
 interface FoldMotionOptions {
@@ -23,7 +59,7 @@ interface FoldMotionOptions {
   fullHeight: number
   from: number
   expanded: boolean
-  onFinish: () => void
+  onFinish: (expanded: boolean) => void
 }
 
 export function playBookmarkFoldMotion({
@@ -37,9 +73,22 @@ export function playBookmarkFoldMotion({
   expanded,
   onFinish,
 }: FoldMotionOptions): BookmarkFoldMotion {
-  const distance = fullHeight - closedHeight
-  const to = expanded ? 0 : -distance
   const scroller = viewport.closest<HTMLElement>(".startpage-scroll-viewport")
+  const compact =
+    scroller &&
+    !expanded &&
+    from === 0 &&
+    fullHeight - closedHeight > 2 * scroller.clientHeight
+      ? compactReturn(content, scroller)
+      : undefined
+  const skipped = compact?.skipped ?? 0
+  const layoutHeight = fullHeight - skipped
+  const distance = layoutHeight - closedHeight
+  // The rest of a very tall list is already below the fold. Its length
+  // shouldn't decide how fast the first few rows are revealed.
+  const to = expanded
+    ? Math.min(0, from + Math.max(430, scroller?.clientHeight ?? innerHeight))
+    : -distance
   const scrollStart = scroller?.scrollTop ?? 0
   const scrollEnd = scroller
     ? Math.min(
@@ -69,11 +118,19 @@ export function playBookmarkFoldMotion({
     "data-bookmark-fold-motion",
     expanded ? "opening" : "closing"
   )
-  const animations = [
+  const animations: [HTMLElement, number][] = [
     [clip, 1],
     [content, -1],
     [disclosure, 1],
-  ] as const
+  ]
+  const footer = scroller?.querySelector<HTMLElement>(
+    ".startpage-content > footer"
+  )
+  if (scroller && footer) {
+    // The page's minimum height can absorb some of the grid height change.
+    const overflow = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+    animations.push([footer, Math.min(1, overflow / distance)])
+  }
   const tracks = animations.map(([element, direction]) =>
     element.animate(
       (timeline ? [to, from] : [from, to]).map((offset) => ({
@@ -101,17 +158,23 @@ export function playBookmarkFoldMotion({
     finished = true
     window.clearTimeout(timeout)
     scroller?.removeEventListener("scroll", followScroll)
-    if (followsScroll && Math.abs(scroller.scrollTop - scrollEnd) > 1) {
-      scroller.scrollTo({ top: scrollEnd, behavior: "instant" })
+    const target = expanded ? scrollStart : scrollEnd
+    if (followsScroll && Math.abs(scroller.scrollTop - target) > 1) {
+      scroller.scrollTo({ top: target, behavior: "instant" })
     }
-    if (!timeline) seek(1)
-    onFinish()
+    if (!timeline) seek(followsScroll && expanded ? 0 : 1)
+    onFinish(expanded)
   }
 
   function followScroll() {
     if (!scroller || finished) return
     if (!timeline) seek(scrollProgress())
-    if (scroller.scrollTop <= scrollEnd + 1) finish()
+    if (
+      expanded
+        ? scroller.scrollTop >= scrollStart - 1
+        : scroller.scrollTop <= scrollEnd + 1
+    )
+      finish()
   }
 
   function scrollProgress() {
@@ -127,31 +190,55 @@ export function playBookmarkFoldMotion({
   }
   preference.addEventListener("change", onMotionPreference)
 
+  function moveScroll() {
+    if (!scroller) return
+    window.clearTimeout(timeout)
+    const top = expanded ? scrollStart : scrollEnd
+    scroller.scrollTo({ top, behavior: "smooth" })
+    timeout = window.setTimeout(
+      finish,
+      Math.min(1200, 560 + Math.sqrt(scrollDistance) * 8)
+    )
+  }
+
   if (followsScroll) {
     if (!timeline) {
       for (const track of tracks) track.pause()
       seek(0)
     }
     scroller.addEventListener("scroll", followScroll, { passive: true })
-    scroller.scrollTo({ top: scrollEnd, behavior: "smooth" })
-    timeout = window.setTimeout(
-      finish,
-      Math.min(1200, 560 + Math.sqrt(scrollDistance) * 8)
-    )
+    moveScroll()
   } else {
     clock.onfinish = finish
   }
 
   return {
-    expanded,
+    get expanded() {
+      return expanded
+    },
     closedHeight,
     fullHeight,
+    layoutHeight,
     offset: () => {
       const progress = followsScroll
         ? scrollProgress()
         : (clock.effect?.getComputedTiming().progress ?? 0)
       return from + (to - from) * progress
     },
+    // Reuse the shortened list until the original tail is back in place.
+    // Restoring it mid-scroll would swap the cards under the pointer.
+    reverseScroll:
+      compact && followsScroll
+        ? () => {
+            if (finished) return
+            expanded = !expanded
+            viewport.dataset.bookmarkFoldMotion = expanded
+              ? "opening"
+              : "closing"
+            moveScroll()
+            followScroll()
+          }
+        : undefined,
     finish,
     dispose: () => {
       window.clearTimeout(timeout)
@@ -162,6 +249,10 @@ export function playBookmarkFoldMotion({
       }
       clock.onfinish = null
       for (const track of tracks) track.cancel()
+      compact?.restore()
+      if (compact && scroller && finished && expanded) {
+        scroller.scrollTop = scrollStart + skipped
+      }
       viewport.removeAttribute("data-bookmark-fold-motion")
     },
   }

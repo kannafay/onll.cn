@@ -1,15 +1,21 @@
 import { GlassActionButton, GlassCloseButton } from "@/components/ui/glass-action-button"
 import {
+  cloneElement,
   memo,
   startTransition,
+  useOptimistic,
   useCallback,
   useEffect,
+  useId,
+  useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react"
-import { AnimatePresence, LayoutGroup, motion, useIsPresent, usePresenceData } from "motion/react"
+import { AnimatePresence, motion, spring, useIsPresent, usePresenceData } from "motion/react"
 import { OverlayScrollbarsComponent } from "overlayscrollbars-react"
+import { panelScrollOptions } from "@/lib/scrollbars"
 import {
   DndContext,
   DragOverlay,
@@ -57,7 +63,7 @@ import {
 } from "@/components/startpage/IconGraphic"
 import { SiteFaviconImage } from "@/components/startpage/SiteFaviconImage"
 import { MorphSurface } from "@/components/ui/morph-surface"
-import { SimpleTooltip } from "@/components/ui/tooltip"
+import { SimpleTooltip, Tooltip, TooltipContent } from "@/components/ui/tooltip"
 import { PRESET_ICON_COLORS } from "@/data/icons"
 import {
   resolveLocalSiteIcon,
@@ -72,13 +78,6 @@ import { BookmarkToolbarButton } from "./BookmarkToolbarButton"
 import { playBookmarkFoldMotion, type BookmarkFoldMotion } from "./bookmark-fold-motion"
 import "./bookmark-card.css"
 import "./card-actions.css"
-
-const MANAGE_SCROLLBAR_OPTIONS = {
-  overflow: { x: "hidden" as const, y: "scroll" as const },
-  scrollbars: {
-    theme: "os-theme-onll",
-  },
-}
 
 const BOOKMARK_DROP_ANIMATION: DropAnimation = {
   duration: 210,
@@ -130,14 +129,20 @@ class SortableKeyboardSensor extends KeyboardSensor {
   }
 }
 
+export interface BookmarkSectionHandle {
+  activeGroupId: string
+  selectGroup: (groupId: string) => void
+  closePicker: () => void
+  reveal: (id: string) => void
+}
+
 interface BookmarkSectionProps {
+  ref: React.Ref<BookmarkSectionHandle>
   groups: BookmarkGroup[]
   bookmarks: BookmarkItem[]
-  activeGroupId: string
   themeMode: ThemeMode
   spotlightColor: string
   onIntroInterrupt?: () => void
-  onSelectGroup: (groupId: string) => void
   onCreateGroup: (anchorEl?: HTMLElement | null) => void
   onEditGroup: (group: BookmarkGroup, anchorEl?: HTMLElement | null) => void
   onDeleteGroup: (group: BookmarkGroup) => void
@@ -201,7 +206,7 @@ function SiteFavicon({
   )
 }
 
-function TruncatedText({
+const TruncatedText = memo(function TruncatedText({
   text,
   className,
   side = "top",
@@ -211,28 +216,39 @@ function TruncatedText({
   side?: "top" | "bottom"
 }) {
   const textRef = useRef<HTMLSpanElement>(null)
-  const [truncated, setTruncated] = useState(false)
-
-  const checkTruncated = () => {
-    const el = textRef.current
-    if (!el) return
-    const next = el.scrollWidth > el.clientWidth + 0.5
-    setTruncated((prev) => (prev === next ? prev : next))
+  const [open, setOpen] = useState<boolean | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const hide = () => {
+    window.clearTimeout(timer.current)
+    setOpen((value) => value === null ? null : false)
   }
 
+  // Mount no tooltip roots, triggers or floating-position subscriptions
+  // until the user actually hovers clipped text. Keep the original anchor.
   return (
-    <SimpleTooltip content={text} side={side} disabled={!truncated}>
+    <>
       <span
         ref={textRef}
-        onPointerEnter={checkTruncated}
-        onFocus={checkTruncated}
+        onPointerEnter={(event) => {
+          const el = event.currentTarget
+          if (event.pointerType === "touch" || el.scrollWidth <= el.clientWidth + 0.5) return
+          timer.current = window.setTimeout(() => setOpen(true), 280)
+        }}
+        onPointerLeave={hide}
+        onPointerDown={hide}
         className={cn("block min-w-0 truncate whitespace-nowrap", className)}
       >
         {text}
       </span>
-    </SimpleTooltip>
+      {open !== null && (
+        <Tooltip open={open} onOpenChange={setOpen}>
+          <TooltipContent anchor={textRef} side={side}>{text}</TooltipContent>
+        </Tooltip>
+      )}
+    </>
   )
-}
+})
 
 function GroupCount({ count, unit }: { count: number; unit: "个分组" | "个书签" }) {
   return (
@@ -289,7 +305,7 @@ function SortableGroupRow({
       }}
       className="relative"
     >
-      <div data-morph-stagger>
+      <div data-group-row>
         <SpotlightCard
           theme={themeMode}
           spotlightColor={spotlightColor}
@@ -329,10 +345,10 @@ function SortableGroupRow({
               aria-label={`调整分组 ${group.name} 的顺序`}
               className="inline-flex h-8 w-11 shrink-0 touch-none cursor-grab items-center justify-center gap-0.5 rounded-lg text-muted-foreground active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring pointer-coarse:h-11"
             >
-              <GripVerticalIcon className="size-3.5 text-muted-foreground/65" />
+              <GripVerticalIcon className="size-3.5 text-muted-foreground/85" />
               <span
                 className={cn(
-                  "flex size-6 shrink-0 items-center justify-center rounded-md text-foreground/85",
+                  "flex size-6 shrink-0 items-center justify-center rounded-md text-foreground/85 motion-safe:transition-colors",
                   isCurrent || isDragging
                     ? "bg-foreground/[0.11] text-foreground"
                     : "bg-foreground/[0.06]"
@@ -389,13 +405,58 @@ function SortableGroupRow({
   )
 }
 
-const MotionSpotlightCard = motion.create(SpotlightCard)
+// Build the sortable rows only while their panel is mounted.
+function SortableGroupList({
+  groups,
+  tabs,
+  activeGroupId,
+  themeMode,
+  spotlightColor,
+  onEditGroup,
+  onDeleteGroup,
+}: Pick<BookmarkSectionProps, "groups" | "themeMode" | "spotlightColor" | "onEditGroup" | "onDeleteGroup"> & {
+  tabs: BookmarkGroupTab[]
+  activeGroupId: string
+}) {
+  return (
+    <SortableContext
+      items={groups.map((g) => g.id)}
+      strategy={verticalListSortingStrategy}
+    >
+      {groups.map((group, index) => (
+        <SortableGroupRow
+          key={group.id}
+          group={group}
+          count={tabs[index + 1].count}
+          isCurrent={activeGroupId === group.id}
+          themeMode={themeMode}
+          spotlightColor={spotlightColor}
+          canDelete={groups.length > 1}
+          onEdit={(anchor) => onEditGroup(group, anchor)}
+          onDelete={() => onDeleteGroup(group)}
+        />
+      ))}
+    </SortableContext>
+  )
+}
+
+// The original two springs sampled at 10 ms intervals. The browser handles
+// interpolation and staggering without a JS transform write on each frame.
+const CARD_ENTER_FRAMES = (() => {
+  const scale = spring({ keyframes: [0.84, 1], stiffness: 420, damping: 20, mass: 0.78 })
+  const y = spring({ keyframes: [10, 0], stiffness: 380, damping: 22, mass: 0.82 })
+  return Array.from({ length: 61 }, (_, i) => ({
+    transform: `translateY(${y.next(i * 10).value}px) scale(${scale.next(i * 10).value})`,
+  }))
+})()
 
 const LONG_PRESS_MS = 420
 const LONG_PRESS_MOVE_TOLERANCE = 8
+const EDIT_TOOLBAR_GAP = 6
 const CARD_EXIT_HOLD_MS = 150
 // Twelve bookmarks fill complete rows in all three responsive layouts.
 const COLLAPSED_BOOKMARK_LIMIT = 12
+const EMPTY_BOOKMARKS: BookmarkItem[] = []
 
 const CARD_EXIT_VARIANT = {
   opacity: 0,
@@ -510,13 +571,347 @@ function useBookmarkWiggle(id: string, editing: boolean, overlay: boolean) {
   return art
 }
 
+const LINK_LAYOUT = "flex h-full items-center gap-2 px-2.5 py-3 text-left select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:gap-3.5 sm:px-3.5 sm:py-3.5"
+
+function BookmarkLinkContent({
+  item,
+  themeMode,
+  groupLabel,
+  art,
+}: {
+  item: BookmarkItem
+  themeMode: ThemeMode
+  groupLabel?: string
+  art?: React.Ref<HTMLSpanElement>
+}) {
+  return (
+    <>
+      <span className="bookmark-card-logo">
+        <span ref={art} className="bookmark-card-logo-art">
+          <SiteFavicon
+            url={item.url}
+            title={item.title}
+            icon={item.icon}
+            iconColor={item.iconColor}
+            themeMode={themeMode}
+          />
+        </span>
+      </span>
+      <span className="bookmark-card-copy flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="bookmark-card-title flex min-w-0 items-center gap-1">
+          <TruncatedText text={item.title} className="text-xs leading-4 font-medium sm:text-[13.5px] sm:leading-[18px]" />
+          <ArrowUpRightIcon className="bookmark-card-outbound hidden size-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-150 group-hover/card:translate-x-0.5 group-hover/card:-translate-y-0.5 group-hover/card:opacity-80 sm:block" />
+        </span>
+        <TruncatedText
+          text={item.description?.trim() || getHostname(item.url)}
+          side="bottom"
+          className="text-[11px] leading-[14px] text-muted-foreground sm:text-xs sm:leading-4"
+        />
+      </span>
+      {groupLabel && <span className="sr-only">{groupLabel}</span>}
+    </>
+  )
+}
+
+function findBookmarkLink(grid: HTMLElement | null, id: string) {
+  const card = grid?.querySelector<HTMLElement>(`[data-bm-card-id="${CSS.escape(id)}"]`)
+  return card instanceof HTMLAnchorElement ? card : card?.querySelector<HTMLAnchorElement>("a[href]")
+}
+
+type BatchEditor = Pick<BookmarkSectionProps, "onEditBookmark" | "onDeleteBookmark"> & {
+  dragging: string | null
+}
+
+// Extra rows keep their slots and tab order. Only mount the artwork, tooltips
+// and sortable controls near the viewport. A batch spans whole rows at every
+// breakpoint, so switching modes never changes the grid's height.
+const BookmarkBatch = memo(function BookmarkBatch({
+  items,
+  start,
+  groupNames,
+  themeMode,
+  spotlightColor,
+  editor,
+}: {
+  items: BookmarkItem[]
+  start: number
+  groupNames?: Map<string, string>
+  themeMode: ThemeMode
+  spotlightColor: string
+  editor?: BatchEditor
+}) {
+  const first = useRef<HTMLDivElement>(null)
+  const last = useRef<HTMLDivElement>(null)
+  const eager = start === COLLAPSED_BOOKMARK_LIMIT
+  const [nearby, setNearby] = useState(eager)
+  const [focused, setFocused] = useState(false)
+  const pendingFocus = useRef<{ slot: HTMLElement; backwards: boolean } | null>(null)
+  useLayoutEffect(() => {
+    const pending = pendingFocus.current
+    if (!pending) return
+    pendingFocus.current = null
+    const controls = pending.slot.querySelectorAll("button")
+    const target = controls[pending.backwards ? controls.length - 1 : 0]
+    if (document.activeElement === pending.slot) target?.focus()
+  }, [focused])
+  useEffect(() => {
+    const node = first.current
+    if (!node || eager) return
+    // The sticky edit toolbar clips cells above it, even inside the observer's
+    // root margin. A batch can still have visible rows below its first cell.
+    const visible = new Set<Element>()
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) visible.add(entry.target)
+          else visible.delete(entry.target)
+        }
+        const show = visible.size > 0
+        startTransition(() => setNearby(show))
+      },
+      {
+        root: node.closest(".startpage-scroll-viewport"),
+        rootMargin: "420px 0px",
+      }
+    )
+    observer.observe(node)
+    if (last.current) observer.observe(last.current)
+    return () => observer.disconnect()
+  }, [eager, items, start])
+
+  const batch = items.slice(start, start + COLLAPSED_BOOKMARK_LIMIT)
+  const editing = editor && (
+    nearby || focused || (editor.dragging && batch.some((item) => item.id === editor.dragging))
+  )
+  return batch.map((item, i) => {
+    const groupLabel = groupNames?.get(item.groupId)
+    const edge = i === 0 ? first : i === batch.length - 1 ? last : undefined
+    if (editor) {
+      return (
+        <div
+          key={item.id}
+          ref={edge}
+          data-bookmark-batch={i === 0 ? start : undefined}
+          data-bookmark-fold-extra=""
+          className="h-14 sm:h-16"
+          data-bm-card-id={editing ? undefined : item.id}
+          tabIndex={editing ? -1 : 0}
+          aria-label={editing ? undefined : item.title}
+          onFocus={({ currentTarget: slot, target, relatedTarget }) => {
+            // Tab can reach a remote row before the intersection callback.
+            if (!editing && slot === target) {
+              const backwards = relatedTarget instanceof Node &&
+                !!(slot.compareDocumentPosition(relatedTarget) & Node.DOCUMENT_POSITION_FOLLOWING)
+              pendingFocus.current = { slot, backwards }
+            }
+            setFocused(true)
+          }}
+          onBlur={() => setFocused(false)}
+        >
+          {editing && (
+            <SortableBookmarkCard
+              item={item}
+              index={start + i}
+              entryDelay={0}
+              activeGroupId={groupNames ? "all" : item.groupId}
+              groupLabel={groupLabel}
+              themeMode={themeMode}
+              spotlightColor={spotlightColor}
+              cardEditMode
+              cardMotionArmed={false}
+              disableLayoutAnim
+              onEditBookmark={editor.onEditBookmark}
+              onDeleteBookmark={editor.onDeleteBookmark}
+            />
+          )}
+        </div>
+      )
+    }
+    return (
+      <div
+        key={item.id}
+        ref={edge}
+        data-bookmark-batch={i === 0 ? start : undefined}
+        data-bookmark-fold-extra=""
+        className="bookmark-card-face"
+      >
+        <a
+          data-bm-card-id={item.id}
+          aria-label={nearby ? undefined : [item.title, item.description?.trim() || getHostname(item.url), groupLabel].filter(Boolean).join(" ")}
+          href={item.url}
+          tabIndex={0}
+          target="_blank"
+          rel="noopener noreferrer"
+          draggable={false}
+          className="bookmark-card-link group/card block h-14 rounded-2xl text-left transition-transform duration-200 ease-out select-none [-webkit-touch-callout:none] hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring active:scale-[0.988] sm:h-16 sm:rounded-xl"
+        >
+          {nearby && (
+            <SpotlightCard
+              material="glass"
+              theme={themeMode}
+              spotlightColor={spotlightColor}
+              intensity={themeMode === "dark" ? 0.14 : 0.42}
+              borderGlow={themeMode === "dark" ? 0.48 : 0.68}
+              spotlightSize={220}
+              softness={0.85}
+              proximity={56}
+              className={cn(LINK_LAYOUT, "rounded-2xl sm:rounded-xl")}
+              style={BOOKMARK_GLASS_STYLE}
+            >
+              <BookmarkLinkContent item={item} themeMode={themeMode} groupLabel={groupLabel} />
+            </SpotlightCard>
+          )}
+        </a>
+      </div>
+    )
+  })
+})
+
+// Returning to an expanded tab should cost about as much as selecting a
+// collapsed one. Reserve the offscreen rows while React prepares their links
+// at transition priority. A new selection can interrupt that work.
+const BookmarkOverflow = memo(function BookmarkOverflow({
+  items,
+  returning,
+  editor,
+  ...props
+}: Omit<React.ComponentProps<typeof BookmarkBatch>, "start"> & {
+  returning: boolean
+}) {
+  const editing = !!editor
+  const size = COLLAPSED_BOOKMARK_LIMIT
+  const [limit, setLimit] = useState(() => returning && !editing ? 2 * size : Infinity)
+  const count = Math.min(items.length, limit)
+  const remaining = items.length - count
+  // Bound the synchronous DOM insertion of each commit as well as the
+  // interruptible render. A full-size spacer preserves the scroll range.
+  useEffect(() => {
+    if (!remaining || editing || !returning) return
+    const frame = requestAnimationFrame(() => {
+      startTransition(() => setLimit(count + 8 * size))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [remaining, editing, returning, count, size])
+  if (limit !== Infinity && (editing || !returning || !remaining)) setLimit(Infinity)
+  return (
+    <>
+      {Array.from({ length: Math.ceil(count / size) - 1 }, (_, i) => (
+        <BookmarkBatch key={i} items={items} start={(i + 1) * size} editor={editor} {...props} />
+      ))}
+      {remaining > 0 && (
+        <div
+          aria-hidden="true"
+          className="bookmark-pending-rows col-span-full"
+          style={{ "--remaining": remaining } as React.CSSProperties}
+        />
+      )}
+    </>
+  )
+})
+
+const BOOKMARK_GLASS_STYLE = {
+  "--spotlight-card-border": "var(--glass-card-border)",
+  "--spotlight-card-rim": "var(--glass-rim-diagonal)",
+  "--spotlight-card-shadow": "var(--glass-card-shadow)",
+} as React.CSSProperties
+
+// Editing exposes three actions per card. Keep the actual button (and its
+// drag/focus ref) mounted and create the floating UI only on interaction.
+function BookmarkActionButton({
+  hint,
+  "aria-describedby": description,
+  ...props
+}: React.ComponentProps<"button"> & { hint?: string }) {
+  const id = useId()
+  const anchor = useRef<HTMLButtonElement | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+  const [open, setOpen] = useState<boolean | null>(null)
+  if (!hint && open !== null) setOpen(null)
+  useEffect(() => () => window.clearTimeout(timer.current), [hint])
+  useEffect(() => {
+    if (!open || !anchor.current) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) setOpen(false)
+    })
+    observer.observe(anchor.current)
+    return () => observer.disconnect()
+  }, [open])
+  const hide = () => {
+    window.clearTimeout(timer.current)
+    if (open) setOpen(false)
+  }
+  return (
+    <>
+      <button
+        type="button"
+        {...props}
+        aria-describedby={open ? [description, id].filter(Boolean).join(" ") : description}
+        onPointerEnter={(event) => {
+          if (!hint || event.pointerType === "touch") return
+          anchor.current = event.currentTarget
+          timer.current = window.setTimeout(() => setOpen(true), 280)
+        }}
+        onFocus={(event) => {
+          if (!hint || !event.currentTarget.matches(":focus-visible")) return
+          anchor.current = event.currentTarget
+          setOpen(true)
+        }}
+        onBlur={hide}
+        onPointerLeave={hide}
+        onPointerDownCapture={hide}
+      />
+      {hint && open !== null && (
+        <Tooltip open={open} onOpenChange={setOpen}>
+          <TooltipContent anchor={anchor} id={id}>{hint}</TooltipContent>
+        </Tooltip>
+      )}
+    </>
+  )
+}
+
+// Only register a sortable node when its handle is actually in use.
+function SortHandle({ item }: { item: BookmarkItem }) {
+  const root = useRef<HTMLElement | null>(null)
+  const {
+    attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging,
+  } = useSortable({ id: item.id })
+  const bind = useCallback((handle: HTMLButtonElement | null) => {
+    if (!handle && root.current) {
+      root.current.style.removeProperty("transition")
+      root.current.style.removeProperty("transform")
+      delete root.current.dataset.dragging
+    }
+    root.current = handle?.closest<HTMLElement>("[data-bookmark-sort-root]") ?? null
+    setActivatorNodeRef(handle)
+    setNodeRef(root.current)
+  }, [setNodeRef, setActivatorNodeRef])
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!el) return
+    el.style.transition = transition ?? ""
+    el.style.transform = DndCSS.Transform.toString(transform) ?? ""
+    el.toggleAttribute("data-dragging", isDragging)
+  }, [transform, transition, isDragging])
+  return (
+    <BookmarkActionButton
+      {...attributes}
+      {...listeners}
+      ref={bind}
+      hint="拖动排序，也可按空格后用方向键移动"
+      aria-label={`调整 ${item.title} 的顺序`}
+      className="bookmark-card-handle"
+    >
+      <GripVerticalIcon aria-hidden="true" size={14} />
+    </BookmarkActionButton>
+  )
+}
+
 const BookmarkCardFace = memo(function BookmarkCardFace({
   item,
   groupLabel,
   themeMode,
   editing,
   overlay = false,
-  handleProps,
   onEdit,
   onDelete,
 }: {
@@ -525,11 +920,12 @@ const BookmarkCardFace = memo(function BookmarkCardFace({
   themeMode: ThemeMode
   editing: boolean
   overlay?: boolean
-  handleProps?: React.ComponentPropsWithRef<"button">
   onEdit?: (anchor: HTMLButtonElement) => void
   onDelete?: () => void
 }) {
   const art = useBookmarkWiggle(item.id, editing, overlay)
+  const [toolsMounted, setToolsMounted] = useState(editing)
+  if (editing && !toolsMounted) setToolsMounted(true)
   return (
     <div className="bookmark-card-face" inert={overlay || undefined}>
       <a
@@ -538,80 +934,50 @@ const BookmarkCardFace = memo(function BookmarkCardFace({
         target="_blank"
         rel="noopener noreferrer"
         draggable={false}
-        className="bookmark-card-link flex h-full items-center gap-2 px-2.5 py-3 text-left select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:gap-3.5 sm:px-3.5 sm:py-3.5"
+        className={cn("bookmark-card-link", LINK_LAYOUT)}
       >
-        <span className="bookmark-card-logo">
-          <span ref={art} className="bookmark-card-logo-art">
-            <SiteFavicon
-              url={item.url}
-              title={item.title}
-              icon={item.icon}
-              iconColor={item.iconColor}
-              themeMode={themeMode}
-            />
-          </span>
-        </span>
-        <span className="bookmark-card-copy flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="bookmark-card-title flex min-w-0 items-center gap-1">
-            <TruncatedText text={item.title} className="text-xs leading-4 font-medium sm:text-[13.5px] sm:leading-[18px]" />
-            <ArrowUpRightIcon className="bookmark-card-outbound hidden size-3.5 shrink-0 text-muted-foreground opacity-0 transition-all duration-150 group-hover/card:translate-x-0.5 group-hover/card:-translate-y-0.5 group-hover/card:opacity-80 sm:block" />
-          </span>
-          <TruncatedText
-            text={item.description?.trim() || getHostname(item.url)}
-            side="bottom"
-            className="text-[11px] leading-[14px] text-muted-foreground/85 sm:text-xs sm:leading-4"
-          />
-        </span>
-        {groupLabel && <span className="sr-only">{groupLabel}</span>}
+        <BookmarkLinkContent item={item} groupLabel={groupLabel} themeMode={themeMode} art={art} />
       </a>
-      <div
-        className="bookmark-card-tools"
-        inert={!editing || undefined}
-        aria-hidden={!editing || undefined}
-      >
-        <SimpleTooltip content={editing && !overlay ? "拖动排序，也可按空格后用方向键移动" : undefined} side="top">
-          <button
-            {...handleProps}
-            type="button"
-            aria-label={`调整 ${item.title} 的顺序`}
-            className="bookmark-card-handle"
-          >
-            <GripVerticalIcon aria-hidden="true" size={14} />
-          </button>
-        </SimpleTooltip>
-        <div className="bookmark-card-actions">
-          <SimpleTooltip content={editing && !overlay ? "编辑书签" : undefined} side="top">
-            <button
-              type="button"
+      {toolsMounted && (
+        <div
+          className="bookmark-card-tools"
+          inert={!editing || undefined}
+          aria-hidden={!editing || undefined}
+        >
+          {editing && !overlay ? <SortHandle item={item} /> : (
+            <span className="bookmark-card-handle" aria-hidden="true">
+              <GripVerticalIcon size={14} />
+            </span>
+          )}
+          <div className="bookmark-card-actions">
+            <BookmarkActionButton
+              hint={editing && !overlay ? "编辑书签" : undefined}
               aria-label={`编辑 ${item.title}`}
               onClick={(e) => onEdit?.(e.currentTarget)}
               className="card-action-button"
             >
               <PencilIcon aria-hidden="true" size={13} />
-            </button>
-          </SimpleTooltip>
-          <SimpleTooltip content={editing && !overlay ? "删除书签" : undefined} side="top">
-            <button
-              type="button"
+            </BookmarkActionButton>
+            <BookmarkActionButton
+              hint={editing && !overlay ? "删除书签" : undefined}
               aria-label={`删除 ${item.title}`}
               onClick={onDelete}
               className="card-action-button card-action-danger"
             >
               <Trash2Icon aria-hidden="true" size={14} />
-            </button>
-          </SimpleTooltip>
+            </BookmarkActionButton>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 })
 
-function SortableBookmarkCard({
+const SortableBookmarkCard = memo(function SortableBookmarkCard({
   ref,
   item,
   index,
   entryDelay,
-  revealedByFold,
   activeGroupId,
   groupLabel,
   themeMode,
@@ -626,7 +992,6 @@ function SortableBookmarkCard({
   item: BookmarkItem
   index: number
   entryDelay: number
-  revealedByFold: boolean
   activeGroupId: string
   groupLabel?: string
   themeMode: ThemeMode
@@ -637,26 +1002,30 @@ function SortableBookmarkCard({
   onEditBookmark: (bookmark: BookmarkItem, anchorEl?: HTMLElement | null) => void
   onDeleteBookmark: (bookmark: BookmarkItem) => void
 }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    setActivatorNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: item.id, disabled: !cardEditMode })
-
+  const surface = useRef<HTMLDivElement>(null)
   const isPresent = useIsPresent()
   const skipFoldExit = usePresenceData() === true
   const isDark = themeMode === "dark"
-  const [mountMotion] = useState(() => ({
-    mountedDuringIntro: !cardMotionArmed || revealedByFold,
-    enterDelay: entryDelay + Math.min(index, 11) * 0.018,
-    opacityDelay: entryDelay + Math.min(index, 11) * 0.015,
-  }))
-  const skipEnterDelay =
-    mountMotion.mountedDuringIntro || isDragging || disableLayoutAnim
+  const [entrance] = useState(() =>
+    cardMotionArmed && !disableLayoutAnim
+      ? { delay: entryDelay * 1000, index: Math.min(index, 11) }
+      : null
+  )
+  useLayoutEffect(() => {
+    const element = surface.current
+    if (!element || !entrance || matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const move = element.animate(CARD_ENTER_FRAMES, {
+      duration: 600, delay: entrance.delay + entrance.index * 18, fill: "backwards",
+    })
+    const fade = element.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: 180, delay: entrance.delay + entrance.index * 15,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "backwards",
+    })
+    return () => {
+      move.cancel()
+      fade.cancel()
+    }
+  }, [entrance])
 
   // Disclosure removes the rows in this commit while retaining the normal
   // exit for a group change or deletion.
@@ -666,27 +1035,19 @@ function SortableBookmarkCard({
     <motion.div
       ref={ref}
       layout={disableLayoutAnim || cardEditMode ? false : "position"}
-      data-bookmark-fold-extra={index >= COLLAPSED_BOOKMARK_LIMIT ? "" : undefined}
+      inert={!isPresent || undefined}
       exit={CARD_EXIT_VARIANT}
       transition={CARD_LAYOUT_TRANSITION}
     >
-      <div
-        ref={setNodeRef}
-        style={{
-          transform: DndCSS.Transform.toString(transform),
-          transition,
-        }}
-        className="relative h-full [touch-action:pan-y_pinch-zoom]"
-      >
+      <div data-bookmark-sort-root className="relative h-full [touch-action:pan-y_pinch-zoom]">
         <div
           className={cn(
             "h-full transition-transform duration-200 ease-out",
-            !cardEditMode &&
-              !isDragging &&
-              "hover:-translate-y-0.5 active:scale-[0.988]"
+            !cardEditMode && "hover:-translate-y-0.5 active:scale-[0.988]"
           )}
         >
-          <MotionSpotlightCard
+          <SpotlightCard
+            ref={surface}
             material="glass"
             data-intro="bm-card"
             data-bm-card-id={item.id}
@@ -698,84 +1059,253 @@ function SortableBookmarkCard({
             spotlightSize={220}
             softness={0.85}
             proximity={56}
-            initial={
-              cardMotionArmed && !revealedByFold ? { opacity: 0, scale: 0.84, y: 10 } : false
-            }
-            animate={
-              cardMotionArmed
-                ? {
-                    opacity: isDragging ? 0.3 : 1,
-                    scale: 1,
-                    y: 0,
-                    transition: skipEnterDelay
-                      ? {
-                          scale: { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
-                          y: { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
-                          opacity: {
-                            duration: isDragging ? 0.12 : 0.14,
-                            ease: [0.22, 1, 0.36, 1],
-                          },
-                        }
-                      : {
-                          scale: {
-                            type: "spring",
-                            stiffness: 420,
-                            damping: 20,
-                            mass: 0.78,
-                            delay: mountMotion.enterDelay,
-                          },
-                          y: {
-                            type: "spring",
-                            stiffness: 380,
-                            damping: 22,
-                            mass: 0.82,
-                            delay: mountMotion.enterDelay,
-                          },
-                          opacity: {
-                            duration: 0.18,
-                            ease: [0.22, 1, 0.36, 1],
-                            delay: mountMotion.opacityDelay,
-                          },
-                        },
-                  }
-                : undefined
-            }
-            className={cn(
-              "group/card h-full rounded-2xl p-0 sm:rounded-xl",
-              isDragging && "cursor-grabbing"
-            )}
-            style={
-              {
-                "--spotlight-card-border": cardEditMode ? "transparent" : "var(--glass-card-border)",
-                "--spotlight-card-rim": cardEditMode ? "none" : "var(--glass-rim-diagonal)",
-                "--spotlight-card-shadow": "var(--glass-card-shadow)",
-              } as React.CSSProperties
-            }
+            className="group/card h-full rounded-2xl p-0 sm:rounded-xl"
+            style={cardEditMode ? {
+              ...BOOKMARK_GLASS_STYLE,
+              "--spotlight-card-border": "transparent",
+              "--spotlight-card-rim": "none",
+            } as React.CSSProperties : BOOKMARK_GLASS_STYLE}
           >
             <BookmarkCardFace
               item={item}
               groupLabel={activeGroupId === "all" ? groupLabel : undefined}
               themeMode={themeMode}
               editing={cardEditMode}
-              handleProps={cardEditMode ? { ...attributes, ...listeners, ref: setActivatorNodeRef } : undefined}
               onEdit={cardEditMode ? (anchor) => onEditBookmark(item, anchor) : undefined}
               onDelete={cardEditMode ? () => onDeleteBookmark(item) : undefined}
             />
-          </MotionSpotlightCard>
+          </SpotlightCard>
         </div>
+      </div>
+    </motion.div>
+  )
+})
+
+const BookmarkTabButton = memo(function BookmarkTabButton({
+  tab,
+  active,
+  groupOrderKey,
+}: {
+  tab: BookmarkGroupTab
+  active: boolean
+  groupOrderKey: string
+}) {
+  return (
+    <motion.div
+      layout="position"
+      layoutDependency={groupOrderKey}
+      transition={{ type: "spring", stiffness: 460, damping: 36 }}
+      className="relative flex h-full shrink-0 items-center"
+    >
+      <button
+        id={`bookmark-tab-${tab.id}`}
+        type="button"
+        role="tab"
+        tabIndex={active ? 0 : -1}
+        data-tab-id={tab.id}
+        aria-selected={active}
+        aria-controls={BOOKMARK_GRID_ID}
+        aria-label={`${tab.name} ${tab.count}`}
+        className={cn(
+          "relative z-10 inline-flex h-full min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-ring max-[360px]:px-1.5 sm:px-2 sm:text-xs",
+          active ? "text-foreground" : "text-foreground/80 hover:text-foreground"
+        )}
+      >
+        {active && (
+          <motion.span
+            layoutId="bookmark-group-pill"
+            layoutDependency={tab.id}
+            transition={{
+              type: "spring",
+              stiffness: 420,
+              damping: 28,
+              mass: 0.78,
+            }}
+            className="glass-active-pill absolute inset-x-0 inset-y-1 -z-10 rounded-full"
+          />
+        )}
+        <BookmarkGroupIcon
+          group={tab.group}
+          className={cn("size-3.5 shrink-0 motion-safe:transition-[color,opacity]", active ? "text-ring" : "opacity-80")}
+        />
+        <TruncatedText text={tab.name} className="max-w-40" />
+        <span className="hidden text-[11px] text-foreground/80 tabular-nums sm:inline">
+          {tab.count}
+        </span>
+      </button>
+    </motion.div>
+  )
+})
+
+// Selection and scrolling stay responsive while React prepares the next grid.
+// Unchanged tab buttons keep their element identity, even during a fast scrub.
+function BookmarkTabs({ tabs, activeId, onSelect }: {
+  tabs: BookmarkGroupTab[]
+  activeId: string
+  onSelect: (id: string, highlight: (id: string) => void) => void
+}) {
+  const [activeGroupId, highlight] = useOptimistic(activeId)
+  const handleTabSelect = (id: string) => {
+    if (activeGroupId !== id) onSelect(id, highlight)
+  }
+  const inactive = useMemo(() => {
+    const groupOrderKey = tabs.map((tab) => tab.id).join("|")
+    return tabs.map((tab) => (
+      <BookmarkTabButton key={tab.id} tab={tab} active={false} groupOrderKey={groupOrderKey} />
+    ))
+  }, [tabs])
+  const buttons = useMemo(() => {
+    const index = tabs.findIndex((tab) => tab.id === activeGroupId)
+    const next = inactive.slice()
+    if (index >= 0) next[index] = cloneElement(next[index], { active: true })
+    return next
+  }, [activeGroupId, inactive, tabs])
+
+  const [tabScrollEdges, setTabScrollEdges] = useState({
+    overflow: false,
+    left: false,
+    right: false,
+  })
+  const tabScrollRef = useRef<HTMLDivElement>(null)
+  const updateTabScrollEdges = useCallback(() => {
+    const el = tabScrollRef.current
+    if (!el) return
+    const maxScroll = el.scrollWidth - el.clientWidth
+    const overflow = maxScroll > 4
+    const left = overflow && el.scrollLeft > 4
+    const right = overflow && el.scrollLeft < maxScroll - 4
+    setTabScrollEdges((prev) =>
+      prev.overflow === overflow && prev.left === left && prev.right === right
+        ? prev
+        : { overflow, left, right }
+    )
+  }, [])
+
+  const {
+    bindRef: bindTabScrollRef,
+    isDragging: isDraggingTabs,
+    cancelMotion: cancelTabScrollMotion,
+  } = useSmoothHorizontalScroll(tabScrollRef, updateTabScrollEdges)
+
+  useLayoutEffect(() => {
+    const el = tabScrollRef.current
+    if (!el) return
+    let previousWidth = el.clientWidth
+    updateTabScrollEdges()
+    const observer = new ResizeObserver(() => {
+      const width = el.clientWidth
+      if (width < previousWidth) {
+        const selected = el.querySelector('[data-tab-id][aria-selected="true"]')
+        if (selected) {
+          const rail = el.getBoundingClientRect()
+          const tab = selected.getBoundingClientRect()
+          if (tab.left < rail.left || tab.right > rail.right) {
+            el.scrollLeft += (tab.left + tab.right - rail.left - rail.right) / 2
+          }
+        }
+      }
+      previousWidth = width
+      updateTabScrollEdges()
+    })
+    observer.observe(el)
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
+    return () => observer.disconnect()
+  }, [tabs, updateTabScrollEdges])
+
+  useLayoutEffect(() => {
+    const rail = tabScrollRef.current
+    if (!rail || rail.scrollWidth <= rail.clientWidth + 2) return
+    const selected = rail.querySelector<HTMLElement>('[data-tab-id][aria-selected="true"]')
+    if (!selected) return
+    cancelTabScrollMotion()
+
+    const bounds = rail.getBoundingClientRect()
+    const tab = selected.getBoundingClientRect()
+
+    const target = Math.max(0, Math.min(
+      rail.scrollWidth - rail.clientWidth,
+      rail.scrollLeft + (tab.left + tab.right - bounds.left - bounds.right) / 2
+    ))
+    const distance = Math.abs(target - rail.scrollLeft)
+    if (distance < 1) return
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      rail.scrollLeft = target
+      updateTabScrollEdges()
+      return
+    }
+    const tween = gsap.to(rail, {
+      scrollLeft: target,
+      duration: 0.4,
+      ease: EASE_AURORA_EXPO,
+      overwrite: "auto",
+    })
+    return () => { tween.kill() }
+  }, [activeGroupId, tabs, updateTabScrollEdges, cancelTabScrollMotion])
+
+  const handleTabKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const current = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-tab-id]")
+    if (!current) return
+    const index = tabs.findIndex((tab) => tab.id === current.dataset.tabId)
+    const last = tabs.length - 1
+    let next: number
+    switch (event.key) {
+      case "ArrowLeft":
+        next = (index + last) % tabs.length
+        break
+      case "ArrowRight":
+        next = (index + 1) % tabs.length
+        break
+      case "Home":
+        next = 0
+        break
+      case "End":
+        next = last
+        break
+      default:
+        return
+    }
+    event.preventDefault()
+    const { id } = tabs[next]
+    event.currentTarget
+      .querySelector<HTMLButtonElement>(`[data-tab-id="${CSS.escape(id)}"]`)
+      ?.focus({ preventScroll: true })
+    handleTabSelect(id)
+  }
+
+  return (
+    <motion.div
+      ref={bindTabScrollRef}
+      layoutScroll
+      onScroll={updateTabScrollEdges}
+      onKeyDown={handleTabKeys}
+      onClick={(event) => {
+        const tab = (event.target as Element).closest<HTMLElement>("[data-tab-id]")
+        if (tab?.dataset.tabId) handleTabSelect(tab.dataset.tabId)
+      }}
+      data-bookmark-tabs-overflow={tabScrollEdges.overflow || undefined}
+      data-bookmark-tabs-fade-left={tabScrollEdges.left || undefined}
+      data-bookmark-tabs-fade-right={tabScrollEdges.right || undefined}
+      className={cn(
+        "no-scrollbar relative flex h-full min-w-0 flex-1 items-center overflow-x-auto [overscroll-behavior-x:contain] select-none",
+        isDraggingTabs && "cursor-grabbing"
+      )}
+      role="tablist"
+      aria-label="书签分组"
+    >
+      <div className="flex h-full w-max shrink-0 items-center gap-0.5 overflow-x-clip px-1">
+        {buttons}
       </div>
     </motion.div>
   )
 }
 
 export function BookmarkSection({
+  ref,
   groups,
   bookmarks,
-  activeGroupId,
   themeMode,
   spotlightColor,
   onIntroInterrupt,
-  onSelectGroup,
   onCreateGroup,
   onEditGroup,
   onDeleteGroup,
@@ -787,27 +1317,41 @@ export function BookmarkSection({
 }: BookmarkSectionProps) {
   const [manageOpen, setManageOpen] = useState(false)
   const [manageAnchorEl, setManageAnchorEl] = useState<HTMLElement | null>(null)
+  const manageFromToolbar = manageAnchorEl?.dataset.morphAnchor === "manage-groups"
   const [groupPickerOpen, setGroupPickerOpen] = useState(false)
   const [cardEditMode, setCardEditMode] = useState(false)
   const [disclosureState, setDisclosureState] = useState<{
     groupId: string
     expandedGroupIds: ReadonlySet<string>
     toggledBookmarks: BookmarkItem[] | null
+    returning?: boolean
+    entryDelay?: number
   }>(() => ({
-    groupId: activeGroupId,
+    groupId: "all",
     expandedGroupIds: new Set<string>(),
     toggledBookmarks: null,
   }))
   const [userInteracted, setUserInteracted] = useState(false)
   const [initialBookmarks] = useState(bookmarks)
-  const [entryDelay, setEntryDelay] = useState(0)
-  if (disclosureState.groupId !== activeGroupId) {
-    setDisclosureState({
-      ...disclosureState,
-      groupId: activeGroupId,
-      toggledBookmarks: null,
-    })
+  const groupNameMap = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups])
+  const activeGroupId = groupNameMap.has(disclosureState.groupId) ? disclosureState.groupId : "all"
+  // A second click can start an action before the grid transition commits.
+  // Read the user's latest selection in event handlers, even from an open menu.
+  const selectedGroupRef = useRef("all")
+  const getSelectedGroup = useCallback(() => {
+    const id = selectedGroupRef.current
+    return groupNameMap.has(id) ? id : "all"
+  }, [groupNameMap])
+  const createBookmark = (anchor: HTMLElement | null) => {
+    const id = getSelectedGroup()
+    onCreateBookmark(id === "all" ? undefined : id, anchor)
   }
+  const selectGroup = useCallback((groupId: string, entryDelay = 0) => {
+    selectedGroupRef.current = groupId
+    setDisclosureState((prev) => prev.groupId === groupId
+      ? prev
+      : { groupId, expandedGroupIds: prev.expandedGroupIds, toggledBookmarks: null, returning: true, entryDelay })
+  }, [])
   const foldOnly = disclosureState.toggledBookmarks === bookmarks
   const foldButtonRef = useRef<HTMLButtonElement>(null)
   const foldDisclosureRef = useRef<HTMLDivElement>(null)
@@ -822,23 +1366,19 @@ export function BookmarkSection({
     string | null
   >(null)
   const [suppressCardLayout, setSuppressCardLayout] = useState(false)
-  const [tabScrollEdges, setTabScrollEdges] = useState({
-    overflow: false,
-    left: false,
-    right: false,
-  })
-  const tabScrollRef = useRef<HTMLDivElement>(null)
+  const toolbarRef = useRef<HTMLDivElement>(null)
   const gridOuterRef = useRef<HTMLDivElement>(null)
   const gridInnerRef = useRef<HTMLDivElement>(null)
-  const hasTabScrolledInitRef = useRef(false)
   const lastGridHeightRef = useRef<number>(0)
   const gridHeightLockRef = useRef<number | null>(null)
   const lastGridDisclosureRef = useRef(disclosureState)
+  const lastGridGroupRef = useRef(activeGroupId)
   const gridTransitionTimerRef = useRef<number | null>(null)
   const gridTransitionTweenRef = useRef<gsap.core.Tween | null>(null)
   const gridScrollCleanupRef = useRef<(() => void) | null>(null)
   const gridRafClampRef = useRef<number>(0)
   const gridRef = useRef<HTMLDivElement>(null)
+  const revealRef = useRef<string | null>(null)
   const longPressRef = useRef<{ timer: number; x: number; y: number } | null>(null)
   const suppressPressClickRef = useRef(false)
   const pressedCardRef = useRef<{ id: string; top: number } | null>(null)
@@ -856,16 +1396,14 @@ export function BookmarkSection({
   useLayoutEffect(() => clearFoldMotion, [activeGroupId, bookmarks, clearFoldMotion])
 
   const setFoldExpanded = useCallback((expanded: boolean) => {
-    setUserInteracted(true)
-    setEntryDelay(0)
     setDisclosureState((previous) => {
-      if (previous.groupId !== activeGroupId) return previous
+      if (previous.groupId !== disclosureState.groupId) return previous
       const expandedGroupIds = new Set(previous.expandedGroupIds)
       if (expanded) expandedGroupIds.add(activeGroupId)
       else expandedGroupIds.delete(activeGroupId)
-      return { ...previous, expandedGroupIds, toggledBookmarks: bookmarks }
+      return { groupId: activeGroupId, expandedGroupIds, toggledBookmarks: bookmarks }
     })
-  }, [activeGroupId, bookmarks])
+  }, [activeGroupId, bookmarks, disclosureState.groupId])
 
   const animateFold = useCallback((
     expanded: boolean,
@@ -895,8 +1433,8 @@ export function BookmarkSection({
       fullHeight,
       from,
       expanded,
-      onFinish: () => {
-        if (expanded) clearFoldMotion()
+      onFinish: (isExpanded) => {
+        if (isExpanded) clearFoldMotion()
         else setFoldExpanded(false)
       },
     })
@@ -938,7 +1476,7 @@ export function BookmarkSection({
     longPressRef.current = { timer, x: e.clientX, y: e.clientY }
   }
 
-  // Preserve the long-pressed card’s screen position when the toolbar becomes sticky.
+  // Preserve the long-pressed card's position unless the sticky row would hide it.
   useLayoutEffect(() => {
     const pressed = pressedCardRef.current
     pressedCardRef.current = null
@@ -946,14 +1484,39 @@ export function BookmarkSection({
     const grid = gridRef.current
     const card = grid?.querySelector<HTMLElement>(`[data-bm-card-id="${CSS.escape(pressed.id)}"]`)
     const viewport = grid?.closest<HTMLElement>("[data-overlayscrollbars-viewport]")
-    if (card && viewport) viewport.scrollTop += card.getBoundingClientRect().top - pressed.top
+    if (card && viewport) {
+      const toolbarBottom = toolbarRef.current?.getBoundingClientRect().bottom ?? 0
+      const top = Math.max(pressed.top, toolbarBottom + EDIT_TOOLBAR_GAP)
+      viewport.scrollTop += card.getBoundingClientRect().top - top
+    }
+  }, [cardEditMode])
+
+  // Clip the scrolling cards, not the drag preview or the translucent controls.
+  useLayoutEffect(() => {
+    const toolbar = toolbarRef.current
+    const grid = gridRef.current
+    const viewport = grid?.closest(".startpage-scroll-viewport")
+    if (!cardEditMode || !toolbar || !grid || !viewport) return
+    const sync = () => {
+      const overlap = toolbar.getBoundingClientRect().bottom + EDIT_TOOLBAR_GAP - grid.getBoundingClientRect().top
+      grid.style.clipPath = overlap > 0 ? `inset(${overlap}px -2rem -2rem)` : ""
+    }
+    sync()
+    viewport.addEventListener("scroll", sync, { passive: true })
+    const resize = new ResizeObserver(sync)
+    resize.observe(viewport)
+    return () => {
+      resize.disconnect()
+      viewport.removeEventListener("scroll", sync)
+      grid.style.clipPath = ""
+    }
   }, [cardEditMode])
 
   const leaveCardEditMode = useCallback(() => {
     const activeId = document.activeElement?.closest<HTMLElement>("[data-bm-card-id]")?.dataset.bmCardId
     setCardEditMode(false)
     window.requestAnimationFrame(() => {
-      const link = activeId && gridRef.current?.querySelector<HTMLElement>(`[data-bm-card-id="${CSS.escape(activeId)}"] a`)
+      const link = activeId && findBookmarkLink(gridRef.current, activeId)
       if (link) {
         link.focus()
       } else {
@@ -1065,183 +1628,92 @@ export function BookmarkSection({
     [onReorderBookmarks, finishBookmarkDrag]
   )
 
-  const updateTabScrollEdges = useCallback(() => {
-    const el = tabScrollRef.current
-    if (!el) return
-    const maxScroll = el.scrollWidth - el.clientWidth
-    const overflow = maxScroll > 4
-    const left = overflow && el.scrollLeft > 4
-    const right = overflow && el.scrollLeft < maxScroll - 4
-    setTabScrollEdges((prev) =>
-      prev.overflow === overflow && prev.left === left && prev.right === right
-        ? prev
-        : { overflow, left, right }
-    )
-  }, [])
-
-  const {
-    bindRef: bindTabScrollRef,
-    isDragging: isDraggingTabs,
-    cancelMotion: cancelTabScrollMotion,
-  } = useSmoothHorizontalScroll(tabScrollRef, updateTabScrollEdges)
-
-  useLayoutEffect(() => {
-    const el = tabScrollRef.current
-    if (!el) return
-    let previousWidth = el.clientWidth
-    updateTabScrollEdges()
-    const observer = new ResizeObserver(() => {
-      const width = el.clientWidth
-      if (width < previousWidth) {
-        const selected = el.querySelector('[data-tab-id][aria-selected="true"]')
-        if (selected) {
-          const rail = el.getBoundingClientRect()
-          const tab = selected.getBoundingClientRect()
-          if (tab.left < rail.left || tab.right > rail.right) {
-            el.scrollLeft += (tab.left + tab.right - rail.left - rail.right) / 2
-          }
-        }
-      }
-      previousWidth = width
-      updateTabScrollEdges()
-    })
-    observer.observe(el)
-    if (el.firstElementChild) observer.observe(el.firstElementChild)
-    return () => observer.disconnect()
-  }, [groups, updateTabScrollEdges])
-
-  useEffect(() => {
-    const container = tabScrollRef.current
-    if (!container) return
-    const activeBtn = container.querySelector<HTMLElement>(
-      `[data-tab-id="${CSS.escape(activeGroupId)}"]`
-    )
-    if (!activeBtn) return
-
-    const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth)
-    if (maxScroll <= 2) return
-
-    const btnOffsetParent = activeBtn.offsetParent as HTMLElement | null
-    const btnLeftInContainer =
-      btnOffsetParent === container
-        ? activeBtn.offsetLeft
-        : activeBtn.getBoundingClientRect().left -
-          container.getBoundingClientRect().left +
-          container.scrollLeft
-    const currentCenterOffset = btnLeftInContainer + activeBtn.offsetWidth / 2
-    const targetLeft = Math.max(
-      0,
-      Math.min(maxScroll, currentCenterOffset - container.clientWidth / 2)
-    )
-
-    if (!hasTabScrolledInitRef.current) {
-      hasTabScrolledInitRef.current = true
-      container.scrollLeft = targetLeft
-      updateTabScrollEdges()
-      return
+  const bookmarksByGroup = useMemo(() => {
+    const byGroup = new Map<string, BookmarkItem[]>()
+    for (const item of bookmarks) {
+      const list = byGroup.get(item.groupId)
+      if (list) list.push(item)
+      else byGroup.set(item.groupId, [item])
     }
-
-    const reduceMotion =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-    if (reduceMotion) {
-      container.scrollLeft = targetLeft
-      updateTabScrollEdges()
-      return
-    }
-
-    cancelTabScrollMotion()
-    gsap.to(container, {
-      scrollLeft: targetLeft,
-      duration: 0.4,
-      ease: EASE_AURORA_EXPO,
-      overwrite: "auto",
-      onUpdate: updateTabScrollEdges,
-      onComplete: updateTabScrollEdges,
-    })
-  }, [activeGroupId, groups, updateTabScrollEdges, cancelTabScrollMotion])
-
-  const filteredBookmarks =
-    activeGroupId === "all"
-      ? bookmarks
-      : bookmarks.filter((item) => item.groupId === activeGroupId)
-
+    return byGroup
+  }, [bookmarks])
+  const filteredBookmarks = activeGroupId === "all"
+    ? bookmarks
+    : bookmarksByGroup.get(activeGroupId) ?? EMPTY_BOOKMARKS
   const canCollapse = filteredBookmarks.length > COLLAPSED_BOOKMARK_LIMIT
   const effectiveExpanded = canCollapse && disclosureState.expandedGroupIds.has(activeGroupId)
-  const visibleBookmarks =
-    canCollapse && !effectiveExpanded
-      ? filteredBookmarks.slice(0, COLLAPSED_BOOKMARK_LIMIT)
-      : filteredBookmarks
+  const firstPage = useMemo(
+    () => filteredBookmarks.slice(0, COLLAPSED_BOOKMARK_LIMIT),
+    [filteredBookmarks]
+  )
+  const visibleBookmarks = effectiveExpanded ? filteredBookmarks : firstPage
+  const sortableBookmarks = cardEditMode ? visibleBookmarks : firstPage
+  const sortableIds = useMemo(() => sortableBookmarks.map((b) => b.id), [sortableBookmarks])
   const hiddenCount = Math.max(0, filteredBookmarks.length - COLLAPSED_BOOKMARK_LIMIT)
 
-  const groupNameMap = new Map(groups.map((g) => [g.id, g.name]))
-  const groupOrderKey = groups.map((g) => g.id).join("|")
+  const tabs = useMemo<BookmarkGroupTab[]>(() => {
+    return [
+      { id: "all", name: "全部", count: bookmarks.length, group: null },
+      ...groups.map((group) => ({
+        id: group.id,
+        name: group.name,
+        count: bookmarksByGroup.get(group.id)?.length ?? 0,
+        group,
+      })),
+    ]
+  }, [groups, bookmarksByGroup, bookmarks.length])
 
-  const tabs: BookmarkGroupTab[] = [
-    {
-      id: "all",
-      name: "全部",
-      count: bookmarks.length,
-      group: null,
-    },
-    ...groups.map((group) => ({
-      id: group.id,
-      name: group.name,
-      count: bookmarks.filter((b) => b.groupId === group.id).length,
-      group,
-    })),
-  ]
-
-  const handleTabSelect = (nextId: string) => {
-    if (nextId === activeGroupId) return
+  const handleTabSelect = (nextId: string, highlight?: (id: string) => void) => {
+    if (!highlight && nextId === getSelectedGroup()) return
     // Save the destination of a fold before leaving the tab cancels its motion.
     const pendingExpansion = foldMotionRef.current?.expanded ??
       (foldOpenHeightRef.current !== null ? true : undefined)
-    if (pendingExpansion !== undefined) setFoldExpanded(pendingExpansion)
-    lockGridHeightBeforeChange()
-    setUserInteracted(true)
-    const currentIds = new Set(visibleBookmarks.map((b) => b.id))
-    const nextFiltered =
-      nextId === "all"
-        ? bookmarks
-        : bookmarks.filter((item) => item.groupId === nextId)
-    const nextVisible =
-      nextFiltered.length > COLLAPSED_BOOKMARK_LIMIT && !disclosureState.expandedGroupIds.has(nextId)
-        ? nextFiltered.slice(0, COLLAPSED_BOOKMARK_LIMIT)
-        : nextFiltered
-    const hasOverlap = nextVisible.some((item) => currentIds.has(item.id))
-    setEntryDelay(hasOverlap ? 0 : 0.145)
-    onSelectGroup(nextId)
+    const next = nextId === "all" ? bookmarks : bookmarksByGroup.get(nextId) ?? EMPTY_BOOKMARKS
+    const nextExpanded = disclosureState.expandedGroupIds.has(nextId)
+    const nextCount = nextExpanded ? next.length : Math.min(next.length, COLLAPSED_BOOKMARK_LIMIT)
+    const hasOverlap = activeGroupId === "all"
+      ? visibleBookmarks.some((item) => item.groupId === nextId)
+      : nextId === "all" && (nextExpanded
+          ? filteredBookmarks.length > 0
+          : next.slice(0, nextCount).some((item) => item.groupId === activeGroupId))
+    if (nextCount !== visibleBookmarks.length || gridHeightLockRef.current !== null) {
+      lockGridHeightBeforeChange()
+    }
+    onIntroInterrupt?.()
+    const switchGroup = () => {
+      if (pendingExpansion !== undefined) setFoldExpanded(pendingExpansion)
+      setUserInteracted(true)
+      selectGroup(nextId, hasOverlap ? 0 : 0.145)
+    }
+    if (cardEditMode || pendingExpansion !== undefined || groupPickerOpen) switchGroup()
+    else startTransition(() => {
+      highlight?.(nextId)
+      switchGroup()
+    })
   }
 
-  const handleTabKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    const current = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-tab-id]")
-    if (!current) return
-    const index = tabs.findIndex((tab) => tab.id === current.dataset.tabId)
-    const last = tabs.length - 1
-    let next: number
-    switch (event.key) {
-      case "ArrowLeft":
-        next = (index + last) % tabs.length
-        break
-      case "ArrowRight":
-        next = (index + 1) % tabs.length
-        break
-      case "Home":
-        next = 0
-        break
-      case "End":
-        next = last
-        break
-      default:
-        return
-    }
-    event.preventDefault()
-    const { id } = tabs[next]
-    event.currentTarget
-      .querySelector<HTMLButtonElement>(`[data-tab-id="${CSS.escape(id)}"]`)
-      ?.focus({ preventScroll: true })
-    handleTabSelect(id)
-  }
+  useImperativeHandle(ref, () => ({
+    get activeGroupId() { return getSelectedGroup() },
+    selectGroup,
+    closePicker: () => setGroupPickerOpen(false),
+    reveal(id) {
+      const item = bookmarks.find((bookmark) => bookmark.id === id)
+      if (!item) return
+      const index = bookmarksByGroup.get(item.groupId)?.indexOf(item) ?? -1
+      clearFoldMotion()
+      setGroupPickerOpen(false)
+      setCardEditMode(false)
+      setUserInteracted(true)
+      revealRef.current = id
+      selectedGroupRef.current = item.groupId
+      setDisclosureState((previous) => {
+        const expandedGroupIds = new Set(previous.expandedGroupIds)
+        if (index >= COLLAPSED_BOOKMARK_LIMIT) expandedGroupIds.add(item.groupId)
+        return { groupId: item.groupId, expandedGroupIds, toggledBookmarks: null }
+      })
+      onIntroInterrupt?.()
+    },
+  }), [getSelectedGroup, bookmarks, bookmarksByGroup, clearFoldMotion, onIntroInterrupt, selectGroup])
 
   const handleToggleExpand = () => {
     onIntroInterrupt?.()
@@ -1254,6 +1726,7 @@ export function BookmarkSection({
 
     const motion = foldMotionRef.current
     if (motion) {
+      if (motion.reverseScroll) return motion.reverseScroll()
       animateFold(!motion.expanded, motion.closedHeight, motion.fullHeight, motion.offset())
       return
     }
@@ -1295,6 +1768,12 @@ export function BookmarkSection({
     [lockGridHeightBeforeChange, onDeleteBookmark]
   )
 
+  const batchEditor = useMemo(() => cardEditMode ? {
+    onEditBookmark,
+    onDeleteBookmark: handleDeleteBookmarkCard,
+    dragging: activeDragBookmarkId,
+  } : undefined, [cardEditMode, onEditBookmark, handleDeleteBookmarkCard, activeDragBookmarkId])
+
   const handleGroupDragEnd = useCallback(
     ({ active, over }: DragEndEvent) => {
       if (!over || active.id === over.id) return
@@ -1316,7 +1795,7 @@ export function BookmarkSection({
       const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height
       if (height > 0) lastGridHeightRef.current = Math.ceil(height)
       const motion = foldMotionRef.current
-      if (motion && Math.abs(motion.fullHeight - height) > 1) motion.finish()
+      if (motion && Math.abs(motion.layoutHeight - height) > 1) motion.finish()
       const resume = afterFoldLayoutRef.current
       afterFoldLayoutRef.current = null
       resume?.(height)
@@ -1333,6 +1812,8 @@ export function BookmarkSection({
     const inner = gridInnerRef.current
     if (!outer || !inner) return
 
+    const groupChanged = lastGridGroupRef.current !== activeGroupId
+    lastGridGroupRef.current = activeGroupId
     const foldToggled = foldOnly && lastGridDisclosureRef.current !== disclosureState
     lastGridDisclosureRef.current = disclosureState
 
@@ -1353,6 +1834,7 @@ export function BookmarkSection({
       }
       return
     }
+    const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches
     const nextHeight = Math.ceil(inner.getBoundingClientRect().height)
     const prevLockedHeight = gridHeightLockRef.current
     const prevHeight = prevLockedHeight ?? lastGridHeightRef.current
@@ -1394,18 +1876,16 @@ export function BookmarkSection({
       }
     }
 
-    const reduceMotion =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false
-
-    if (reduceMotion) {
+    if (reduceMotion || revealRef.current || (groupChanged && (
+      !heightChanged || (scrollEl && nextHeight - prevHeight > scrollEl.clientHeight)
+    ))) {
       finishLayout()
       return
     }
 
     const isShrinking = nextHeight < prevHeight - 1
 
-    // Same height (e.g. switching between two 8-card groups): keep height locked
-    // briefly while popped exiting cards fade out, then release cleanly to auto.
+    // A deletion within one group can leave its row count unchanged.
     if (!heightChanged) {
       outer.style.height = `${prevHeight}px`
       gridHeightLockRef.current = prevHeight
@@ -1417,7 +1897,12 @@ export function BookmarkSection({
     }
 
     const animateHeightAndScroll = () => {
-      const fromHeight = prevHeight
+      // Don't interpolate thousands of offscreen pixels when returning from
+      // an expanded group. The footer only travels through the visible area.
+      const fromHeight = groupChanged && scrollEl && isShrinking
+        ? Math.min(prevHeight, nextHeight + scrollEl.clientHeight + scrollEl.scrollTop)
+        : prevHeight
+      if (fromHeight !== prevHeight) outer.style.height = `${fromHeight}px`
       const toHeight = nextHeight
       const fromScroll = scrollEl ? scrollEl.scrollTop : 0
       let toScroll = fromScroll
@@ -1509,7 +1994,25 @@ export function BookmarkSection({
     } else {
       animateHeightAndScroll()
     }
-  }, [activeGroupId, visibleBookmarks.length, effectiveExpanded, disclosureState, foldOnly, cancelGridHeightTransition, animateFold, clearFoldMotion])
+  }, [activeGroupId, visibleBookmarks.length, effectiveExpanded, disclosureState, foldOnly, cardEditMode, cancelGridHeightTransition, animateFold, clearFoldMotion])
+
+  useLayoutEffect(() => {
+    const id = revealRef.current
+    if (!id) return
+    const frame = requestAnimationFrame(() => {
+      revealRef.current = null
+      const link = findBookmarkLink(gridRef.current, id)
+      if (!link) return
+      link.focus({ preventScroll: true })
+      link.scrollIntoView({
+        block: "center",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      })
+      link.dataset.revealed = ""
+      link.addEventListener("blur", () => delete link.dataset.revealed, { once: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [disclosureState])
 
   const disclosure = (
     <div
@@ -1555,21 +2058,15 @@ export function BookmarkSection({
             foldPressRef.current = null
             if (!event.detail || !press?.moved) handleToggleExpand()
           }}
-          className="inline-flex min-h-9 touch-manipulation items-center gap-1.5 rounded-full px-4 text-xs font-medium text-foreground/80 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          className="inline-flex min-h-9 touch-manipulation items-center gap-1.5 rounded-full px-4 text-xs font-medium text-foreground/80 motion-safe:transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
         >
           <span aria-hidden="true" data-bookmark-fold-labels className="grid overflow-hidden text-center">
-            <span className={cn(
-              "[grid-area:1/1] motion-safe:transition-[translate,opacity] motion-safe:duration-180 motion-safe:ease-out",
-              effectiveExpanded && "-translate-y-1.5 opacity-0"
-            )}>
+            <span>
               展开全部 <span className="ml-0.5 text-muted-foreground tabular-nums">+{hiddenCount}</span>
             </span>
-            <span className={cn(
-              "[grid-area:1/1] motion-safe:transition-[translate,opacity] motion-safe:duration-180 motion-safe:ease-out",
-              !effectiveExpanded && "translate-y-1.5 opacity-0"
-            )}>收起书签</span>
+            <span>收起书签</span>
           </span>
-          <ChevronDownIcon aria-hidden="true" className={cn("size-3.5 text-muted-foreground motion-safe:transition-transform motion-safe:duration-150", effectiveExpanded && "rotate-180")} />
+          <ChevronDownIcon aria-hidden="true" className="size-3.5 text-muted-foreground motion-safe:transition-transform motion-safe:duration-150" />
         </button>
       </SpotlightCard>
     </div>
@@ -1581,96 +2078,28 @@ export function BookmarkSection({
       className="mx-auto flex w-full max-w-[60rem] flex-col gap-3.5 sm:gap-5"
     >
       <div
+        ref={toolbarRef}
         data-bookmark-toolbar
         className={cn(
           "flex items-center gap-1.5 lg:justify-between lg:gap-3",
-          cardEditMode && "sticky top-[max(0.5rem,env(safe-area-inset-top))] z-20"
+          cardEditMode && "sticky top-[var(--toolbar-height)] z-20"
         )}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5 lg:flex-initial lg:gap-3">
-          <LayoutGroup id="bookmark-group-tabs">
-            <SpotlightCard
-              material="glass"
-              data-intro="bm-toolbar"
-              theme={themeMode}
-              spotlightColor={spotlightColor}
-              intensity={themeMode === "dark" ? 0.12 : 0.36}
-              borderGlow={themeMode === "dark" ? 0.52 : 0.65}
-              spotlightSize={200}
-              softness={0.85}
-              proximity={48}
-              className="flex h-9 min-w-0 flex-1 items-center overflow-hidden rounded-full p-0"
-            >
-              <motion.div
-                ref={bindTabScrollRef}
-                layoutScroll
-                onScroll={updateTabScrollEdges}
-                onKeyDown={handleTabKeys}
-                data-bookmark-tabs-overflow={tabScrollEdges.overflow || undefined}
-                data-bookmark-tabs-fade-left={tabScrollEdges.left || undefined}
-                data-bookmark-tabs-fade-right={tabScrollEdges.right || undefined}
-                className={cn(
-                  "no-scrollbar relative flex h-full min-w-0 flex-1 items-center overflow-x-auto [overscroll-behavior-x:contain] select-none",
-                  isDraggingTabs && "cursor-grabbing"
-                )}
-                role="tablist"
-                aria-label="书签分组"
-              >
-                <div className="flex h-full w-max shrink-0 items-center gap-0.5 overflow-x-clip px-1">
-                  {tabs.map((tab) => {
-                    const active = activeGroupId === tab.id
-                    return (
-                      <motion.div
-                        key={tab.id}
-                        layout="position"
-                        layoutDependency={groupOrderKey}
-                        transition={{ type: "spring", stiffness: 460, damping: 36 }}
-                        className="relative flex h-full shrink-0 items-center"
-                      >
-                        <button
-                          id={`bookmark-tab-${tab.id}`}
-                          type="button"
-                          role="tab"
-                          tabIndex={active ? 0 : -1}
-                          data-tab-id={tab.id}
-                          aria-selected={active}
-                          aria-controls={BOOKMARK_GRID_ID}
-                          aria-label={`${tab.name} ${tab.count}`}
-                          onClick={() => handleTabSelect(tab.id)}
-                          className={cn(
-                            "relative z-10 inline-flex h-full min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-ring max-[360px]:px-1.5 sm:px-2 sm:text-xs",
-                            active ? "text-foreground" : "text-foreground/70 hover:text-foreground"
-                          )}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId="bookmark-group-pill"
-                              layoutDependency={activeGroupId}
-                              transition={{
-                                type: "spring",
-                                stiffness: 420,
-                                damping: 28,
-                                mass: 0.78,
-                              }}
-                              className="glass-active-pill absolute inset-x-0 inset-y-1 -z-10 rounded-full"
-                            />
-                          )}
-                          <BookmarkGroupIcon
-                            group={tab.group}
-                            className={cn("size-3.5 shrink-0", active ? "opacity-100" : "opacity-65")}
-                          />
-                          <span className="max-w-40 truncate" title={tab.name}>{tab.name}</span>
-                          <span className="hidden text-[11px] text-foreground/60 tabular-nums sm:inline">
-                            {tab.count}
-                          </span>
-                        </button>
-                      </motion.div>
-                    )
-                  })}
-                </div>
-              </motion.div>
-            </SpotlightCard>
-          </LayoutGroup>
+          <SpotlightCard
+            material="glass"
+            data-intro="bm-toolbar"
+            theme={themeMode}
+            spotlightColor={spotlightColor}
+            intensity={themeMode === "dark" ? 0.12 : 0.36}
+            borderGlow={themeMode === "dark" ? 0.52 : 0.65}
+            spotlightSize={200}
+            softness={0.85}
+            proximity={48}
+            className="flex h-9 min-w-0 flex-1 items-center overflow-hidden rounded-full p-0"
+          >
+            <BookmarkTabs tabs={tabs} activeId={activeGroupId} onSelect={handleTabSelect} />
+          </SpotlightCard>
 
           <BookmarkGroupPicker
             tabs={tabs}
@@ -1684,7 +2113,7 @@ export function BookmarkSection({
             onSelect={handleTabSelect}
             onToggleEditing={toggleCardEditMode}
             onManage={openGroupManager}
-            onAdd={(anchor) => onCreateBookmark(activeGroupId === "all" ? undefined : activeGroupId, anchor)}
+            onAdd={createBookmark}
           />
 
           <BookmarkToolbarButton
@@ -1695,7 +2124,7 @@ export function BookmarkSection({
             data-intro="bm-toolbar"
             data-morph-anchor="manage-groups"
             data-morph-trigger
-            aria-expanded={manageOpen && manageAnchorEl?.dataset.morphAnchor === "manage-groups"}
+            aria-expanded={manageOpen && manageFromToolbar}
             aria-haspopup="dialog"
             onClick={(event) => openGroupManager(event.currentTarget)}
             className="hidden lg:inline-flex lg:size-9"
@@ -1715,12 +2144,13 @@ export function BookmarkSection({
             backdrop={false}
             showCloseButton={false}
             themeMode={themeMode}
-            collapsedContent={
+            transparentAnchor={!manageFromToolbar}
+            collapsedContent={manageFromToolbar && (
               <SlidersHorizontalIcon aria-hidden="true" className="size-4 text-foreground/85" />
-            }
+            )}
             collapsedClassName="justify-center"
             ariaLabel="分组排序与管理"
-            contentClassName="flex max-h-[inherit] flex-col gap-3 p-3.5"
+            contentClassName="flex flex-col gap-3 p-3.5"
           >
             <span
               aria-hidden="true"
@@ -1759,37 +2189,26 @@ export function BookmarkSection({
             </div>
 
             <OverlayScrollbarsComponent
-              defer
-              options={MANAGE_SCROLLBAR_OPTIONS}
-              className="group/manage-list min-h-0 max-h-[min(42vh,296px)]"
+              data-morph-rows="[data-group-row]"
+              options={panelScrollOptions}
+              className="-mx-3.5 min-h-0 max-h-[min(42vh,296px)]"
             >
-              <div className="relative flex flex-col gap-1.5 p-0.5 group-has-[>.os-scrollbar-vertical.os-scrollbar-visible:not(.os-scrollbar-unusable)]/manage-list:pe-4">
+              <div className="relative flex flex-col gap-1.5 overflow-clip px-4 py-0.5">
                 <DndContext
                   sensors={dndSensors}
                   collisionDetection={closestCenter}
                   modifiers={[restrictToVerticalAxis, restrictToParentElement]}
                   onDragEnd={handleGroupDragEnd}
                 >
-                  <SortableContext
-                    items={groups.map((g) => g.id)}
-                    strategy={verticalListSortingStrategy}
-                  >
-                    {groups.map((group) => (
-                      <SortableGroupRow
-                        key={group.id}
-                        group={group}
-                        count={
-                          bookmarks.filter((b) => b.groupId === group.id).length
-                        }
-                        isCurrent={activeGroupId === group.id}
-                        themeMode={themeMode}
-                        spotlightColor={spotlightColor}
-                        canDelete={groups.length > 1}
-                        onEdit={(anchor) => onEditGroup(group, anchor)}
-                        onDelete={() => onDeleteGroup(group)}
-                      />
-                    ))}
-                  </SortableContext>
+                  <SortableGroupList
+                    groups={groups}
+                    tabs={tabs}
+                    activeGroupId={activeGroupId}
+                    themeMode={themeMode}
+                    spotlightColor={spotlightColor}
+                    onEditGroup={onEditGroup}
+                    onDeleteGroup={onDeleteGroup}
+                  />
                 </DndContext>
               </div>
             </OverlayScrollbarsComponent>
@@ -1800,7 +2219,7 @@ export function BookmarkSection({
         <div className={cn("shrink-0 items-center gap-1.5 lg:flex", cardEditMode ? "flex" : "hidden")}>
           <BookmarkToolbarButton
             ref={editCardsButtonRef}
-            label={cardEditMode ? "完成卡片编辑" : "标签管理"}
+            label={cardEditMode ? "完成卡片编辑" : "编辑书签"}
             themeMode={themeMode}
             spotlightColor={spotlightColor}
             data-intro="bm-toolbar"
@@ -1821,17 +2240,14 @@ export function BookmarkSection({
             </span>
           </BookmarkToolbarButton>
           <BookmarkToolbarButton
-            label="新增标签"
+            label="添加书签"
             themeMode={themeMode}
             spotlightColor={spotlightColor}
             data-intro="bm-toolbar"
             data-morph-anchor="add-bookmark"
             data-morph-trigger
             aria-haspopup="dialog"
-            onClick={(event) => onCreateBookmark(
-              activeGroupId === "all" ? undefined : activeGroupId,
-              event.currentTarget
-            )}
+            onClick={(event) => createBookmark(event.currentTarget)}
             className="hidden lg:inline-flex lg:size-9"
           >
             <PlusIcon aria-hidden="true" />
@@ -1858,13 +2274,17 @@ export function BookmarkSection({
             onDragCancel={finishBookmarkDrag}
           >
             <SortableContext
-              items={visibleBookmarks.map((b) => b.id)}
+              items={sortableIds}
               strategy={rectSortingStrategy}
             >
               <div
                 ref={gridRef}
                 data-bookmark-grid
                 onFocusCapture={(event) => {
+                  if (cardEditMode && toolbarRef.current &&
+                    event.target.getBoundingClientRect().top < toolbarRef.current.getBoundingClientRect().bottom + EDIT_TOOLBAR_GAP) {
+                    event.target.scrollIntoView({ block: "nearest" })
+                  }
                   if (foldMotionRef.current && event.target.closest("[data-bookmark-fold-extra]")) {
                     clearFoldMotion()
                   }
@@ -1887,35 +2307,42 @@ export function BookmarkSection({
                 className="relative grid grid-cols-2 gap-x-2.5 gap-y-3 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4"
               >
                 <AnimatePresence
-                  mode={foldOnly ? "sync" : "popLayout"}
-                  presenceAffectsLayout={!foldOnly}
+                  mode={foldOnly && cardEditMode ? "sync" : "popLayout"}
+                  presenceAffectsLayout={!foldOnly || !cardEditMode}
                   initial={false}
-                  custom={foldOnly}
+                  custom={foldOnly || (effectiveExpanded && !cardEditMode)}
                 >
-                  {visibleBookmarks.map((item, index) => {
-                    const isExtra = index >= COLLAPSED_BOOKMARK_LIMIT
-                    return (
-                      <SortableBookmarkCard
-                        key={item.id}
-                        item={item}
-                        index={index}
-                        entryDelay={entryDelay}
-                        revealedByFold={foldOnly && isExtra}
-                        activeGroupId={activeGroupId}
-                        groupLabel={groupNameMap.get(item.groupId)}
-                        themeMode={themeMode}
-                        spotlightColor={spotlightColor}
-                        cardEditMode={cardEditMode}
-                        cardMotionArmed={cardMotionArmed}
-                        disableLayoutAnim={
-                          foldOnly || suppressCardLayout || activeDragBookmarkId !== null
-                        }
-                        onEditBookmark={onEditBookmark}
-                        onDeleteBookmark={handleDeleteBookmarkCard}
-                      />
-                    )
-                  })}
+                  {firstPage.map((item, index) => (
+                    <SortableBookmarkCard
+                      key={item.id}
+                      item={item}
+                      index={index}
+                      entryDelay={disclosureState.entryDelay ?? 0}
+                      activeGroupId={activeGroupId}
+                      groupLabel={groupNameMap.get(item.groupId)}
+                      themeMode={themeMode}
+                      spotlightColor={spotlightColor}
+                      cardEditMode={cardEditMode}
+                      cardMotionArmed={cardMotionArmed}
+                      disableLayoutAnim={
+                        (foldOnly && cardEditMode) || suppressCardLayout || activeDragBookmarkId !== null
+                      }
+                      onEditBookmark={onEditBookmark}
+                      onDeleteBookmark={handleDeleteBookmarkCard}
+                    />
+                  ))}
                 </AnimatePresence>
+                {effectiveExpanded && (
+                  <BookmarkOverflow
+                    key={`overflow-${activeGroupId}`}
+                    items={filteredBookmarks}
+                    editor={batchEditor}
+                    returning={!!disclosureState.returning && hiddenCount > COLLAPSED_BOOKMARK_LIMIT}
+                    groupNames={activeGroupId === "all" ? groupNameMap : undefined}
+                    themeMode={themeMode}
+                    spotlightColor={spotlightColor}
+                  />
+                )}
               </div>
             </SortableContext>
 
@@ -2011,16 +2438,11 @@ export function BookmarkSection({
                   <button
                     type="button"
                     data-morph-trigger
-                    onClick={(e) =>
-                      onCreateBookmark(
-                        activeGroupId === "all" ? undefined : activeGroupId,
-                        e.currentTarget.parentElement
-                      )
-                    }
+                    onClick={(e) => createBookmark(e.currentTarget.parentElement)}
                     className="group inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-foreground focus-visible:outline-2 focus-visible:outline-ring"
                   >
                     <PlusIcon className="size-3.5 transition-transform duration-150 group-active:scale-90" />
-                    <span>添加快捷卡片</span>
+                    <span>添加书签</span>
                   </button>
                 </SpotlightCard>
               </motion.div>

@@ -46,6 +46,15 @@ test("首页和待办滚动条在停止滚动后仍显示，只在内容溢出�
     await page.clock.runFor(2000)
     await expect(rail).toHaveCSS("visibility", "visible")
     await expect(rail).toHaveCSS("opacity", "1")
+    const handle = rail.locator(".os-scrollbar-handle")
+    const track = (await handle.boundingBox())!
+    const bounds = (await area.boundingBox())!
+    expect(bounds.x + bounds.width - track.x - track.width).toBeCloseTo(4, 0)
+    // An ancestor that clips the rail can leave a full-size, invisible hit box.
+    expect(await handle.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+    })).toBe(true)
   }
 
   const homeRail = page.locator(railSelector)

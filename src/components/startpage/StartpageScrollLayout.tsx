@@ -6,6 +6,16 @@ import "./startpage-toolbar.css"
 
 const scrollOptions = {
   overflow: { x: "hidden" as const, y: "scroll" as const },
+  update: {
+    // Icons have fixed boxes. A favicon load and a card's transform, opacity
+    // or spotlight don't change the scroll range. Keep observing row changes
+    // and the outer grid height, including during a fold.
+    elementEvents: [["img:not([data-bookmark-grid] img)", "load"]] as [string, string][],
+    ignoreMutation: ({ target, attributeName }: MutationRecord) =>
+      attributeName === "style" &&
+      target instanceof Element &&
+      !!target.closest("[data-spotlight-layer], [data-bookmark-grid], [data-bookmark-toolbar]"),
+  },
   scrollbars: {
     theme: "os-theme-onll",
     clickScroll: true,
@@ -80,7 +90,7 @@ export function StartpageScrollLayout({
         <header className="startpage-toolbar">
           <nav
             aria-label="顶部工具栏"
-            className="relative mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-5 sm:px-6"
+            className="relative mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-5 max-[359px]:px-3 sm:px-6"
           >
             {toolbar}
           </nav>

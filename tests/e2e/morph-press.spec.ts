@@ -72,11 +72,38 @@ for (const dragOutside of [false, true]) {
   })
 }
 
+test("保存后长按返回入口不会再次打开已提交的书签", async ({ page }) => {
+  await page.locator('[data-tab-id="grp-daily"]').click()
+  const opener = page.getByRole("button", { name: "添加书签", exact: true })
+  const dock = (await opener.boundingBox())!
+  await opener.click()
+  const dialog = page.locator('[role="dialog"][aria-label="添加书签"]')
+  await dialog.getByLabel("网址").fill("https://github.com/example")
+  const submit = (await dialog.getByRole("button", { name: "添加书签" }).boundingBox())!
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
+  try {
+    await page.mouse.click(submit.x + submit.width / 2, submit.y + submit.height / 2)
+    await page.clock.runFor(192)
+    await expect(dialog).toHaveAttribute("data-state", "closed")
+    await page.mouse.move(dock.x + dock.width / 2, dock.y + dock.height / 2)
+    await page.mouse.down()
+    await page.clock.runFor(640)
+    await expect(dialog).toHaveCount(1)
+    await page.mouse.up()
+    await page.clock.runFor(160)
+    await expect(dialog).toHaveCount(0)
+    await expect(opener).toHaveCSS("opacity", "1")
+  } finally {
+    await page.clock.resume()
+  }
+})
+
 test("the destination group tab switches immediately while the saved bookmark editor returns to it", async ({
   page,
 }) => {
   await page.locator('[data-tab-id="grp-daily"]').click()
-  await page.getByRole("button", { name: "标签管理", exact: true }).click()
+  await page.getByRole("button", { name: "编辑书签", exact: true }).click()
   await page.emulateMedia({ reducedMotion: "no-preference" })
   await page.getByRole("button", { name: "编辑 GitHub", exact: true }).click()
   const editor = page.locator('[role="dialog"][aria-label="编辑书签"]')
