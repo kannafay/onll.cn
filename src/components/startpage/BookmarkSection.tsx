@@ -367,7 +367,7 @@ function SortableGroupRow({
             <GroupCount count={count} unit="个书签" />
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="group-row-actions flex shrink-0 items-center gap-0.5 text-muted-foreground"
+              className="group-row-actions -mx-1 flex shrink-0 items-center text-muted-foreground"
             >
               <SimpleTooltip content="编辑图标与标题" side="top">
                 <button

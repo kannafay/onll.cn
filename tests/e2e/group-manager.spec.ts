@@ -145,6 +145,12 @@ for (const touch of [false, true]) {
         true
       )
       const hitSize = touch ? 44 : 32
+      const editIcon = (await edit.locator("svg").boundingBox())!
+      const removeIcon = (await remove.locator("svg").boundingBox())!
+      const editCenter = editIcon.x + editIcon.width / 2
+      const removeCenter = removeIcon.x + removeIcon.width / 2
+      // The same two 22px faces and 2px gap as the bookmark card, even on touch.
+      expect(removeCenter - editCenter).toBeCloseTo(24, 1)
       for (const action of [edit, remove]) {
         await expect(action).toHaveCSS("width", hitSize + "px")
         await expect(action).toHaveCSS("height", hitSize + "px")

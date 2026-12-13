@@ -1,5 +1,11 @@
+.bookmark-card-actions,
+.group-row-actions {
+  gap: 2px;
+}
+
 .card-action-button {
   --card-action-hit-size: 24px;
+  --card-action-face-size: 22px;
   position: relative;
   isolation: isolate;
   display: grid;
@@ -17,7 +23,7 @@
   content: "";
   position: absolute;
   z-index: -1;
-  inset: calc((var(--card-action-hit-size) - 22px) / 2);
+  inset: calc((var(--card-action-hit-size) - var(--card-action-face-size)) / 2);
   border-radius: inherit;
   background-color: transparent;
   pointer-events: none;
@@ -40,9 +46,34 @@
   cursor: default;
 }
 
+/* Keep the extra hit area outside the pair, with the icons and their fills together. */
 .group-row-actions .card-action-button {
   --card-action-hit-size: 2rem;
+  grid-template-columns: var(--card-action-face-size);
+  justify-content: center;
   margin: 0;
+}
+
+.group-row-actions .card-action-button:first-of-type:not(:only-of-type) {
+  justify-content: end;
+}
+
+.group-row-actions .card-action-button:last-of-type:not(:only-of-type) {
+  justify-content: start;
+}
+
+.group-row-actions .card-action-button::before {
+  grid-column: 1 / 2;
+  inset-inline: 0;
+}
+
+.group-row-actions .card-action-button:focus-visible {
+  outline: none;
+}
+
+.group-row-actions .card-action-button:focus-visible::before {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
 }
 
 @media (pointer: coarse) {
