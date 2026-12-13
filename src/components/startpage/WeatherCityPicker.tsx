@@ -13,7 +13,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   Loader2Icon,
-  MapPinIcon,
   NavigationIcon,
   SearchIcon,
   XIcon,
@@ -36,7 +35,7 @@ const regions = [{ region: "热门", cities: HOT_CITIES }, ...CITY_REGIONS]
 
 // Keep the full grid cell tappable, but size the highlight to the city label.
 const popularCityStyles = [
-  "isolate min-h-7 justify-center gap-0.5 focus-visible:outline-none",
+  "isolate h-11 justify-center gap-0.5 focus-visible:outline-none",
   "before:absolute before:-z-10 before:h-8 before:max-h-full before:w-16 before:max-w-full before:rounded-[inherit] before:transition-colors",
   "hover:before:bg-foreground/[0.06] aria-pressed:before:bg-foreground/[0.08]",
   "focus-visible:before:outline-2 focus-visible:before:-outline-offset-2 focus-visible:before:outline-ring",
@@ -102,8 +101,8 @@ export function WeatherCityPicker({
   const cities = query
     ? searchCities(query)
     : (regions.find((item) => item.region === region)?.cities ?? [])
-  const popular = !query && region === "热门"
-  const columns = choosingRegion || popular ? 3 : 2
+  const popular = !choosingRegion && !query && region === "热门"
+  const columns = choosingRegion ? 3 : popular ? 4 : 2
   const heading = choosingRegion
     ? "选择地区"
     : query
@@ -204,7 +203,7 @@ export function WeatherCityPicker({
   }
 
   return (
-    <div className="flex h-full flex-col px-4 pb-2">
+    <div className={cn("flex min-h-0 flex-col px-4", popular ? "pb-1" : "pb-2")}>
       <div
         data-morph-stagger
         className="flex shrink-0 items-center justify-between gap-2"
@@ -249,7 +248,7 @@ export function WeatherCityPicker({
       <div
         data-morph-stagger
         hidden={choosingRegion}
-        className="mt-2.5 flex h-10 shrink-0 items-center gap-2 rounded-xl border border-foreground/15 bg-foreground/[0.035] pr-1 pl-3 transition-[border-color,box-shadow] has-[:focus-visible]:border-ring/60 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/15 motion-safe:animate-[panel-item-in_180ms_ease-out]"
+        className="mt-2 flex h-10 shrink-0 items-center gap-2 rounded-xl border border-foreground/15 bg-foreground/[0.035] pr-1 pl-3 transition-[border-color,box-shadow] has-[:focus-visible]:border-ring/60 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/15 motion-safe:animate-[panel-item-in_180ms_ease-out]"
       >
         <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <input
@@ -277,10 +276,23 @@ export function WeatherCityPicker({
             <XIcon className="size-3.5" />
           </button>
         )}
-        <span
-          aria-hidden="true"
-          className="h-4 w-px shrink-0 bg-foreground/15"
-        />
+      </div>
+      <div
+        hidden={choosingRegion}
+        data-morph-stagger
+        className="flex h-10 shrink-0 items-center justify-between gap-2 text-xs text-muted-foreground"
+      >
+        {error ? (
+          <span role="alert" className="text-destructive">
+            {error}
+          </span>
+        ) : query ? (
+          <span role="status" className="tabular-nums">
+            {cities.length} 个结果
+          </span>
+        ) : (
+          <span className="font-medium text-foreground/80">{heading}</span>
+        )}
         <button
           ref={regionButton}
           type="button"
@@ -289,43 +301,16 @@ export function WeatherCityPicker({
             onDismissError()
             setChoosingRegion(true)
           }}
-          className="group -ml-1 inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors hover:bg-foreground/[0.06]"
+          className="group -mr-1.5 inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg px-1.5 font-medium transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         >
-          地区
+          全部地区
           <ChevronRightIcon className="size-3.5 group-hover:translate-x-0.5 motion-safe:transition-transform" />
         </button>
-      </div>
-      <div
-        hidden={choosingRegion}
-        data-morph-stagger
-        className="flex h-9 shrink-0 items-center justify-between gap-2 text-xs text-muted-foreground"
-      >
-        {error ? (
-          <span role="alert" className="text-destructive">
-            {error}
-          </span>
-        ) : (
-          <>
-            <span className="shrink-0 font-medium text-foreground/80">
-              {heading}
-            </span>
-            {query ? (
-              <span role="status" className="tabular-nums">
-                {cities.length} 个结果
-              </span>
-            ) : (
-              <span className="inline-flex min-w-0 items-center gap-1">
-                <MapPinIcon className="size-3 shrink-0" />
-                <span className="truncate">{city.name}</span>
-              </span>
-            )}
-          </>
-        )}
       </div>
       <OverlayScrollbarsComponent
         data-morph-stagger
         options={panelScrollOptions}
-        className={cn("-mx-4 min-h-0 flex-1", choosingRegion && "mt-2")}
+        className={cn("-mx-4 min-h-0", choosingRegion && "mt-2")}
       >
         <div
           key={choosingRegion ? "regions" : query ? "search" : region}
@@ -334,11 +319,8 @@ export function WeatherCityPicker({
           ref={results}
           onKeyDown={onResultKey}
           data-option-flow={!query || choosingRegion ? "grid" : undefined}
-          className={cn(
-            "relative grid gap-x-1 gap-y-0.5 px-4",
-            columns === 3 ? "grid-cols-3" : "grid-cols-2",
-            popular && !choosingRegion && "min-h-full auto-rows-fr"
-          )}
+          style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+          className={cn("relative grid gap-x-1 px-4", !popular && "gap-y-0.5")}
         >
           {choosingRegion ? (
             regions.map((item, index) => (

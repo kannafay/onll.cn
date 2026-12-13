@@ -43,7 +43,6 @@ interface WeatherPillProps {
 const CACHE_TTL_MS = 20 * 60 * 1000
 const FORECAST_DAYS = 5
 const EXPANDED_WIDTH = 336
-const EXPANDED_HEIGHT = 342
 const EXPANDED_OFFSET_Y = 44
 const WEATHER_SOURCE = "https://open-meteo.com/"
 const WEATHER_LICENSE = "https://creativecommons.org/licenses/by/4.0/"
@@ -135,13 +134,43 @@ const VIEW_TRANSITION = {
   ease: LIQUID_EASE,
 }
 
+function WeatherViewport({ children }: { children: React.ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null)
+  const stack = useRef<HTMLDivElement>(null)
+  const reduced = useReducedMotion()
+
+  // Measure only the incoming view. Animate its parent so resizing never
+  // stretches the city rows or changes their scroll range.
+  useLayoutEffect(() => {
+    const target = frame.current
+    if (!target || !stack.current || reduced) return
+    const observer = new ResizeObserver(([entry]) => {
+      target.style.height = `${entry.contentRect.height}px`
+    })
+    observer.observe(stack.current)
+    return () => {
+      observer.disconnect()
+      target.style.height = ""
+    }
+  }, [reduced])
+
+  return (
+    <div
+      ref={frame}
+      style={{ transition: `height ${VIEW_TRANSITION.duration}s cubic-bezier(${LIQUID_EASE.join(",")})` }}
+    >
+      <div ref={stack} className="relative">{children}</div>
+    </div>
+  )
+}
+
 function WeatherView({
   ref,
-  direction,
+  forecast = false,
   children,
 }: {
   ref?: React.Ref<HTMLDivElement>
-  direction: 1 | -1
+  forecast?: boolean
   children: React.ReactNode
 }) {
   const present = useIsPresent()
@@ -151,13 +180,16 @@ function WeatherView({
       ref={ref}
       inert={!present}
       aria-hidden={!present || undefined}
-      custom={direction}
+      custom={forecast ? -1 : 1}
       variants={VIEW_SLIDE_VARIANTS}
       initial={reduced ? false : "enter"}
       animate="center"
       exit={reduced ? { opacity: 0 } : "exit"}
       transition={reduced ? { duration: 0 } : VIEW_TRANSITION}
-      className="flex h-full flex-col"
+      className={cn(
+        "flex max-h-[min(324px,calc(var(--morph-content-limit)-1rem))] flex-col",
+        forecast && "h-[324px]"
+      )}
     >
       {children}
     </motion.div>
@@ -896,23 +928,22 @@ export function WeatherPill({
         placement="anchor-start"
         offsetY={EXPANDED_OFFSET_Y}
         maxWidth={EXPANDED_WIDTH}
-        fixedHeight={EXPANDED_HEIGHT}
         backdrop={false}
         showCloseButton={false}
         themeMode={themeMode}
         collapsedContent={pillLabel}
         collapsedClassName="px-2.5 text-xs font-medium text-foreground sm:px-3.5"
         ariaLabel={`${city.name} 天气详情`}
-        contentClassName="h-[340px] pt-3 pb-1"
+        contentClassName="pt-3 pb-1"
       >
-        <div className="relative h-full w-full">
+        <WeatherViewport>
           <AnimatePresence
             mode="popLayout"
             initial={false}
             custom={view === "picker" ? 1 : -1}
           >
             {view === "weather" ? (
-              <WeatherView key="weather-view" direction={-1}>
+              <WeatherView key="weather-view" forecast>
                 <div
                   data-morph-stagger
                   className="mx-4 flex shrink-0 items-center justify-between gap-2"
@@ -1004,7 +1035,7 @@ export function WeatherPill({
                 </MorphBody>
               </WeatherView>
             ) : (
-              <WeatherView key="picker-view" direction={1}>
+              <WeatherView key="picker-view">
                 <WeatherCityPicker
                   ref={picker}
                   city={city}
@@ -1021,7 +1052,7 @@ export function WeatherPill({
               </WeatherView>
             )}
           </AnimatePresence>
-        </div>
+        </WeatherViewport>
       </MorphSurface>
     </>
   )

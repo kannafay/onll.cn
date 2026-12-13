@@ -307,14 +307,13 @@ test.describe("短屏与触控", () => {
     await pill.tap()
     await pick.tap()
     await expect(search).toBeVisible()
-    expect(
-      await search.evaluate(
-        (el) =>
-          el.getBoundingClientRect().right <=
-          el.nextElementSibling!.getBoundingClientRect().left + 1
-      )
-    ).toBe(true)
+    const field = (await search.boundingBox())!
+    const regions = page.getByRole("button", { name: "展开全部地区" })
+    expect((await regions.boundingBox())!.y).toBeGreaterThanOrEqual(field.y + field.height)
     await search.fill("北京")
+    const query = (await search.boundingBox())!
+    const clear = page.getByRole("button", { name: "清空搜索" })
+    expect(query.x + query.width).toBeLessThanOrEqual((await clear.boundingBox())!.x)
     await page.getByRole("dialog").getByRole("button", { name: /^北京/ }).tap()
     await expect(page.getByRole("alert")).toContainText("天气获取失败")
     await expect(page.getByRole("dialog")).not.toContainText("21°C")
