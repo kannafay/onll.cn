@@ -187,6 +187,30 @@ test("the city picker keeps the location icon aligned through geolocation", asyn
   await expect(chooseCity).toContainText("北京")
 })
 
+test("热门城市的高亮紧贴名称，整格仍可点击", async ({ page }) => {
+  await page.route("https://api.open-meteo.com/**", (route) => route.abort())
+  await page.goto("/", { waitUntil: "domcontentloaded" })
+  await page.getByRole("button", { name: /^查看 .* 天气详情$/ }).click()
+  const change = page.getByRole("button", { name: /^切换城市/ })
+  await change.click()
+  const cities = page.getByRole("group", { name: "热门城市" })
+  const guangzhou = cities.getByRole("button", { name: "广州" })
+  await guangzhou.hover()
+  for (const name of ["上海", "广州"]) {
+    const city = cities.getByRole("button", { name })
+    await expect(city).toHaveCSS("background-color", "rgba(0, 0, 0, 0)")
+    await expect
+      .poll(() => city.evaluate((el) => {
+        const { width, height, backgroundColor } = getComputedStyle(el, "::before")
+        return { width, height, filled: backgroundColor !== "rgba(0, 0, 0, 0)" }
+      }))
+      .toEqual({ width: "64px", height: "32px", filled: true })
+  }
+  expect((await guangzhou.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await guangzhou.click({ position: { x: 3, y: 3 } })
+  await expect(change).toContainText("广州")
+})
+
 test("窄屏可直接浏览所有热门城市和地区，切换后显示所属省份", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await page.route("https://api.open-meteo.com/**", (route) => route.abort())
@@ -202,6 +226,7 @@ test("窄屏可直接浏览所有热门城市和地区，切换后显示所属�
   await shanghai.press("ArrowDown")
   const below = popular.getByRole("button", { name: "杭州" })
   await expect(below).toBeFocused()
+  expect(await below.evaluate((el) => getComputedStyle(el, "::before").outlineStyle)).toBe("solid")
   expect((await below.boundingBox())!.x).toBeCloseTo((await shanghai.boundingBox())!.x, 0)
   await dialog.getByRole("button", { name: "展开全部地区" }).click()
   const regions = dialog.getByRole("group", { name: "选择地区" })

@@ -34,6 +34,14 @@ import type { ThemeMode, WeatherCity } from "@/types/startpage"
 
 const regions = [{ region: "热门", cities: HOT_CITIES }, ...CITY_REGIONS]
 
+// Keep the full grid cell tappable, but size the highlight to the city label.
+const popularCityStyles = [
+  "isolate min-h-7 justify-center gap-0.5 focus-visible:outline-none",
+  "before:absolute before:-z-10 before:h-8 before:max-h-full before:w-16 before:max-w-full before:rounded-[inherit] before:transition-colors",
+  "hover:before:bg-foreground/[0.06] aria-pressed:before:bg-foreground/[0.08]",
+  "focus-visible:before:outline-2 focus-visible:before:-outline-offset-2 focus-visible:before:outline-ring",
+]
+
 function searchCities(query: string) {
   const matches = (text?: string) => text?.toLowerCase().includes(query)
   const results = ALL_CITIES.filter(
@@ -367,8 +375,10 @@ export function WeatherCityPicker({
                   aria-pressed={selected}
                   onClick={() => onSelect(item)}
                   className={cn(
-                    "relative flex min-w-0 items-center rounded-lg text-[13px] transition-colors hover:bg-foreground/[0.06] aria-pressed:bg-foreground/[0.08] aria-pressed:font-semibold",
-                    popular ? "min-h-7 justify-center gap-0.5" : "h-10 gap-1.5 px-2"
+                    "relative flex min-w-0 items-center rounded-lg text-[13px] aria-pressed:font-semibold",
+                    popular
+                      ? popularCityStyles
+                      : "h-10 gap-1.5 px-2 transition-colors hover:bg-foreground/[0.06] aria-pressed:bg-foreground/[0.08]"
                   )}
                 >
                   <span className="shrink-0">{item.name}</span>
