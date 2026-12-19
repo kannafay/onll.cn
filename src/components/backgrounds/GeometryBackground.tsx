@@ -4,11 +4,24 @@ import Particles from "./Particles"
 import ShapeGrid from "./ShapeGrid"
 import SideRays from "./SideRays"
 import GridScan from "./GridScan"
+import ParticleRays from "./ParticleRays"
 import type { BackgroundRendererProps } from "./types"
+
+function liftHex(hex: string, amount: number) {
+  const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  if (!match) return hex
+  const value = parseInt(match[1], 16)
+  const mix = (channel: number) =>
+    Math.min(255, Math.round(channel + (255 - channel) * amount))
+      .toString(16)
+      .padStart(2, "0")
+  return `#${mix((value >> 16) & 255)}${mix((value >> 8) & 255)}${mix(value & 255)}`
+}
 
 function GeometryBackground({
   type,
   colors,
+  accentColor,
   lightMode,
   paused,
   pointerStrength,
@@ -106,6 +119,23 @@ function GeometryBackground({
           shading={0.74}
           style={{ opacity: level * 0.84 }}
           dpr={1}
+        />
+      )
+    case "particle-rays":
+      return (
+        <ParticleRays
+          {...clock}
+          color={accentColor}
+          particleColor={liftHex(accentColor, lightMode ? 0.14 : 0.42)}
+          lightMode={lightMode}
+          intensity={level * (lightMode ? 0.96 : 1.22)}
+          spread={1}
+          length={1}
+          particleCount={16500}
+          particleSize={1.05}
+          sparkle={pointer * 1.15}
+          rippleStrength={pointer}
+          maxDevicePixelRatio={1}
         />
       )
     default:

@@ -7,6 +7,10 @@ import {
 import { CUSTOM_BG_STORAGE_KEY } from "../../src/lib/customBackground"
 
 const styles = BACKGROUND_STYLES.filter((style) => style.id !== "custom-image")
+const pageSize = 4
+const pageCount = Math.ceil(styles.length / pageSize)
+const pageItems = (page: number) =>
+  styles.slice((page - 1) * pageSize, page * pageSize)
 const show = (page: Page) =>
   page.getByRole("button", { name: "背景主题与备份设置" }).click()
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "背景风格" })
@@ -105,13 +109,18 @@ async function expectFlushEdges(page: Page) {
     .getByRole("button")
     .evaluateAll((tiles) => {
       const rects = tiles.map((tile) => tile.getBoundingClientRect())
-      return [
-        Math.min(...rects.map((r) => r.left)),
-        Math.max(...rects.map((r) => r.right)),
-      ]
+      return {
+        count: rects.length,
+        left: Math.min(...rects.map((r) => r.left)),
+        right: Math.max(...rects.map((r) => r.right)),
+      }
     })
-  expect(Math.abs(edges[0] - row.x)).toBeLessThan(0.55)
-  expect(Math.abs(edges[1] - row.x - row.width)).toBeLessThan(0.55)
+  expect(Math.abs(edges.left - row.x)).toBeLessThan(0.55)
+  if (edges.count >= 2) {
+    expect(Math.abs(edges.right - row.x - row.width)).toBeLessThan(0.55)
+  } else {
+    expect(edges.right).toBeLessThan(row.x + row.width / 2)
+  }
 }
 
 test("自定义图片整行悬停和移出都有过渡，减少动态时不移动", async ({ page }) => {
@@ -345,22 +354,29 @@ for (const [width, height] of [
     await expect(page.getByRole("button", { name: "上一页" })).toBeDisabled()
     await expect(gallery.locator("canvas")).toHaveCount(0)
     const ids: string[] = []
-    for (let n = 1; n <= 3; n++) {
+    for (let n = 1; n <= pageCount; n++) {
       await pageDot(page, n).click()
       await expect(pageDot(page, n)).toHaveAttribute("aria-current", "page")
       const visible = gallery.getByRole("button")
-      await expect(visible).toHaveCount(4)
+      const expected = pageItems(n).length
+      await expect(visible).toHaveCount(expected)
       await expectFlushEdges(page)
       const options = await visible.evaluateAll((xs) =>
         xs.map((x) => ({
           id: x.getAttribute("data-background-option")!,
           x: x.getBoundingClientRect().x,
           y: x.getBoundingClientRect().y,
+          h: x.getBoundingClientRect().height,
         }))
       )
       ids.push(...options.map((x) => x.id))
-      expect(new Set(options.map((x) => Math.round(x.x))).size).toBe(2)
-      expect(new Set(options.map((x) => Math.round(x.y))).size).toBe(2)
+      expect(new Set(options.map((x) => Math.round(x.x))).size).toBe(
+        expected > 1 ? 2 : 1
+      )
+      expect(new Set(options.map((x) => Math.round(x.y))).size).toBe(
+        expected > 2 ? 2 : 1
+      )
+      expect(options.every((x) => Math.abs(x.h - 72) <= 1)).toBe(true)
       await expect
         .poll(() =>
           visible
@@ -384,7 +400,10 @@ for (const [width, height] of [
       0
     )
     await show(page)
-    await expect(pageDot(page, 3)).toHaveAttribute("aria-current", "page")
+    await expect(pageDot(page, pageCount)).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
     await expect(last).toHaveAttribute("aria-pressed", "true")
     for (const name of ["导入备份", "导出备份", "恢复默认书签与设置"]) {
       const button = page.getByRole("button", { name, exact: true })
@@ -571,7 +590,7 @@ test("窄屏已选自定义壁纸时，各页左右边缘仍与长文件名一�
       (el) => el.scrollWidth > el.clientWidth && el.clientWidth > 0
     )
   ).toBe(true)
-  for (const n of [1, 2, 3]) {
+  for (let n = 1; n <= pageCount; n++) {
     await pageDot(page, n).click()
     await expect(pageDot(page, n)).toHaveAttribute("aria-current", "page")
     await expectFlushEdges(page)
@@ -681,11 +700,11 @@ test("真实滚轮支持两轴，一组小滚量只翻一页并在边界放行",
     .toBe(true)
   await expect(pageDot(page, 1)).toHaveAttribute("aria-current", "page")
 
-  await pageDot(page, 3).click()
+  await pageDot(page, pageCount).click()
   await hoverGallery()
   await page.mouse.wheel(0, 72)
   await expect.poll(scrollTop).toBeGreaterThan(start + 15)
-  await expect(pageDot(page, 3)).toHaveAttribute("aria-current", "page")
+  await expect(pageDot(page, pageCount)).toHaveAttribute("aria-current", "page")
   expect(await selectedId(page)).toBe(styles[0].id)
 
   await pageDot(page, 2).click()
@@ -830,15 +849,17 @@ test("等幅机械滚轮可连续翻到末页，随后继续向下滚动面板",
     )
     return records
   })
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < pageCount * 3 + 1; i++) {
     await page.mouse.wheel(0, 120)
     await page.waitForTimeout(90)
   }
-  await expect(pageDot(page, 3)).toHaveAttribute("aria-current", "page")
+  await expect(pageDot(page, pageCount)).toHaveAttribute("aria-current", "page")
   await expect
     .poll(() =>
-      moves.evaluate((records) =>
-        records.some((w) => w.page === "3" && w.dy > 0 && !w.handled)
+      moves.evaluate(
+        (records, last) =>
+          records.some((w) => w.page === last && w.dy > 0 && !w.handled),
+        String(pageCount)
       )
     )
     .toBe(true)
@@ -846,7 +867,7 @@ test("等幅机械滚轮可连续翻到末页，随后继续向下滚动面板",
     await moves.evaluate((records) => [
       ...new Set(records.filter((w) => w.handled).map((w) => w.page)),
     ])
-  ).toEqual(["1", "2"])
+  ).toEqual(Array.from({ length: pageCount - 1 }, (_, i) => String(i + 1)))
   await expect
     .poll(async () => (await gallery.boundingBox())!.y)
     .toBeLessThan(r.y - 20)

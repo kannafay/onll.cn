@@ -180,7 +180,10 @@ export function BackgroundStylePicker({
         : null
       const index = styles.findIndex((style) => style.id === focused)
       if (index >= 0) {
-        pendingFocus.current = next * pageSize + (index % pageSize)
+        pendingFocus.current = Math.min(
+          styles.length - 1,
+          next * pageSize + (index % pageSize)
+        )
       }
       setPage(next)
     }
@@ -215,7 +218,7 @@ export function BackgroundStylePicker({
         next = index - pageSize
         break
       case "PageDown":
-        next = index + pageSize
+        next = Math.min(styles.length - 1, index + pageSize)
         break
       case "Home":
         next = 0
@@ -227,7 +230,7 @@ export function BackgroundStylePicker({
         return
     }
     event.preventDefault()
-    if (next < 0 || next >= styles.length) return
+    if (next < 0 || next >= styles.length || next === index) return
     const targetPage = Math.floor(next / pageSize)
     if (targetPage === page) focusTile(next)
     else {

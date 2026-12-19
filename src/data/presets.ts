@@ -103,6 +103,12 @@ export const BACKGROUND_STYLES: BackgroundStyleOption[] = [
     description: "细密的发光纤维扭转成层叠的丝带",
   },
   {
+    id: "particle-rays",
+    name: "Particle Rays",
+    subtitle: "粒子光束",
+    description: "悬停令微尘闪烁，点击在光束间荡开涟漪",
+  },
+  {
     id: "custom-image",
     name: "自定义图片",
     subtitle: "本地壁纸调节",

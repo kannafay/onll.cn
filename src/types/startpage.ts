@@ -10,6 +10,7 @@ export const GALLERY_BACKGROUND_IDS = [
   "grid-scan",
   "iridescence",
   "ghost-fibers",
+  "particle-rays",
 ] as const
 export type GalleryBackgroundType = (typeof GALLERY_BACKGROUND_IDS)[number]
 export type BackgroundType =

@@ -318,6 +318,7 @@ export function PageBackground({
                 onReady={onReady}
                 type={backgroundType}
                 colors={activeStops}
+                accentColor={activePreset.spotlight}
                 lightMode={theme.mode === "light"}
                 paused={theme.auroraPaused}
                 pointerStrength={pointerStrength}

@@ -87,7 +87,7 @@ try {
       // Isolate the wallpaper from the homepage's foreground and legibility scrims.
       await page.addStyleTag({
         content: `
-        [data-intro-phase] > :not([aria-hidden="true"]), [data-intro-stage] ~ *, [data-intro="bg-glow"] { visibility: hidden !important }
+        #startpage-toolbar, #startpage-toolbar *, #root > * > :not([aria-hidden="true"]), #root > * > :not([aria-hidden="true"]) *, [data-intro-stage] ~ *, [data-intro="bg-glow"] { visibility: hidden !important }
       `,
       })
       if (interactive) {

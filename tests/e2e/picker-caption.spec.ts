@@ -1,5 +1,13 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
-import { DEFAULT_THEME, STORAGE_KEYS } from "../../src/data/presets"
+import {
+  BACKGROUND_STYLES,
+  DEFAULT_THEME,
+  STORAGE_KEYS,
+} from "../../src/data/presets"
+
+const styles = BACKGROUND_STYLES.filter((style) => style.id !== "custom-image")
+const pageSize = 4
+const pageCount = Math.ceil(styles.length / pageSize)
 
 async function openPicker(page: Page, mode: "light" | "dark") {
   await page.addInitScript(
@@ -94,12 +102,14 @@ for (const mode of ["dark", "light"] as const) {
     await page.setViewportSize({ width: 1280, height: 900 })
     const gallery = await openPicker(page, mode)
     let lowest = Infinity
-    for (let n = 1; n <= 3; n++) {
+    for (let n = 1; n <= pageCount; n++) {
       await page
         .getByRole("button", { name: `第 ${n} 页`, exact: true })
         .click()
       const tiles = gallery.getByRole("button")
-      await expect(tiles).toHaveCount(4)
+      await expect(tiles).toHaveCount(
+        Math.min(pageSize, styles.length - (n - 1) * pageSize)
+      )
       const rows = await tiles.evaluateAll((buttons) =>
         buttons.map((tile) => {
           const name = tile.querySelector<HTMLElement>(

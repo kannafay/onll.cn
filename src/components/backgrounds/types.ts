@@ -5,6 +5,7 @@ export interface BackgroundRendererProps {
   onReady?: () => void
   type: GalleryBackgroundType
   colors: string[]
+  accentColor: string
   lightMode: boolean
   paused: boolean
   pointerStrength: number
